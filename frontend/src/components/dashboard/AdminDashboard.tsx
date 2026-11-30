@@ -1,6 +1,6 @@
 "use client";
 
-import { EXCEPTION_TYPE_LABEL } from "@/components/domain/badges";
+import { APPROVAL_LABEL, EXCEPTION_TYPE_LABEL } from "@/components/domain/badges";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
 import Link from "@/components/layout/PortalLink";
 import { motion } from "framer-motion";
@@ -152,7 +152,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
         <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="sky" href="/orders" />
         <StatCard label="Vehicles at sea" value={k.atSea.value} icon={<Ship />} tone="violet" href="/orders" />
-        <StatCard label="Awaiting payment" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/finance" />
+        <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/finance" />
         <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
         <StatCard label="Delivered · 30 days" value={k.delivered.value} icon={<Truck />} tone="sage" href="/orders" />
       </div>
@@ -253,7 +253,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
                     </p>
                   </div>
                   <Badge variant={a.kind === "release" ? "brand" : "violet"}>
-                    {a.kind === "release" ? "Release" : "Charge override"}
+                    {APPROVAL_LABEL[a.kind]}
                   </Badge>
                 </li>
               );

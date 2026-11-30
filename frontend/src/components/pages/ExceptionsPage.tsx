@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
@@ -92,21 +92,23 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       <ImportRowsPanel db={db} user={user} highlight={view === "imports"} />
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              paged.setPage(1);
+            }}
+            items={[
+              { value: "open", label: "Open", count: open.length },
+              { value: "blocking", label: "Blocking", count: open.filter((e) => e.blocking).length },
+              { value: "resolved", label: "Resolved", count: db.exceptions.length - open.length },
+              { value: "all", label: "All", count: db.exceptions.length },
+            ]}
+          />
+        }
         toolbar={
           <>
-            <Tabs
-              value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                paged.setPage(1);
-              }}
-              items={[
-                { value: "open", label: "Open", count: open.length },
-                { value: "blocking", label: "Blocking", count: open.filter((e) => e.blocking).length },
-                { value: "resolved", label: "Resolved", count: db.exceptions.length - open.length },
-                { value: "all", label: "All" },
-              ]}
-            />
             <div className="flex flex-col gap-2 sm:flex-row">
               <Select
                 aria-label="Exception type"

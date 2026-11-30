@@ -4,7 +4,7 @@
  */
 import type { Role } from "@/types/auth";
 import type { Customer, Database, Evidence, FieldChange, Order, OrderException, OrderStage, Provenance } from "@/types/domain";
-import { ACTIONS, applyChanges, audit, billingOf, canRun, describeChanges, inStock, notify, pendingApproval, WorkflowError, type ActionId, type Actor } from "./workflow";
+import { ACTIONS, applyChanges, stageMeta, audit, billingOf, canRun, describeChanges, inStock, notify, pendingApproval, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
 
 /* ------------------------------------------------------------- Phases */
@@ -12,27 +12,18 @@ import { assertCan } from "./permissions";
 export type Phase = "intake" | "pricing" | "finance" | "release" | "delivered";
 
 export const PHASES: { id: Phase; label: string; stages: OrderStage[] }[] = [
-  { id: "intake", label: "Intake", stages: ["captured", "validated"] },
+  { id: "intake", label: "New", stages: ["captured", "validated"] },
   { id: "pricing", label: "Pricing", stages: ["charges_review", "priced"] },
-  { id: "finance", label: "Finance", stages: ["invoice_requested", "invoiced", "paid"] },
+  { id: "finance", label: "Billing", stages: ["invoice_requested", "invoiced", "paid"] },
   { id: "release", label: "Release", stages: ["release_review", "released"] },
   { id: "delivered", label: "Delivered", stages: ["delivered"] },
 ];
 
-/** Steps shown in the order stepper (charge review folds into "Priced"). */
-export const STEPS: { id: OrderStage; label: string }[] = [
-  { id: "captured", label: "Captured" },
-  { id: "validated", label: "Validated" },
-  { id: "priced", label: "Priced" },
-  { id: "invoice_requested", label: "Invoice sent" },
-  { id: "invoiced", label: "Invoiced" },
-  { id: "paid", label: "Paid" },
-  { id: "release_review", label: "Release review" },
-  { id: "released", label: "Released" },
-  { id: "delivered", label: "Delivered" },
-];
+/** Steps shown in the order stepper (price check folds into "Priced"). Labels come from STAGES. */
+const STEP_IDS: OrderStage[] = ["captured", "validated", "priced", "invoice_requested", "invoiced", "paid", "release_review", "released", "delivered"];
+export const STEPS: { id: OrderStage; label: string }[] = STEP_IDS.map((id) => ({ id, label: stageMeta(id).label }));
 
-/** Position on the stepper; charge review sits between Validated and Priced. */
+/** Position on the stepper; Price check sits between Checked and Priced. */
 export function stepIndex(stage: OrderStage) {
   if (stage === "charges_review") return 1.5;
   return STEPS.findIndex((s) => s.id === stage);
@@ -212,27 +203,27 @@ export function actionsFor(db: Database, actor: Actor, order: Order): AvailableA
 }
 
 const NEXT_STEP: Record<OrderStage, { role: Role; text: string }> = {
-  captured: { role: "employee", text: "Check the captured details and validate the order." },
-  validated: { role: "employee", text: "Assemble the charge package from the catalogue and submit it." },
-  charges_review: { role: "checker", text: "A charge override needs a second sign-off." },
-  priced: { role: "employee", text: "Send the invoice instruction to finance." },
-  invoice_requested: { role: "finance", text: "Post the invoice in the interim ledger and record its number." },
-  invoiced: { role: "finance", text: "Record the payment received, or place it on hold. If funding is confirmed another way, operations can request a funding exception." },
-  paid: { role: "employee", text: "Request release once evidence is complete." },
-  release_review: { role: "checker", text: "Approve or reject the vehicle release." },
-  released: { role: "employee", text: "Issue the delivery instruction to the transporter, then confirm delivery." },
-  delivered: { role: "finance", text: "Delivered. Reconciliation confirms the ledger match." },
+  captured: { role: "employee", text: "Check the order details, then mark it as checked." },
+  validated: { role: "employee", text: "Set the price from the price list and submit it." },
+  charges_review: { role: "checker", text: "The price is outside the price list — approve or return it." },
+  priced: { role: "employee", text: "Send the order to Finance for invoicing." },
+  invoice_requested: { role: "finance", text: "Create the invoice in the ledger and add its number." },
+  invoiced: { role: "finance", text: "Record the payment, or put it on hold." },
+  paid: { role: "employee", text: "Ask for release." },
+  release_review: { role: "checker", text: "Approve or return the release." },
+  released: { role: "employee", text: "Book the delivery, then mark it delivered." },
+  delivered: { role: "finance", text: "Delivered — Finance matches it with the ledger." },
 };
 
 /** Who acts next — the order stage, refined by the billing track (PO, dispatch clearance). */
 export function nextStep(o: Order): { role: Role; text: string } {
   const b = billingOf(o).status;
   if (o.stage === "priced") {
-    if (b === "pending_verification") return { role: "finance", text: "Verify the billing details, then raise the PO for the customer." };
-    if (b === "verified" || b === "po_declined") return { role: "finance", text: b === "po_declined" ? "The customer declined the PO — update it and send a new one." : "Raise the PO and send it to the customer." };
-    if (b === "po_sent") return { role: "finance", text: "Waiting for the customer to approve the PO (link sent by Finance)." };
+    if (b === "pending_verification") return { role: "finance", text: "Check billing, then send the PO to the customer." };
+    if (b === "verified" || b === "po_declined") return { role: "finance", text: b === "po_declined" ? "The customer declined the PO — fix it and send a new one." : "Send the PO to the customer." };
+    if (b === "po_sent") return { role: "finance", text: "Waiting for the customer to approve the PO." };
   }
-  if (o.stage === "paid" && b !== "cleared_for_dispatch") return { role: "finance", text: "Payment is in — clear the order for dispatch." };
+  if (o.stage === "paid" && b !== "cleared_for_dispatch") return { role: "finance", text: "Paid — mark it ready to dispatch." };
   return NEXT_STEP[o.stage];
 }
 

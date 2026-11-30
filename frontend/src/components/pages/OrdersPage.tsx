@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
@@ -124,21 +124,23 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       </div>
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              paged.setPage(1);
+            }}
+            items={[
+              { value: "all", label: "All", count: count("all") },
+              { value: "attention", label: "Needs attention", count: count("attention") },
+              ...PHASES.map((p) => ({ value: p.id, label: p.label, count: count(p.id) })),
+            ]}
+          />
+        }
         toolbar={
-          <div className="flex w-full flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Tabs
-                value={filter}
-                onChange={(v) => {
-                  setFilter(v);
-                  paged.setPage(1);
-                }}
-                items={[
-                  { value: "all", label: "All", count: count("all") },
-                  { value: "attention", label: "Needs attention", count: count("attention") },
-                  ...PHASES.map((p) => ({ value: p.id, label: p.label, count: count(p.id) })),
-                ]}
-              />
+          <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
               {stageParam && (
                 <button
                   onClick={() => router.replace("/orders")}
@@ -149,7 +151,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                 </button>
               )}
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2 sm:flex-row lg:ml-auto">
               <Select
                 aria-label="Destination port"
                 className="h-9 rounded-full text-[13px] sm:w-40"

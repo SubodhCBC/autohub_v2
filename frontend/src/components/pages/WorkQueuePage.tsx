@@ -8,7 +8,7 @@ import { usePortalRouter } from "@/hooks/usePortal";
 import { ArrowRight, CarFront, CircleCheck, Info, Plus } from "lucide-react";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { buttonClasses } from "@/components/ui/FormControls";
@@ -61,16 +61,18 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
       />
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={tab}
+            onChange={(v) => {
+              setTab(v);
+              paged.setPage(1);
+            }}
+            items={groups.map((g) => ({ value: g.id, label: g.label, count: g.orders.length }))}
+          />
+        }
         toolbar={
           <>
-            <Tabs
-              value={tab}
-              onChange={(v) => {
-                setTab(v);
-                paged.setPage(1);
-              }}
-              items={groups.map((g) => ({ value: g.id, label: g.label, count: g.orders.length }))}
-            />
             <TableSearch value={q} onChange={setQ} placeholder="Search order, chassis, customer…" />
           </>
         }

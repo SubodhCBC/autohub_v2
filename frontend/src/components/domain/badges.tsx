@@ -34,8 +34,8 @@ export function StageBadge({ stage }: { stage: OrderStage }) {
 
 const PAYMENT: Record<PaymentStatus, [string, BadgeVariant]> = {
   not_invoiced: ["Not invoiced", "neutral"],
-  awaiting: ["Awaiting", "warning"],
-  cleared: ["Cleared", "success"],
+  awaiting: ["Unpaid", "warning"],
+  cleared: ["Paid", "success"],
   held: ["On hold", "danger"],
 };
 
@@ -71,8 +71,8 @@ export function RoleBadge({ role }: { role: Role }) {
 
 export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
   release: "Vehicle release",
-  charge_override: "Charge override",
-  exception_override: "Funding exception",
+  charge_override: "Price check",
+  exception_override: "Release before payment",
   order_change: "Order change",
   stock_check: "Stock check",
 };

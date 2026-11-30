@@ -1,21 +1,22 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
-import { BellRing, FileCheck2, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, ShieldCheck, Truck } from "lucide-react";
+import { RoleBadge } from "./badges";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, BellRing, FileCheck2, Lock, MoreHorizontal, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input, Select } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { FilePickButton, toEvidence } from "./EvidenceSlot";
-import { EDITABLE_FIELDS, validateEdits, type EditableField } from "@/domain/orders";
-import { BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, WorkflowError } from "@/domain/workflow";
+import { EDITABLE_FIELDS, validateEdits, type AvailableAction, type EditableField } from "@/domain/orders";
+import { BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, WorkflowError, type ActionId } from "@/domain/workflow";
 import { PermissionError } from "@/domain/permissions";
 import { userName } from "@/domain/selectors";
 import { saveOrderEdits } from "@/store/db";
 import type { useWorkspace } from "@/hooks/useWorkspace";
 import { dateTime, money, relative } from "@/lib/format";
-import type { SessionUser } from "@/types/auth";
+import type { Role, SessionUser } from "@/types/auth";
 import type { Database, Evidence, Order } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
@@ -188,16 +189,16 @@ export function FundingBanner({ db, order }: { db: Database; order: Order }) {
   if (order.fundingException) {
     const f = order.fundingException;
     return (
-      <Banner tone="sage" icon={<HandCoins />} title="Funding exception approved" meta={`Approved by ${userName(db, f.approvedBy)} · ${relative(f.approvedAt)}`}>
+      <Banner tone="sage" icon={<HandCoins />} title="Release before payment approved" meta={`Approved by ${userName(db, f.approvedBy)} · ${relative(f.approvedAt)}`}>
         <p className="mt-1 text-[13px] text-ink-600">
-          Release may go ahead before payment clears. Reason: <span className="text-ink-800">{f.reason}</span>
+          The vehicle can be released before payment. Reason: <span className="text-ink-800">{f.reason}</span>
         </p>
       </Banner>
     );
   }
   if (!req) return null;
   return (
-    <Banner tone="amber" icon={<HandCoins />} title="Funding exception requested" meta={`By ${userName(db, req.requestedBy)} · ${relative(req.requestedAt)}`}>
+    <Banner tone="amber" icon={<HandCoins />} title="Release before payment requested" meta={`By ${userName(db, req.requestedBy)} · ${relative(req.requestedAt)}`}>
       <p className="mt-1 text-[13px] text-ink-600">{req.requestNote}</p>
       <p className="mt-1 text-caption">A maker-checker decides from the header or the Approvals queue.</p>
     </Banner>
@@ -357,7 +358,7 @@ export const DeliveryIcon = Truck;
 
 /* ---------------------------------------------------------------- Billing */
 
-const BILLING_STEPS = ["Verified", "PO sent", "Customer approved", "Cleared for dispatch"];
+const BILLING_STEPS = ["Checked", "PO sent", "PO approved", "Ready to dispatch"];
 const BILLING_ORDER = ["pending_verification", "verified", "po_sent", "po_approved", "cleared_for_dispatch"];
 
 /** Finance billing track: verification, PO, customer approval, dispatch clearance. */
@@ -389,7 +390,7 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
           label="Billing status"
           value={<Badge variant={b.status === "po_declined" ? "danger" : b.status === "cleared_for_dispatch" ? "success" : "info"}>{BILLING_LABEL[b.status]}</Badge>}
         />
-        {b.verifiedAt && <Row label="Verified" value={`${userName(db, b.verifiedBy!)} · ${dateTime(b.verifiedAt)}`} />}
+        {b.verifiedAt && <Row label="Billing checked" value={`${userName(db, b.verifiedBy!)} · ${dateTime(b.verifiedAt)}`} />}
         {b.po && <Row label="Purchase order" value={<span className="font-mono text-[12.5px]">{b.po.number}</span>} />}
         {b.po && <Row label="PO amount (incl. GST)" value={money(b.po.amount)} />}
         {b.po && <Row label="Sent to customer" value={`${order.customer.email} · ${dateTime(b.po.sentAt)}`} />}
@@ -397,7 +398,7 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
           <Row label={b.po.decision === "approved" ? "Approved by customer" : "Declined by customer"} value={`${b.po.decidedByName} · ${dateTime(b.po.decidedAt!)}`} />
         )}
         {b.po?.declineReason && <Row label="Decline reason" value={b.po.declineReason} />}
-        {b.clearedAt && <Row label="Cleared for dispatch" value={`${userName(db, b.clearedBy!)} · ${dateTime(b.clearedAt)}`} />}
+        {b.clearedAt && <Row label="Ready to dispatch" value={`${userName(db, b.clearedBy!)} · ${dateTime(b.clearedAt)}`} />}
       </dl>
       {b.status === "po_sent" && user.role === "finance" && (
         <div className="mt-4 flex flex-col gap-2 rounded-xl bg-slate-50/80 p-3 ring-1 ring-slate-100 ring-inset sm:flex-row sm:items-center">
@@ -413,8 +414,170 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
 
 /** Stock confirmation status, shown to the employee for the next dispatch step. */
 export function StockBadge({ order }: { order: Order }) {
-  if (order.voyage.arrivedAt && order.stock?.status !== "unmatched") return <Badge variant="success">In stock · landed</Badge>;
-  if (!order.stock) return <Badge variant="neutral">Not in stock yet</Badge>;
-  if (order.stock.status === "requested") return <Badge variant="warning" dot pulse>Stock check with checker</Badge>;
-  return order.stock.status === "matched" ? <Badge variant="success">Stock matched</Badge> : <Badge variant="danger">Stock unmatched</Badge>;
+  if (order.voyage.arrivedAt && order.stock?.status !== "unmatched") return <Badge variant="success">In stock</Badge>;
+  if (!order.stock) return <Badge variant="neutral">Not in stock</Badge>;
+  if (order.stock.status === "requested") return <Badge variant="warning" dot pulse>Stock check pending</Badge>;
+  return order.stock.status === "matched" ? <Badge variant="success">Stock found</Badge> : <Badge variant="danger">Stock not found</Badge>;
+}
+
+/* --------------------------------------------------------------- Actions */
+
+/** Decision pairs: the "no" option sits beside the "yes" button. */
+const PAIR: Partial<Record<ActionId, ActionId>> = {
+  approve_release: "reject_release",
+  approve_charges: "reject_charges",
+  approve_funding_exception: "reject_funding_exception",
+  approve_change: "reject_change",
+  confirm_stock_matched: "confirm_stock_unmatched",
+};
+/** Never the main button — offered as the "no" option or in the More menu. */
+const SECONDARY_ONLY: ActionId[] = ["reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment", "request_funding_exception", "request_stock_check"];
+const DANGER: ActionId[] = ["reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment"];
+const NO_LABEL: Partial<Record<ActionId, string>> = { confirm_stock_unmatched: "Not found" };
+/** Hint for a role's own step when the order's main next step belongs to someone else (parallel work). */
+const ACTION_HINT: Partial<Record<ActionId, string>> = {
+  verify_billing: "Check the customer, vehicle and freight details for billing.",
+  generate_po: "Send the PO to the customer to approve.",
+  request_stock_check: "Ask a checker to confirm the vehicle is in stock.",
+  confirm_stock_matched: "Confirm whether the vehicle is in stock.",
+  approve_change: "Approve or return the requested order change.",
+  approve_funding_exception: "Approve or decline release before payment.",
+};
+
+type MenuItem = { key: string; label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode };
+
+/**
+ * The order's action area, the same on every portal: one main button for the
+ * role's next step, its "no" option beside it for decisions, everything else in
+ * a small More menu. Only actions the role is allowed to take ever appear.
+ */
+export function OrderActions({
+  actions,
+  nextRole,
+  nextText,
+  role,
+  canEditDetails,
+  onStart,
+  onEdit,
+  done,
+}: {
+  actions: AvailableAction[];
+  nextRole: Role;
+  nextText: string;
+  role: Role;
+  canEditDetails: boolean;
+  onStart: (a: AvailableAction) => void;
+  onEdit: () => void;
+  /** Shown instead of the waiting card when the order needs nothing more (e.g. delivered). */
+  done?: ReactNode;
+}) {
+  const primary = actions.find((a) => !a.blocked && !SECONDARY_ONLY.includes(a.id));
+  const pairId = primary ? PAIR[primary.id] : undefined;
+  const pair = pairId ? actions.find((a) => a.id === pairId && !a.blocked) : undefined;
+  const blocked = !primary ? actions.find((a) => a.blocked && !SECONDARY_ONLY.includes(a.id)) : undefined;
+  const menu: MenuItem[] = [
+    ...actions
+      .filter((a) => a !== primary && a !== pair && a !== blocked && !a.blocked)
+      .map((a) => ({ key: a.id, label: a.label, danger: DANGER.includes(a.id), onSelect: () => onStart(a) })),
+    ...(canEditDetails ? [{ key: "edit", label: "Edit details", icon: <PencilLine className="size-4" />, onSelect: onEdit }] : []),
+  ];
+  const mine = nextRole === role;
+
+  if (primary || blocked) {
+    return (
+      <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+        <div className="flex items-center gap-2 sm:justify-end">
+          {menu.length > 0 && <MoreMenu items={menu} />}
+          {pair && (
+            <Button variant="secondary" onClick={() => onStart(pair)}>
+              {NO_LABEL[pair.id] ?? pair.label.split(" ")[0]}
+            </Button>
+          )}
+          {primary ? (
+            <Button onClick={() => onStart(primary)} rightIcon={<ArrowRight />}>
+              {primary.label}
+            </Button>
+          ) : (
+            <Button disabled leftIcon={<Lock />}>
+              {blocked!.label}
+            </Button>
+          )}
+        </div>
+        {blocked ? (
+          <p className="max-w-xs text-right text-[12px] text-red-600">{blocked.blocked}</p>
+        ) : (
+          (mine || ACTION_HINT[primary!.id]) && <p className="max-w-xs text-right text-caption">Your next step · {mine ? nextText : ACTION_HINT[primary!.id]}</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex shrink-0 items-start gap-2 sm:justify-end">
+      {done ?? (
+        <div className="max-w-xs rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200/80 ring-inset">
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-ink-500">Waiting on</span>
+            <RoleBadge role={nextRole} />
+          </div>
+          <p className="mt-1 text-[12.5px] leading-snug text-ink-600">{nextText}</p>
+        </div>
+      )}
+      {menu.length > 0 && <MoreMenu items={menu} />}
+    </div>
+  );
+}
+
+/** Small "⋯" menu for less common actions. */
+function MoreMenu({ items }: { items: MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label="More actions"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex size-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-ink-500 shadow-[0_2px_12px_rgba(0,0,0,0.03)] transition-colors hover:border-slate-300 hover:text-ink-900"
+      >
+        <MoreHorizontal className="size-4" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-20 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-modal">
+          {items.map((it) => (
+            <button
+              key={it.key}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                it.onSelect();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] transition-colors",
+                it.danger ? "text-red-600 hover:bg-red-50" : "text-ink-700 hover:bg-slate-50 hover:text-ink-900",
+              )}
+            >
+              {it.icon}
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

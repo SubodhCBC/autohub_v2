@@ -1,6 +1,7 @@
 "use client";
 
-import { ledgerDifferences, matchState } from "@/domain/reconciliation";
+import { ledgerDifferences, matchState, type MatchState } from "@/domain/reconciliation";
+import { userName } from "@/domain/selectors";
 import { reconcile } from "@/store/db";
 import { NoAccess } from "./NoAccess";
 import { can } from "@/domain/permissions";
@@ -11,7 +12,7 @@ import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, Panel, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge, type BadgeVariant } from "@/components/ui/Badge";
@@ -26,16 +27,30 @@ import { dateTime, money } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
-type Match = "matched" | "difference" | "pending";
+type Match = MatchState;
 const MATCH: Record<Match, [string, BadgeVariant]> = {
   matched: ["Matched", "success"],
-  difference: ["Difference", "danger"],
-  pending: ["Pending", "warning"],
+  difference: ["Mismatch", "danger"],
+  ready: ["Ready to match", "info"],
+  awaiting: ["Unpaid", "warning"],
 };
 
 /** Compared on instruction, ledger invoice, balance and payment status — see domain/reconciliation. */
 function matchOf(db: Database, o: Order): Match {
   return matchState(db, o);
+}
+
+/** One line explaining the result, so every role reads the same story. */
+function resultNote(db: Database, o: Order, m: Match) {
+  if (m === "difference") {
+    // Already with Finance as a payment exception, or routed by a reconciliation run.
+    const routed = db.exceptions.some((e) => e.orderId === o.id && (e.type === "reconciliation" || e.type === "payment") && e.ownerRole === "finance" && e.status === "open");
+    return `${ledgerDifferences(db, o).join(" · ")}${routed ? " · in the finance queue" : " · routed on the next run"}`;
+  }
+  if (m === "ready") return "Paid and in agreement — matched on the next run";
+  if (m === "awaiting") return `${money(o.invoice?.balance ?? 0)} outstanding`;
+  const paid = o.invoice?.payments?.at(-1);
+  return paid ? `Paid · ref ${paid.reference}` : "Matched to the interim ledger";
 }
 
 export function ReconciliationPage() {
@@ -104,12 +119,12 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
 
       <div className="mb-5 grid gap-5 xl:grid-cols-3">
         <div className="grid grid-cols-2 gap-4 xl:col-span-2">
-          <StatCard label="Match rate" value={`${rate}%`} icon={<GitCompareArrows />} tone="sage" />
-          <StatCard label="Matched" value={count("matched")} icon={<CircleCheck />} tone="sky" />
-          <StatCard label="Differences" value={count("difference")} icon={<TriangleAlert />} tone="red" />
-          <StatCard label="Pending" value={count("pending")} icon={<Clock />} tone="amber" />
+          <StatCard label="Matched" value={count("matched")} icon={<CircleCheck />} tone="sage" />
+          <StatCard label="Mismatches" value={count("difference")} icon={<TriangleAlert />} tone="red" />
+          <StatCard label="Ready to match" value={count("ready")} icon={<GitCompareArrows />} tone="sky" />
+          <StatCard label="Unpaid" value={count("awaiting")} icon={<Clock />} tone="amber" />
         </div>
-        <Panel title="Ledgers" subtitle={lastRun ? `Last run ${dateTime(lastRun.at)}` : "No run yet today"}>
+        <Panel title="Ledgers" subtitle={lastRun ? `Last run ${dateTime(lastRun.at)} · ${userName(db, lastRun.actorId)}` : "Not run yet"}>
           <div className="space-y-4">
             <div className="flex items-center gap-3">
               <span className="flex size-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
@@ -132,26 +147,30 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
               <Badge variant="neutral">Export</Badge>
             </div>
             <ProgressBar value={rate} tone="success" label="Matched to interim ledger" showValue />
+            {lastRun && <p className="text-caption">{lastRun.detail}</p>}
           </div>
         </Panel>
       </div>
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              paged.setPage(1);
+            }}
+            items={[
+              { value: "all", label: "All", count: posted.length },
+              { value: "difference", label: "Mismatches", count: count("difference") },
+              { value: "ready", label: "Ready to match", count: count("ready") },
+              { value: "awaiting", label: "Unpaid", count: count("awaiting") },
+              { value: "matched", label: "Matched", count: count("matched") },
+            ]}
+          />
+        }
         toolbar={
           <>
-            <Tabs
-              value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                paged.setPage(1);
-              }}
-              items={[
-                { value: "all", label: "All", count: posted.length },
-                { value: "difference", label: "Differences", count: count("difference") },
-                { value: "pending", label: "Pending", count: count("pending") },
-                { value: "matched", label: "Matched", count: count("matched") },
-              ]}
-            />
             <TableSearch value={q} onChange={setQ} placeholder="Search instruction, invoice, order…" />
           </>
         }
@@ -194,7 +213,7 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
                     <Badge variant={MATCH[m][1]} dot>
                       {MATCH[m][0]}
                     </Badge>
-                    {m === "difference" && <p className="text-caption mt-1 line-clamp-2">{ledgerDifferences(db, o).join(" · ")}</p>}
+                    <p className="text-caption mt-1 line-clamp-2">{resultNote(db, o, m)}</p>
                   </TD>
                 </TR>
               ))}

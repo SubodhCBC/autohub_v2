@@ -11,7 +11,7 @@ import { CircleCheck, CircleDollarSign, CirclePause, Download, FileText, Receipt
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
@@ -120,27 +120,29 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Instructions to invoice" value={groups.to_invoice.length} icon={<FileText />} tone="sky" />
-        <StatCard label="Awaiting payment" value={moneyCompact(sum(groups.awaiting))} icon={<CircleDollarSign />} tone="amber" />
+        <StatCard label="Unpaid" value={moneyCompact(sum(groups.awaiting))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="red" />
         <StatCard label="Cleared · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
       </div>
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              paged.setPage(1);
+            }}
+            items={[
+              { value: "to_invoice", label: "To invoice", count: groups.to_invoice.length },
+              { value: "awaiting", label: "Unpaid", count: groups.awaiting.length },
+              { value: "held", label: "On hold", count: groups.held.length },
+              { value: "cleared", label: "Paid", count: groups.cleared.length },
+            ]}
+          />
+        }
         toolbar={
           <>
-            <Tabs
-              value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                paged.setPage(1);
-              }}
-              items={[
-                { value: "to_invoice", label: "To invoice", count: groups.to_invoice.length },
-                { value: "awaiting", label: "Awaiting payment", count: groups.awaiting.length },
-                { value: "held", label: "On hold", count: groups.held.length },
-                { value: "cleared", label: "Cleared", count: groups.cleared.length },
-              ]}
-            />
             <TableSearch value={q} onChange={setQ} placeholder="Search invoice, customer, order…" />
           </>
         }

@@ -149,7 +149,10 @@ export function MfaForm() {
   const db = useDb();
   const dbMfa = db?.users.find((u) => u.id === pendingId)?.mfa;
   // New, invited or MFA-reset users enrol with a QR code; others just enter a code.
-  const enrolling = useMemo(() => (pendingId ? !isEnrolled(pendingId) || dbMfa === false : false), [pendingId, dbMfa]);
+  const firstTime = useMemo(() => (pendingId ? !isEnrolled(pendingId) || dbMfa === false : false), [pendingId, dbMfa]);
+  /** New phone or lost access: the user chooses to set the authenticator up again (shows the QR). */
+  const [reenrol, setReenrol] = useState(false);
+  const enrolling = firstTime || reenrol;
 
   useEffect(() => {
     if (!pending || !enrolling) return;
@@ -167,6 +170,9 @@ export function MfaForm() {
     try {
       await authService.verifyMfa({ userId: pending.id, code: value });
       markEnrolled(pending.id);
+      if (reenrol && dbMfa !== false) {
+        update({ id: pending.id, role: pending.role }, "Authenticator re-enrolled", `${pending.name} set up a new authenticator at sign-in`, () => {});
+      }
       if (dbMfa === false) {
         update({ id: pending.id, role: pending.role }, "Authenticator enrolled", pending.name, (d) => {
           const u = d.users.find((x) => x.id === pending.id);
@@ -275,6 +281,42 @@ export function MfaForm() {
           {loading ? "Verifying…" : enrolling ? "Verify and finish" : "Verify"}
         </CtaButton>
       </form>
+
+      {!firstTime && (
+        <p className="mt-5 text-center text-[13px] text-ink-500">
+          {reenrol ? (
+            <>
+              Already have the app set up?{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setReenrol(false);
+                  setCode("");
+                  setError(null);
+                }}
+                className="font-semibold text-brand-600 transition-colors hover:text-brand-700"
+              >
+                Just enter a code
+              </button>
+            </>
+          ) : (
+            <>
+              New phone or no authenticator?{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setReenrol(true);
+                  setCode("");
+                  setError(null);
+                }}
+                className="font-semibold text-brand-600 transition-colors hover:text-brand-700"
+              >
+                Set up your authenticator again
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       <div className="mt-6 flex justify-center">
         <button

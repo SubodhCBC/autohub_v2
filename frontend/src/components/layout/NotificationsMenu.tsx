@@ -1,5 +1,6 @@
 "use client";
 
+import { APPROVAL_LABEL } from "@/components/domain/badges";
 import { can } from "@/domain/permissions";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "@/components/layout/PortalLink";
@@ -42,7 +43,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
             id: a.id,
             icon: BadgeCheck,
             tone: "bg-violet-50 text-violet-600",
-            title: `${a.kind === "release" ? "Release" : "Charge override"} awaiting approval`,
+            title: `${APPROVAL_LABEL[a.kind]} waiting for approval`,
             detail: `${a.orderId} · ${o ? vehicleName(o) : ""} · ${userName(db, a.requestedBy)}`,
             at: a.requestedAt,
             href: user.role === "checker" ? `/orders/${a.orderId}` : "/approvals",

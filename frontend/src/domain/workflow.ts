@@ -7,15 +7,24 @@
 import type { Role } from "@/types/auth";
 import type { Approval, AuditEvent, Billing, Database, Evidence, FieldChange, Notice, Order, OrderStage } from "@/types/domain";
 
+/**
+ * Autohub status glossary — ONE plain name per status, used on every portal
+ * (badges, stepper, status bars, queues, buttons, approvals, next step).
+ *
+ * Order:   New → Checked → (Price check) → Priced → Ready to invoice → Invoiced → Paid → Release check → Released → Delivered
+ * Payment: Not invoiced · Unpaid · Paid · On hold          (components/domain/badges)
+ * Billing: To check · Checked · PO sent · PO approved · PO declined · Ready to dispatch   (BILLING_LABEL)
+ * Stock:   In stock · Not in stock · Stock check pending · Stock found · Stock not found  (OrderPanels › StockBadge)
+ */
 export const STAGES: { id: OrderStage; label: string; short: string; owner: Role }[] = [
-  { id: "captured", label: "Captured", short: "Captured", owner: "employee" },
-  { id: "validated", label: "Validated", short: "Validated", owner: "employee" },
-  { id: "charges_review", label: "Charges review", short: "Charge review", owner: "checker" },
-  { id: "priced", label: "Charges approved", short: "Priced", owner: "employee" },
-  { id: "invoice_requested", label: "Invoice requested", short: "Invoice req.", owner: "finance" },
+  { id: "captured", label: "New", short: "New", owner: "employee" },
+  { id: "validated", label: "Checked", short: "Checked", owner: "employee" },
+  { id: "charges_review", label: "Price check", short: "Price check", owner: "checker" },
+  { id: "priced", label: "Priced", short: "Priced", owner: "employee" },
+  { id: "invoice_requested", label: "Ready to invoice", short: "Ready to invoice", owner: "finance" },
   { id: "invoiced", label: "Invoiced", short: "Invoiced", owner: "finance" },
-  { id: "paid", label: "Payment cleared", short: "Paid", owner: "employee" },
-  { id: "release_review", label: "Release review", short: "Release review", owner: "checker" },
+  { id: "paid", label: "Paid", short: "Paid", owner: "employee" },
+  { id: "release_review", label: "Release check", short: "Release check", owner: "checker" },
   { id: "released", label: "Released", short: "Released", owner: "employee" },
   { id: "delivered", label: "Delivered", short: "Delivered", owner: "employee" },
 ];
@@ -56,32 +65,32 @@ type ActionRule = { roles: Role[]; from?: OrderStage[]; label: string };
 
 /** Who may do what, and from which stage. */
 export const ACTIONS: Record<ActionId, ActionRule> = {
-  validate: { roles: ["employee"], from: ["captured"], label: "Validate order" },
-  submit_charges: { roles: ["employee"], from: ["validated"], label: "Submit charges" },
-  approve_charges: { roles: ["checker"], from: ["charges_review"], label: "Approve charges" },
-  reject_charges: { roles: ["checker"], from: ["charges_review"], label: "Reject charges" },
-  request_invoice: { roles: ["employee"], from: ["priced"], label: "Send invoice instruction" },
-  post_invoice: { roles: ["finance"], from: ["invoice_requested"], label: "Record invoice" },
+  validate: { roles: ["employee"], from: ["captured"], label: "Mark as checked" },
+  submit_charges: { roles: ["employee"], from: ["validated"], label: "Submit price" },
+  approve_charges: { roles: ["checker"], from: ["charges_review"], label: "Approve price" },
+  reject_charges: { roles: ["checker"], from: ["charges_review"], label: "Return price" },
+  request_invoice: { roles: ["employee"], from: ["priced"], label: "Send to Finance" },
+  post_invoice: { roles: ["finance"], from: ["invoice_requested"], label: "Add invoice number" },
   record_payment: { roles: ["finance"], from: ["invoiced"], label: "Record payment" },
-  hold_payment: { roles: ["finance"], from: ["invoiced"], label: "Place payment on hold" },
-  request_release: { roles: ["employee"], from: ["paid"], label: "Request release" },
+  hold_payment: { roles: ["finance"], from: ["invoiced"], label: "Put payment on hold" },
+  request_release: { roles: ["employee"], from: ["paid"], label: "Ask for release" },
   approve_release: { roles: ["checker"], from: ["release_review"], label: "Approve release" },
-  reject_release: { roles: ["checker"], from: ["release_review"], label: "Reject release" },
-  issue_delivery: { roles: ["employee"], from: ["released"], label: "Issue delivery instruction" },
-  confirm_delivery: { roles: ["employee"], from: ["released"], label: "Confirm delivered" },
-  request_funding_exception: { roles: ["employee"], from: ["invoiced"], label: "Request funding exception" },
-  approve_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Approve funding exception" },
-  reject_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Reject funding exception" },
-  approve_change: { roles: ["checker"], label: "Approve order change" },
-  reject_change: { roles: ["checker"], label: "Reject order change" },
-  attach_evidence: { roles: ["employee", "finance"], label: "Evidence attached" },
-  verify_billing: { roles: ["finance"], label: "Verify billing details" },
-  generate_po: { roles: ["finance"], label: "Generate PO & send to customer" },
-  clear_for_dispatch: { roles: ["finance"], label: "Clear for dispatch" },
-  request_stock_check: { roles: ["employee"], label: "Request stock check" },
-  confirm_stock_matched: { roles: ["checker"], label: "Stock matched" },
-  confirm_stock_unmatched: { roles: ["checker"], label: "Stock unmatched" },
-  resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve exception" },
+  reject_release: { roles: ["checker"], from: ["release_review"], label: "Return release" },
+  issue_delivery: { roles: ["employee"], from: ["released"], label: "Book delivery" },
+  confirm_delivery: { roles: ["employee"], from: ["released"], label: "Mark delivered" },
+  request_funding_exception: { roles: ["employee"], from: ["invoiced"], label: "Ask to release before payment" },
+  approve_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Approve release before payment" },
+  reject_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Decline release before payment" },
+  approve_change: { roles: ["checker"], label: "Approve change" },
+  reject_change: { roles: ["checker"], label: "Return change" },
+  attach_evidence: { roles: ["employee", "finance"], label: "Document added" },
+  verify_billing: { roles: ["finance"], label: "Check billing" },
+  generate_po: { roles: ["finance"], label: "Send PO to customer" },
+  clear_for_dispatch: { roles: ["finance"], label: "Mark ready to dispatch" },
+  request_stock_check: { roles: ["employee"], label: "Ask for stock check" },
+  confirm_stock_matched: { roles: ["checker"], label: "Stock found" },
+  confirm_stock_unmatched: { roles: ["checker"], label: "Stock not found" },
+  resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve" },
   edit_charges: { roles: ["employee"], from: ["validated"], label: "Edit charges" },
 };
 
@@ -155,12 +164,12 @@ export function billingOf(o: Order): Billing {
 }
 
 export const BILLING_LABEL: Record<Billing["status"], string> = {
-  pending_verification: "Awaiting verification",
-  verified: "Verified",
-  po_sent: "PO sent to customer",
+  pending_verification: "To check",
+  verified: "Checked",
+  po_sent: "PO sent",
   po_approved: "PO approved",
   po_declined: "PO declined",
-  cleared_for_dispatch: "Cleared for dispatch",
+  cleared_for_dispatch: "Ready to dispatch",
 };
 
 /** In stock: landed at the NZ port, or confirmed by a checker. */
@@ -197,20 +206,20 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
     if (req?.requestedBy === actor.id) return "You raised this request — another approver must decide.";
   }
   if (order && action === "approve_release") {
-    if (blockingExceptions(db, order.id).length) return "Blocking exceptions must be resolved first.";
-    if (order.paymentStatus !== "cleared" && !order.fundingException) return "Unpaid vehicles can't be released without an approved funding exception.";
+    if (blockingExceptions(db, order.id).length) return "Fix the blocking exceptions first.";
+    if (order.paymentStatus !== "cleared" && !order.fundingException) return "Unpaid vehicles can't be released unless release before payment is approved.";
     if (pendingApproval(db, order.id, "order_change")) return "A pending order change must be decided first.";
   }
   if (order && kind && !pendingApproval(db, order.id, kind)) return "There is no open request to decide.";
   if (order && action === "request_release" && pendingApproval(db, order.id, "order_change")) return "A pending order change must be decided first.";
   if (order && (action === "request_release" || action === "approve_release") && billingOf(order).status !== "cleared_for_dispatch") {
-    return "Finance hasn't cleared this order for dispatch yet.";
+    return "Finance hasn't marked this order ready to dispatch yet.";
   }
   if (order && action === "request_invoice" && !["po_approved", "cleared_for_dispatch"].includes(billingOf(order).status)) {
     return "The customer must approve the PO first.";
   }
   if (order && action === "issue_delivery" && !inStock(order)) {
-    return order.stock?.status === "unmatched" ? "Stock check came back unmatched — resolve before dispatch." : "Vehicle isn't in stock yet — record arrival or request a stock check.";
+    return order.stock?.status === "unmatched" ? "Stock not found — sort this out before delivery." : "Vehicle isn't in stock yet — add the arrival date or ask for a stock check.";
   }
   if (order && action === "verify_billing") {
     if (order.stage === "delivered") return "Delivered orders are already billed.";
@@ -218,12 +227,12 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   }
   if (order && action === "generate_po") {
     const st = billingOf(order).status;
-    if (st !== "verified" && st !== "po_declined") return st === "pending_verification" ? "Verify the billing details first." : "A PO is already with the customer.";
+    if (st !== "verified" && st !== "po_declined") return st === "pending_verification" ? "Check billing first." : "A PO is already with the customer.";
     if (PRE_PRICING.includes(order.stage)) return "Charges must be approved before a PO can be raised.";
   }
   if (order && action === "clear_for_dispatch") {
     if (billingOf(order).status !== "po_approved") return "Needs a customer-approved PO.";
-    if (order.paymentStatus !== "cleared" && !order.fundingException) return "Payment isn't cleared and there's no approved funding exception.";
+    if (order.paymentStatus !== "cleared" && !order.fundingException) return "Not paid yet, and release before payment isn't approved.";
   }
   if (order && action === "request_stock_check") {
     if (order.stage === "delivered") return "Already delivered.";
@@ -233,11 +242,11 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   if (order && action === "issue_delivery" && order.delivery?.instructedAt) return "The delivery instruction has already been issued.";
   if (order && action === "confirm_delivery" && !order.delivery?.instructedAt) return "Issue the delivery instruction first.";
   if (order && action === "request_funding_exception") {
-    if (order.paymentStatus === "cleared") return "Payment is already cleared.";
-    if (pendingApproval(db, order.id, "exception_override")) return "A funding exception is already waiting for a decision.";
+    if (order.paymentStatus === "cleared") return "Already paid.";
+    if (pendingApproval(db, order.id, "exception_override")) return "Already waiting for a decision.";
   }
   if (order && (action === "request_release" || action === "validate") && blockingExceptions(db, order.id).length) {
-    return "Blocking exceptions must be resolved first.";
+    return "Fix the blocking exceptions first.";
   }
   return null;
 }
@@ -416,7 +425,7 @@ export function runAction(
       decide("exception_override", "approved");
       order.fundingException = { reason: req.requestNote ?? "", requestedBy: req.requestedBy, approvedBy: actor.id, approvedAt: now };
       move("paid");
-      detail = `Release allowed before payment clears — ${req.requestNote ?? ""}${payload.reason ? ` · ${payload.reason}` : ""}`;
+      detail = `Release before payment approved — ${req.requestNote ?? ""}${payload.reason ? ` · ${payload.reason}` : ""}`;
       break;
     }
     case "reject_funding_exception":
@@ -454,8 +463,8 @@ export function runAction(
     case "clear_for_dispatch":
       order.billing = { ...billingOf(order), status: "cleared_for_dispatch", clearedBy: actor.id, clearedAt: now };
       order.updatedAt = now;
-      notify(draft, orderId, "Operations team", "in_app", `${order.id} cleared for dispatch`);
-      detail = order.paymentStatus === "cleared" ? "PO approved and payment cleared" : "PO approved · released on an approved funding exception";
+      notify(draft, orderId, "Operations team", "in_app", `${order.id} is ready to dispatch`);
+      detail = order.paymentStatus === "cleared" ? "PO approved and paid" : "PO approved · release before payment approved";
       break;
     case "request_stock_check":
       request("stock_check", { requestNote: payload.reason?.trim() || undefined });
@@ -468,7 +477,7 @@ export function runAction(
       decide("stock_check", matched ? "approved" : "rejected");
       order.stock = { ...order.stock!, status: matched ? "matched" : "unmatched", checkedBy: actor.id, checkedAt: now, note: payload.reason?.trim() || undefined };
       order.updatedAt = now;
-      notify(draft, orderId, "Operations team", "in_app", `${order.id} stock ${matched ? "matched" : "unmatched"}${payload.reason ? ` — ${payload.reason}` : ""}`);
+      notify(draft, orderId, "Operations team", "in_app", `${order.id} stock ${matched ? "found" : "not found"}${payload.reason ? ` — ${payload.reason}` : ""}`);
       break;
     }
     case "attach_evidence": {

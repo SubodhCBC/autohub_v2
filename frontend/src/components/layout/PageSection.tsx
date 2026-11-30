@@ -23,11 +23,13 @@ export function PageIntro({
 }
 
 /** White card that hosts a toolbar + table + pagination footer. */
-export function TableCard({ toolbar, children, footer }: { toolbar?: ReactNode; children: ReactNode; footer?: ReactNode }) {
+export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNode; toolbar?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <section className={cardSurface}>
+      {/* Status bar: group counts that also filter the table */}
+      {tabs && <div className="border-b border-line">{tabs}</div>}
       {toolbar && (
-        <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className={cn("flex flex-col gap-3 border-b border-line px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between", tabs && "lg:justify-end")}>
           {toolbar}
         </div>
       )}

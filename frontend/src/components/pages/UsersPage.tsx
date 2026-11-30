@@ -7,7 +7,7 @@ import { BadgeCheck, Check, ClipboardList, Copy, Landmark, Link2, MailCheck, Min
 import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, Panel, TableCard, TableSearch } from "@/components/layout/PageSection";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
@@ -188,16 +188,18 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
       <div className="grid gap-5 2xl:grid-cols-3">
         <div className="2xl:col-span-2">
           <TableCard
+            tabs={
+<StatusTabs
+                value={filter}
+                onChange={(v) => {
+                  setFilter(v);
+                  paged.setPage(1);
+                }}
+                items={[{ value: "all", label: "All", count: db.users.length }, ...ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], count: db.users.filter((u) => u.role === r).length }))]}
+              />
+            }
             toolbar={
               <>
-                <Tabs
-                  value={filter}
-                  onChange={(v) => {
-                    setFilter(v);
-                    paged.setPage(1);
-                  }}
-                  items={[{ value: "all", label: "All", count: db.users.length }, ...ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], count: db.users.filter((u) => u.role === r).length }))]}
-                />
                 <TableSearch value={q} onChange={setQ} placeholder="Search name, email, title…" />
               </>
             }

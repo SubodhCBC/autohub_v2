@@ -9,7 +9,7 @@ import { BadgeCheck, CircleCheck, CircleX, Clock, ShieldCheck, Timer } from "luc
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
@@ -105,21 +105,23 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
       </div>
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              paged.setPage(1);
+            }}
+            items={[
+              { value: "pending", label: "Pending", count: pending.length },
+              { value: "approved", label: "Approved", count: db.approvals.filter((a) => a.status === "approved").length },
+              { value: "rejected", label: "Rejected", count: db.approvals.filter((a) => a.status === "rejected").length },
+              { value: "all", label: "All", count: db.approvals.length },
+            ]}
+          />
+        }
         toolbar={
           <>
-            <Tabs
-              value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                paged.setPage(1);
-              }}
-              items={[
-                { value: "pending", label: "Pending", count: pending.length },
-                { value: "approved", label: "Approved", count: db.approvals.filter((a) => a.status === "approved").length },
-                { value: "rejected", label: "Rejected", count: db.approvals.filter((a) => a.status === "rejected").length },
-                { value: "all", label: "All" },
-              ]}
-            />
             <TableSearch value={q} onChange={setQ} placeholder="Search order, customer, requester…" />
           </>
         }
@@ -168,7 +170,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                     <TD>
                       {a.kind === "release" && o ? (
                         <div className="flex flex-wrap gap-1.5">
-                          {o.fundingException ? <Badge variant="info">Funding exception</Badge> : <PaymentBadge status={o.paymentStatus} />}
+                          {o.fundingException ? <Badge variant="info">Release before payment</Badge> : <PaymentBadge status={o.paymentStatus} />}
                           {blockers > 0 ? <Badge variant="danger">{blockers} blocking</Badge> : <Badge variant="success">No blockers</Badge>}
                         </div>
                       ) : a.kind === "exception_override" && o ? (
@@ -223,10 +225,10 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                         ) : (
                           <div className="flex justify-end gap-2">
                             <Button size="sm" variant="secondary" onClick={() => setDeciding({ approval: a, approve: false })}>
-                              {a.kind === "stock_check" ? "Unmatched" : "Reject"}
+                              {a.kind === "stock_check" ? "Not found" : "Return"}
                             </Button>
                             <Button size="sm" variant="success" onClick={() => setDeciding({ approval: a, approve: true })}>
-                              {a.kind === "stock_check" ? "Matched" : "Approve"}
+                              {a.kind === "stock_check" ? "Found" : "Approve"}
                             </Button>
                           </div>
                         )
@@ -245,7 +247,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
       <Modal
         open={!!deciding}
         onClose={() => setDeciding(null)}
-        title={deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock matched" : "Stock unmatched") : deciding?.approve ? "Approve request" : "Reject request"}
+        title={deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock found" : "Stock not found") : deciding?.approve ? "Approve request" : "Reject request"}
         description={deciding ? `${deciding.approval.orderId} · requested by ${userName(db, deciding.approval.requestedBy)}` : undefined}
         icon={deciding?.approve ? <CircleCheck /> : <CircleX />}
         footer={
@@ -254,7 +256,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
               Cancel
             </Button>
             <Button variant={deciding?.approve ? "success" : "danger"} onClick={confirm} disabled={!deciding?.approve && !reason.trim()}>
-              {deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Mark matched" : "Mark unmatched") : deciding?.approve ? "Approve" : "Reject"}
+              {deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock found" : "Stock not found") : deciding?.approve ? "Approve" : "Reject"}
             </Button>
           </>
         }

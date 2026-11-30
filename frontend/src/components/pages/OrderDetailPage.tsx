@@ -15,8 +15,6 @@ import {
   Copy,
   FileCheck2,
   FileText,
-  Lock,
-  PencilLine,
   Mail,
   MapPin,
   Phone,
@@ -39,11 +37,11 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/components/ui/Toast";
-import { EXCEPTION_TYPE_LABEL, PaymentBadge, RoleBadge, SeverityBadge, StageBadge } from "@/components/domain/badges";
+import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge, StageBadge } from "@/components/domain/badges";
 import { OrderStepper } from "@/components/domain/OrderProgress";
 import { actionsFor, nextStep, provenanceOf, type AvailableAction } from "@/domain/orders";
 import { can } from "@/domain/permissions";
-import { BillingPanel, DeliveryPanel, EditOrderModal, EvidenceList, FundingBanner, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
+import { BillingPanel, DeliveryPanel, EditOrderModal, EvidenceList, FundingBanner, OrderActions, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
 import { ACTIONS, BILLING_LABEL, billingOf, blockingExceptions, catalogueCharges, catalogueRule, isOverride, type ActionId } from "@/domain/workflow";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, relative } from "@/lib/format";
@@ -61,45 +59,35 @@ const NEEDS_INPUT: Partial<Record<ActionId, { field: string; required: boolean; 
   reject_charges: { field: "Reason", required: true, placeholder: "What needs to change in the charge package?" },
   hold_payment: { field: "Reason", required: true, placeholder: "e.g. Payment received short" },
   request_funding_exception: { field: "Why release before payment clears?", required: true, placeholder: "e.g. Dealer floor-plan funding confirmed by finance director" },
-  reject_funding_exception: { field: "Reason", required: true, placeholder: "Why is the funding exception declined?" },
+  reject_funding_exception: { field: "Reason", required: true, placeholder: "Why not release before payment?" },
   reject_change: { field: "Reason", required: true, placeholder: "Why is this change being rejected?" },
   request_stock_check: { field: "Note for the checker (optional)", required: false, placeholder: "e.g. Not showing in yard stock at Wellington" },
   confirm_stock_unmatched: { field: "What didn't match?", required: true, placeholder: "e.g. Vehicle not found in yard; chassis differs" },
 };
 
-/* Decisions that confirm with an optional comment. */
-const CONFIRM_ONLY: ActionId[] = [
-  "approve_release",
-  "approve_charges",
-  "approve_funding_exception",
-  "approve_change",
-  "confirm_delivery",
-  "issue_delivery",
-  "verify_billing",
-  "generate_po",
-  "clear_for_dispatch",
-  "confirm_stock_matched",
-];
+/* Sign-off decisions open a short confirm with an optional comment. Everyday status
+   changes (check billing, send PO, ready to dispatch, book delivery…) are one click. */
+const CONFIRM_ONLY: ActionId[] = ["approve_release", "approve_charges", "approve_funding_exception", "approve_change"];
 
 const SUCCESS: Partial<Record<ActionId, string>> = {
   validate: "Order validated",
   submit_charges: "Charges submitted",
-  approve_charges: "Charges approved",
+  approve_charges: "Price approved",
   reject_charges: "Charges returned to the employee",
   request_invoice: "Invoice instruction sent to finance",
   post_invoice: "Invoice recorded",
   record_payment: "Payment recorded",
   confirm_delivery: "Delivery confirmed — customer and finance notified",
-  request_funding_exception: "Funding exception requested — awaiting a checker",
-  approve_funding_exception: "Funding exception approved",
-  reject_funding_exception: "Funding exception rejected",
+  request_funding_exception: "Sent to the checker",
+  approve_funding_exception: "Release before payment approved",
+  reject_funding_exception: "Release before payment declined",
   approve_change: "Order change approved and applied",
   verify_billing: "Billing details verified",
   generate_po: "PO generated and sent to the customer",
-  clear_for_dispatch: "Cleared for dispatch — operations notified",
+  clear_for_dispatch: "Ready to dispatch — the team is notified",
   request_stock_check: "Stock check sent to the checker",
-  confirm_stock_matched: "Stock matched — operations notified",
-  confirm_stock_unmatched: "Stock unmatched — operations notified",
+  confirm_stock_matched: "Stock found — the team is notified",
+  confirm_stock_unmatched: "Stock not found — the team is notified",
   reject_change: "Order change rejected",
   hold_payment: "Payment placed on hold",
   request_release: "Release requested — awaiting approver",
@@ -227,9 +215,6 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
 
   const actor = { id: user.id, role: user.role };
   const actions = actionsFor(db, actor, o);
-  const NOT_PRIMARY: ActionId[] = ["reject_release", "reject_charges", "hold_payment", "reject_funding_exception", "request_funding_exception", "request_stock_check", "confirm_stock_unmatched"];
-  const primary = actions.find((a) => !a.blocked && !NOT_PRIMARY.includes(a.id));
-  const secondary = actions.filter((a) => a !== primary);
   const blockers = blockingExceptions(db, o.id);
   const exceptions = db.exceptions.filter((e) => e.orderId === o.id);
   const events = db.audit.filter((e) => e.orderId === o.id);
@@ -315,58 +300,29 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
               </div>
             </div>
 
-            {/* Role actions */}
-            <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-              {actions.length > 0 ? (
-                <>
-                  <div className="flex flex-wrap gap-2 sm:justify-end">
-                    {canEditDetails && (
-                      <Button variant="ghost" leftIcon={<PencilLine />} onClick={() => setEditingDetails(true)}>
-                        Edit details
-                      </Button>
-                    )}
-                    {secondary.map((a) => (
-                      <Button key={a.id} variant="secondary" onClick={() => start(a)} disabled={!!a.blocked && a.id !== "request_release" && a.id !== "approve_release" && a.id !== "validate"}>
-                        {a.label}
-                      </Button>
-                    ))}
-                    {primary && (
-                      <Button onClick={() => start(primary)} rightIcon={<ArrowRight />}>
-                        {primary.label}
-                      </Button>
-                    )}
-                  </div>
-                  {actions.find((a) => a.blocked) && !primary && (
-                    <p className="flex max-w-xs items-start gap-1.5 text-right text-[12px] text-red-600 sm:justify-end">
-                      <Lock className="mt-px size-3.5 shrink-0" />
-                      {actions.find((a) => a.blocked)!.blocked}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  {canEditDetails && (
-                    <Button variant="ghost" leftIcon={<PencilLine />} onClick={() => setEditingDetails(true)}>
-                      Edit details
-                    </Button>
-                  )}
-                  {o.stage === "delivered" && o.reconciled ? (
+            {/* Actions — one main button for this role's next step; the rest under More */}
+            <OrderActions
+              actions={actions}
+              nextRole={next.role}
+              nextText={next.text}
+              role={user.role}
+              canEditDetails={canEditDetails}
+              onStart={start}
+              onEdit={() => setEditingDetails(true)}
+              done={
+                o.stage === "delivered" ? (
+                  o.reconciled ? (
                     <Badge variant="success" size="md" icon={<CircleCheck />}>
                       Complete · reconciled
                     </Badge>
-                  ) : o.stage === "delivered" && can(user.role, "reconciliation.run") ? (
+                  ) : can(user.role, "reconciliation.run") ? (
                     <Link href="/reconciliation" className={buttonClasses("primary", "md")}>
                       Open reconciliation <ArrowRight />
                     </Link>
-                  ) : (
-                    <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/80 ring-inset">
-                      <span className="text-[12px] text-ink-500">Waiting on</span>
-                      <RoleBadge role={next.role} />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                  ) : undefined
+                ) : undefined
+              }
+            />
           </div>
       </section>
 
@@ -377,7 +333,7 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
             <StageBadge stage={o.stage} />
           </StatusItem>
           <StatusItem label="Payment">
-            {o.fundingException && o.paymentStatus !== "cleared" ? <Badge variant="info">Funding exception</Badge> : <PaymentBadge status={o.paymentStatus} />}
+            {o.fundingException && o.paymentStatus !== "cleared" ? <Badge variant="info">Release before payment</Badge> : <PaymentBadge status={o.paymentStatus} />}
           </StatusItem>
           <StatusItem label="Reconciliation">
             {o.reconciled ? (
@@ -580,13 +536,6 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
 
         {/* Side column */}
         <div className="space-y-5">
-          <Section title="Next step" icon={<Workflow />}>
-            <div className="flex items-start gap-3">
-              <RoleBadge role={next.role} />
-              <p className="text-[13px] leading-relaxed text-ink-600">{next.text}</p>
-            </div>
-          </Section>
-
           <Section title="Customer" icon={<Building2 />}>
             <p className="text-[15px] font-medium tracking-[-0.01em] text-ink-900">{o.customer.name}</p>
             <p className="text-caption">{o.customer.type === "dealer" ? "Dealer" : "Private buyer"} · {o.customer.region}</p>
@@ -758,7 +707,7 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
           <div className="space-y-4">
             {pending?.id === "approve_release" && (
               <ul className="space-y-2 rounded-xl bg-slate-50 p-3.5 text-[13px]">
-                <li className="flex items-center gap-2 text-sage-700"><CircleCheck className="size-4" /> Payment cleared</li>
+                <li className="flex items-center gap-2 text-sage-700"><CircleCheck className="size-4" /> Paid</li>
                 <li className="flex items-center gap-2 text-sage-700"><CircleCheck className="size-4" /> No blocking exceptions</li>
                 <li className="flex items-center gap-2 text-sage-700"><CircleCheck className="size-4" /> Requested by {userName(db, db.approvals.find((a) => a.orderId === o.id && a.status === "pending")?.requestedBy ?? "")}, not you</li>
               </ul>

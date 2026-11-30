@@ -6,7 +6,7 @@ import Link from "@/components/layout/PortalLink";
 import { Download, Fingerprint, ScrollText } from "lucide-react";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
-import { Tabs } from "@/components/ui/Tabs";
+import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
@@ -69,23 +69,25 @@ function AuditView({ db }: { db: Database }) {
       />
 
       <TableCard
+        tabs={
+<StatusTabs
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              paged.setPage(1);
+            }}
+            items={[
+              { value: "all", label: "All", count: db.audit.length },
+              { value: "employee", label: "Employee", count: countOf("employee") },
+              { value: "finance", label: "Finance", count: countOf("finance") },
+              { value: "checker", label: "Maker-Checker", count: countOf("checker") },
+              { value: "admin", label: "Admin", count: countOf("admin") },
+              { value: "system", label: "System", count: countOf("system") },
+            ]}
+          />
+        }
         toolbar={
           <>
-            <Tabs
-              value={filter}
-              onChange={(v) => {
-                setFilter(v);
-                paged.setPage(1);
-              }}
-              items={[
-                { value: "all", label: "All", count: db.audit.length },
-                { value: "employee", label: "Employee", count: countOf("employee") },
-                { value: "finance", label: "Finance", count: countOf("finance") },
-                { value: "checker", label: "Maker-Checker", count: countOf("checker") },
-                { value: "admin", label: "Admin", count: countOf("admin") },
-                { value: "system", label: "System", count: countOf("system") },
-              ]}
-            />
             <TableSearch value={q} onChange={setQ} placeholder="Search action, order, person…" />
           </>
         }

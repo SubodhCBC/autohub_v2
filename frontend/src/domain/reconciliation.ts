@@ -29,17 +29,26 @@ export function ledgerDifferences(db: Database, o: Order): string[] {
   return out;
 }
 
-export type MatchState = "matched" | "difference" | "pending";
+/**
+ * - matched:    reconciled with the interim ledger
+ * - difference: disagrees with the ledger (routed to Finance on the next run)
+ * - ready:      paid and in agreement — matches on the next run
+ * - awaiting:   invoiced, payment still outstanding
+ */
+export type MatchState = "matched" | "difference" | "ready" | "awaiting";
+
+/** Paid and in agreement with the ledger — the next run marks it reconciled. Finance's "Reconcile" queue uses this too. */
+export function readyToMatch(db: Database, o: Order) {
+  return !o.reconciled && !!o.invoice?.invoiceNo && o.paymentStatus === "cleared" && ["paid", "release_review", "released", "delivered"].includes(o.stage) && ledgerDifferences(db, o).length === 0;
+}
 
 export function matchState(db: Database, o: Order): MatchState {
   if (o.reconciled) return "matched";
-  return ledgerDifferences(db, o).length ? "difference" : "pending";
+  if (ledgerDifferences(db, o).length) return "difference";
+  return readyToMatch(db, o) ? "ready" : "awaiting";
 }
 
-/** Records ready to match: cleared, delivered or paid, and in agreement with the ledger. */
-function ready(db: Database, o: Order) {
-  return !o.reconciled && o.paymentStatus === "cleared" && ["paid", "release_review", "released", "delivered"].includes(o.stage) && ledgerDifferences(db, o).length === 0;
-}
+const ready = readyToMatch;
 
 export function runReconciliation(db: Database, actor: Actor) {
   assertCan(actor.role, "reconciliation.run");
@@ -76,6 +85,6 @@ export function runReconciliation(db: Database, actor: Actor) {
     audit(draft, "system", "Exception raised", reason, o.id);
     routed++;
   }
-  audit(draft, actor, "Daily reconciliation run", `${matched} matched · ${routed} new differences routed to the finance queue`);
+  audit(draft, actor, "Daily reconciliation run", `${matched} matched · ${routed} new difference${routed === 1 ? "" : "s"} routed to the finance queue`);
   return { db: draft, matched, routed };
 }

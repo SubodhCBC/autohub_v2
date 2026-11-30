@@ -54,7 +54,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     user.role === "employee"
       ? [
           {
-            label: "To validate",
+            label: "To check",
             value: count("validate"),
             icon: <ClipboardList />,
             tone: "sky" as const,
@@ -66,7 +66,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             tone: "red" as const,
           },
           {
-            label: "Ready for dispatch",
+            label: "Ready to dispatch",
             value: count("release"),
             icon: <BadgeCheck />,
             tone: "brand" as const,
@@ -81,25 +81,25 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
       : user.role === "finance"
         ? [
             {
-              label: "To verify",
+              label: "To check",
               value: count("verify"),
               icon: <ReceiptText />,
               tone: "sky" as const,
             },
             {
-              label: "Awaiting customer PO",
+              label: "PO with customer",
               value: count("po"),
               icon: <FileClock />,
               tone: "violet" as const,
             },
             {
-              label: "Awaiting payment",
+              label: "Unpaid",
               value: moneyCompact(sum(groups.find((g) => g.id === "payment")?.orders.map((o) => o.id) ?? [])),
               icon: <CircleDollarSign />,
               tone: "amber" as const,
             },
             {
-              label: "Clear for dispatch",
+              label: "Ready to dispatch",
               value: count("dispatch"),
               icon: <BadgeCheck />,
               tone: "sage" as const,
@@ -107,13 +107,13 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           ]
         : [
             {
-              label: "Release approvals",
+              label: "Release checks",
               value: count("release"),
               icon: <BadgeCheck />,
               tone: "brand" as const,
             },
             {
-              label: "Charge overrides",
+              label: "Price checks",
               value: count("charges"),
               icon: <ReceiptText />,
               tone: "violet" as const,
@@ -125,7 +125,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               tone: "sage" as const,
             },
             {
-              label: "Pricing exceptions",
+              label: "Pricing issues",
               value: count("exceptions"),
               icon: <TriangleAlert />,
               tone: "red" as const,

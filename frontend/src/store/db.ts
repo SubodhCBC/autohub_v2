@@ -1,16 +1,19 @@
 "use client";
 
 /**
- * Shared prototype data store — the "backend" every role reads and writes.
+ * Shared data store — the "backend" every role reads and writes.
  *
- * - One database for all roles, persisted in localStorage, so work done as one
- *   role shows up for the next role after switching login.
- * - Changes broadcast to other open tabs via the `storage` event, so two browser
- *   windows side by side stay in sync live (see `onRemoteChange` and store/live).
- * - All writes go through `commit()` (normally via `dispatch()` → workflow rules).
+ * Two layers:
+ * 1. Browser copy (localStorage). Every change applies here first, so screens
+ *    update instantly; other tabs of the same browser hear it via `storage`.
+ * 2. Shared server copy (`/api/db`, see server/store). Each change is also saved
+ *    there, and every browser checks for newer copies every ~1.5s — so people in
+ *    different browsers / on different computers see each other's work live.
+ *    If someone saved first, the change is re-applied on top of theirs.
+ *    When the server store isn't available, the app simply stays browser-only.
  *
- * In the MVP this module is replaced by the NestJS API + PostgreSQL; screens keep
- * using the same hooks.
+ * All writes go through `apply()`. In the MVP the server copy becomes the NestJS
+ * API + PostgreSQL; screens keep using the same functions.
  */
 import { useSyncExternalStore } from "react";
 import { createSeed, DB_VERSION } from "@/mocks/seed";
@@ -23,6 +26,7 @@ import type { Database } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
 const KEY = "autohub.db";
+const POLL_MS = 1500;
 const listeners = new Set<() => void>();
 
 let cache: Database | null = null;
@@ -79,16 +83,28 @@ function upgrade(db: Database): boolean {
   return changed;
 }
 
-/* Changes made in another tab arrive as a `storage` event. One handler reads
-   the new snapshot, tells remote-change listeners what moved (prev → next),
-   then re-renders every screen. */
+/* ------------------------------------------------------------ Local copy */
+
 type RemoteListener = (prev: Database, next: Database) => void;
 const remoteListeners = new Set<RemoteListener>();
-let storageBound = false;
 
-function bindStorage() {
-  if (storageBound) return;
-  storageBound = true;
+/** Write the browser copy and re-render. `remote` = it came from someone else. */
+function setLocal(next: Database, remote: boolean) {
+  const prev = cache;
+  cache = next;
+  cacheRaw = JSON.stringify(next);
+  try {
+    localStorage.setItem(KEY, cacheRaw);
+  } catch {}
+  if (remote && prev && prev !== next) remoteListeners.forEach((r) => r(prev, next));
+  listeners.forEach((l) => l());
+}
+
+/* Same browser, other tab: arrives as a `storage` event. */
+let bound = false;
+function bind() {
+  if (bound) return;
+  bound = true;
   window.addEventListener("storage", (e) => {
     if (e.key !== KEY) return;
     const prev = cache;
@@ -96,81 +112,207 @@ function bindStorage() {
     if (prev && prev !== next) remoteListeners.forEach((r) => r(prev, next));
     listeners.forEach((l) => l());
   });
+  startServerSync();
 }
 
 function subscribe(listener: () => void) {
-  bindStorage();
+  bind();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 
-/** Called when another open tab (another role) changes the shared data. */
+/** Called when someone else (another tab, browser or computer) changes the data. */
 export function onRemoteChange(listener: RemoteListener) {
-  bindStorage();
+  bind();
   remoteListeners.add(listener);
   return () => {
     remoteListeners.delete(listener);
   };
 }
 
-export function commit(next: Database) {
-  cache = next;
-  cacheRaw = JSON.stringify(next);
+/* ------------------------------------------------------------ Shared server copy */
+
+type Mutation = (db: Database) => Database;
+type Sync = { mode: "unknown" | "server" | "local"; rev: number; queue: Mutation[]; flushing: boolean };
+const sync: Sync = { mode: "unknown", rev: 0, queue: [], flushing: false };
+
+async function fetchSnapshot(): Promise<{ rev: number; db: Database } | null> {
   try {
-    localStorage.setItem(KEY, cacheRaw);
-  } catch {}
-  listeners.forEach((l) => l());
+    const res = await fetch("/api/db", { cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { available: boolean; rev: number; db: Database };
+    return body.available ? { rev: body.rev, db: body.db } : null;
+  } catch {
+    return null;
+  }
 }
+
+/** Adopt the server's copy (bringing it up to date with this build first). */
+function adopt(rev: number, db: Database, remote: boolean) {
+  sync.rev = rev;
+  const upgraded = upgrade(db);
+  setLocal(db, remote);
+  // Data saved by an older build: store the upgraded copy back on the server.
+  if (upgraded) push((d) => (upgrade(d), d));
+}
+
+let started = false;
+function startServerSync() {
+  if (started) return;
+  started = true;
+  void (async () => {
+    const snap = await fetchSnapshot();
+    if (!snap) {
+      sync.mode = "local";
+      return;
+    }
+    sync.mode = "server";
+    adopt(snap.rev, snap.db, false);
+    window.setInterval(poll, POLL_MS);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && poll());
+  })();
+}
+
+let polling = false;
+async function poll() {
+  if (sync.mode !== "server" || polling || sync.flushing || sync.queue.length || document.visibilityState !== "visible") return;
+  polling = true;
+  try {
+    const res = await fetch("/api/db/rev", { cache: "no-store" });
+    const { rev } = (await res.json()) as { rev: number };
+    if (rev !== sync.rev && !sync.flushing && !sync.queue.length) {
+      const snap = await fetchSnapshot();
+      if (snap && !sync.flushing && !sync.queue.length) adopt(snap.rev, snap.db, true);
+    }
+  } catch {
+  } finally {
+    polling = false;
+  }
+}
+
+/** Queue a change for the server; replayed on the latest copy if someone saved first. */
+function push(m: Mutation) {
+  if (sync.mode !== "server") return;
+  sync.queue.push(m);
+  void flush();
+}
+
+async function flush() {
+  if (sync.flushing) return;
+  sync.flushing = true;
+  try {
+    while (sync.queue.length) {
+      const sent = sync.queue.length;
+      const res = await fetch("/api/db", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseRev: sync.rev, db: load() }),
+      });
+      const body = (await res.json()) as { ok: boolean; rev: number; db?: Database };
+      if (body.ok) {
+        sync.rev = body.rev;
+        // Only what was in this save; changes made meanwhile go out on the next loop.
+        sync.queue.splice(0, sent);
+        continue;
+      }
+      // Someone else saved first: take their copy and re-apply our pending changes on top.
+      let next = body.db!;
+      upgrade(next);
+      const pending = sync.queue;
+      for (const m of pending) {
+        try {
+          next = m(next);
+        } catch {
+          // No longer allowed on the newer data (e.g. someone already did it) — drop it.
+        }
+      }
+      sync.rev = body.rev;
+      setLocal(next, true);
+    }
+  } catch {
+    // Network hiccup: keep the local copy; the next change or poll will retry.
+  } finally {
+    sync.flushing = false;
+  }
+}
+
+/** The one write path: apply locally now, then save to the shared server copy. */
+function apply(m: Mutation) {
+  setLocal(m(load()), false);
+  push(m);
+}
+
+/* ------------------------------------------------------------ Writers */
 
 /** Run a workflow action as the given user. Throws WorkflowError if not allowed. */
 export function dispatch(actor: Actor, action: ActionId, orderId: string, payload?: Parameters<typeof runAction>[4]) {
-  commit(runAction(load(), actor, action, orderId, payload));
+  apply((db) => runAction(db, actor, action, orderId, payload));
 }
 
 /** Edit order details: low-risk fields apply now, high-risk ones go to a checker. */
 export function saveOrderEdits(actor: Actor, orderId: string, values: Record<string, string>) {
-  const { db, applied, pending } = editOrder(load(), actor, orderId, values);
-  commit(db);
-  return { applied, pending };
+  let result = { applied: 0, pending: 0 };
+  apply((db) => {
+    const r = editOrder(db, actor, orderId, values);
+    result = { applied: r.applied, pending: r.pending };
+    return r.db;
+  });
+  return result;
 }
 
 /** Customer answers a PO from the secure link (no staff session). */
 export function decidePo(token: string, approve: boolean, name: string, reason?: string) {
-  commit(customerDecidePo(load(), token, approve, name, reason));
+  apply((db) => customerDecidePo(db, token, approve, name, reason));
 }
 
 /** Bulk CSV intake. */
 export function runImport(actor: Actor, fileName: string, text: string) {
-  const { db, batch, createdIds, failed } = importCsv(load(), actor, fileName, text);
-  commit(db);
-  return { batch, createdIds, failed };
+  let out: Omit<ReturnType<typeof importCsv>, "db"> | null = null;
+  apply((db) => {
+    const { db: next, ...rest } = importCsv(db, actor, fileName, text);
+    out ??= rest;
+    return next;
+  });
+  return out!;
 }
 
 /** Re-process a fixed import row; returns the new order id or the remaining errors. */
 export function reprocessImportRow(actor: Actor, rowId: string, data: Record<string, string>) {
-  const res = reprocessRow(load(), actor, rowId, data);
-  commit(res.db);
-  return { orderId: res.orderId, errors: res.errors };
+  let out: { orderId?: string; errors: string[] } | null = null;
+  apply((db) => {
+    const res = reprocessRow(db, actor, rowId, data);
+    out ??= { orderId: res.orderId, errors: res.errors };
+    return res.db;
+  });
+  return out!;
 }
 
 export function discardImportRow(actor: Actor, rowId: string, reason: string) {
-  commit(discardRow(load(), actor, rowId, reason));
+  apply((db) => discardRow(db, actor, rowId, reason));
 }
 
 /** Daily reconciliation: match clean records, route differences to finance. */
 export function reconcile(actor: Actor) {
-  const { db, matched, routed } = runReconciliation(load(), actor);
-  commit(db);
-  return { matched, routed };
+  let out: { matched: number; routed: number } | null = null;
+  apply((db) => {
+    const r = runReconciliation(db, actor);
+    out ??= { matched: r.matched, routed: r.routed };
+    return r.db;
+  });
+  return out!;
 }
 
 /** Capture a new order (with validation exceptions). Returns the new order id. */
 export function captureOrder(actor: Actor, input: NewOrderInput) {
   assertCan(actor.role, "orders.capture");
-  const { db, id } = createOrder(load(), actor, input);
-  commit(db);
+  let id = "";
+  apply((db) => {
+    const r = createOrder(db, actor, input);
+    id ||= r.id;
+    return r.db;
+  });
   return id;
 }
 
@@ -181,10 +323,12 @@ export function captureOrder(actor: Actor, input: NewOrderInput) {
  */
 export function update(actor: Actor, action: string, detail: string, change: (draft: Database) => void, requires?: Permission) {
   if (requires) assertCan(actor.role, requires);
-  const draft = structuredClone(load());
-  change(draft);
-  audit(draft, actor, action, detail);
-  commit(draft);
+  apply((db) => {
+    const draft = structuredClone(db);
+    change(draft);
+    audit(draft, actor, action, detail);
+    return draft;
+  });
 }
 
 /** Current snapshot (client only) — for one-off checks outside React. */
@@ -194,7 +338,7 @@ export function readDb() {
 
 /** Restore the original dummy dataset. */
 export function resetDatabase() {
-  commit(createSeed());
+  apply(() => createSeed());
 }
 
 /** Read the database. `null` during server render / before hydration. */

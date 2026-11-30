@@ -1,33 +1,22 @@
 import { Badge, type BadgeVariant } from "@/components/ui/Badge";
-import { stageMeta } from "@/domain/workflow";
+import { statusOf } from "@/domain/workflow";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 import type {
   AdapterMode,
   ApprovalKind,
   ExceptionSeverity,
   ExceptionType,
-  OrderStage,
+  Order,
   PaymentStatus,
   StaffUser,
 } from "@/types/domain";
 
-const STAGE_VARIANT: Record<OrderStage, BadgeVariant> = {
-  captured: "neutral",
-  validated: "info",
-  charges_review: "violet",
-  priced: "info",
-  invoice_requested: "warning",
-  invoiced: "warning",
-  paid: "success",
-  release_review: "violet",
-  released: "brand",
-  delivered: "success",
-};
-
-export function StageBadge({ stage }: { stage: OrderStage }) {
+/** The one order status, the same on every portal (see `statusOf`). */
+export function StatusBadge({ order }: { order: Order }) {
+  const st = statusOf(order);
   return (
-    <Badge variant={STAGE_VARIANT[stage]} dot>
-      {stageMeta(stage).label}
+    <Badge variant={st.tone as BadgeVariant} dot title={st.todo}>
+      {st.label}
     </Badge>
   );
 }
@@ -55,6 +44,7 @@ export const EXCEPTION_TYPE_LABEL: Record<ExceptionType, string> = {
   pricing: "Pricing",
   payment: "Payment",
   reconciliation: "Reconciliation",
+  other: "Other",
 };
 
 const SEVERITY: Record<ExceptionSeverity, BadgeVariant> = { high: "danger", medium: "warning", low: "neutral" };
@@ -70,8 +60,8 @@ export function RoleBadge({ role }: { role: Role }) {
 }
 
 export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
-  release: "Release check",
-  charge_override: "Price check",
+  release: "Release approval",
+  charge_override: "Price approval",
   exception_override: "Release before payment",
   order_change: "Order change",
   stock_check: "Stock check",

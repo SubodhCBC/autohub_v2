@@ -3,15 +3,25 @@
 import { useRef, type ReactNode } from "react";
 import { FileCheck2, Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { toast } from "@/components/ui/Toast";
+import { storeEvidenceFile } from "@/services/files";
 import type { Evidence } from "@/types/domain";
 
-/** Turn a picked file into an evidence record (file details only; the MVP uploads the file itself). */
+/**
+ * Turn a picked file into an evidence record and upload the file behind it
+ * (in the background), so other roles can open it from the order.
+ */
 export function toEvidence(file: File, kind: Evidence["kind"], by: string): Evidence {
+  const id = `evd_${crypto.randomUUID().slice(0, 8)}`;
+  storeEvidenceFile(id, file).then((where) => {
+    if (where === "failed") toast.error("File not uploaded", `${file.name} was recorded, but the file itself couldn't be stored.`);
+  });
   return {
-    id: `evd_${crypto.randomUUID().slice(0, 8)}`,
+    id,
     kind,
     fileName: file.name,
     sizeKb: Math.max(1, Math.round(file.size / 1024)),
+    mime: file.type || undefined,
     at: new Date().toISOString(),
     by,
   };

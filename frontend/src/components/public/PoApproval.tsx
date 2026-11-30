@@ -9,9 +9,9 @@ import { Badge } from "@/components/ui/Badge";
 import { useDb, decidePo } from "@/store/db";
 import { orderForPoToken, WorkflowError } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
-import { dateTime, money } from "@/lib/format";
-
-const GST = 0.15;
+import { dateTime } from "@/lib/format";
+import { docBreakdown } from "@/domain/pricing";
+import { BreakdownTable } from "@/components/domain/BillingDocs";
 
 /**
  * Customer-facing purchase order approval, opened from the secure link Finance
@@ -37,8 +37,6 @@ export function PoApproval() {
       </Shell>
     );
   }
-
-  const subtotal = order.charges.reduce((s, c) => s + c.amount, 0);
 
   function decide(approve: boolean) {
     setError("");
@@ -72,27 +70,9 @@ export function PoApproval() {
             {order.voyage.vessel} · {order.voyage.originPort} → {order.voyage.destinationPort}
           </p>
         </div>
-        <table className="w-full text-[13px]">
-          <tbody className="divide-y divide-slate-100">
-            {order.charges.map((c) => (
-              <tr key={c.code}>
-                <td className="px-4 py-2.5 text-ink-600">{c.label}</td>
-                <td className="px-4 py-2.5 text-right text-ink-800 tabular-nums">{money(c.amount)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot className="border-t border-slate-200">
-            <tr>
-              <td className="px-4 pt-3 text-ink-400">GST 15%</td>
-              <td className="px-4 pt-3 text-right text-ink-700 tabular-nums">{money(subtotal * GST)}</td>
-            </tr>
-            <tr>
-              <td className="px-4 pt-1 pb-3 font-medium text-ink-800">Total (NZD)</td>
-              <td className="px-4 pt-1 pb-3 text-right text-[18px] font-medium text-ink-900 tabular-nums">{money(po.amount)}</td>
-            </tr>
-          </tfoot>
-        </table>
+        <BreakdownTable breakdown={docBreakdown(order, "po")!} />
       </div>
+      {po.quoteNumber && <p className="mt-2 text-caption">Raised from quote {po.quoteNumber}. Prices in NZD.</p>}
 
       {po.decision ? (
         <div className="mt-6">

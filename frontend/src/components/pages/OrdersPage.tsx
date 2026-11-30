@@ -19,10 +19,10 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Select, buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PaymentBadge, StageBadge } from "@/components/domain/badges";
-import { OrderProgress } from "@/components/domain/OrderProgress";
-import { PHASES, type Phase } from "@/domain/orders";
-import { blockingExceptions, stageMeta } from "@/domain/workflow";
+import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
+import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
+import { inPhase, PHASES, type Phase } from "@/domain/orders";
+import { blockingExceptions, stageMeta, statusOf } from "@/domain/workflow";
 import { isActive, userName, vehicleName, deliveredAt } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact, relative } from "@/lib/format";
@@ -60,7 +60,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((o) => (stageParam ? o.stage === stageParam : true))
       .filter((o) =>
-        filter === "all" ? true : filter === "attention" ? blockedIds.has(o.id) || o.paymentStatus === "held" : PHASES.find((p) => p.id === filter)!.stages.includes(o.stage),
+        filter === "all" ? true : filter === "attention" ? blockedIds.has(o.id) || o.paymentStatus === "held" : inPhase(o, filter),
       )
       .filter((o) => !port || o.voyage.destinationPort === port)
       .filter(
@@ -76,7 +76,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       ? db.orders.length
       : f === "attention"
         ? db.orders.filter((o) => blockedIds.has(o.id) || o.paymentStatus === "held").length
-        : db.orders.filter((o) => PHASES.find((p) => p.id === f)!.stages.includes(o.stage)).length;
+        : db.orders.filter((o) => inPhase(o, f)).length;
 
   const active = db.orders.filter(isActive);
   const atSea = active.filter((o) => !o.voyage.arrivedAt).length;
@@ -88,8 +88,8 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
 
   function exportCsv() {
     downloadCsv("autohub-orders.csv", [
-      ["Order", "Created", "Stage", "Customer", "Vehicle", "Chassis / VIN", "Vessel", "Voyage", "Destination", "ETA", "Payment", "Reconciled"],
-      ...rows.map((o) => [o.id, o.createdAt, stageMeta(o.stage).label, o.customer.name, vehicleName(o), o.vehicle.vin, o.voyage.vessel, o.voyage.voyageNo, o.voyage.destinationPort, o.voyage.eta, o.paymentStatus, o.reconciled ? "Yes" : "No"]),
+      ["Order", "Created", "Status", "With", "Customer", "Vehicle", "Chassis / VIN", "Vessel", "Voyage", "Destination", "ETA", "Payment", "Reconciled"],
+      ...rows.map((o) => [o.id, o.createdAt, statusOf(o).label, ownerText(o), o.customer.name, vehicleName(o), o.vehicle.vin, o.voyage.vessel, o.voyage.voyageNo, o.voyage.destinationPort, o.voyage.eta, o.paymentStatus, o.reconciled ? "Yes" : "No"]),
     ]);
   }
 
@@ -236,8 +236,8 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     </TD>
                     <TD>
                       <div className="space-y-1.5">
-                        <StageBadge stage={o.stage} />
-                        <OrderProgress stage={o.stage} blocked={blocked} />
+                        <StatusBadge order={o} />
+                        <OrderProgress order={o} blocked={blocked} />
                       </div>
                     </TD>
                     <TD>

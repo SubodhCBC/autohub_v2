@@ -1,5 +1,9 @@
 "use client";
 
+import { RaiseExceptionModal } from "@/components/domain/RaiseException";
+import { BreakdownTable, QuoteEditorModal } from "@/components/domain/BillingDocs";
+import { EvidenceViewer } from "@/components/domain/EvidenceViewer";
+import { docBreakdown } from "@/domain/pricing";
 import { useState, type ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { useParams } from "next/navigation";
@@ -13,6 +17,7 @@ import {
   CircleCheck,
   ClipboardCheck,
   Copy,
+  Plus,
   FileCheck2,
   FileText,
   Mail,
@@ -37,16 +42,16 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/components/ui/Toast";
-import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge, StageBadge } from "@/components/domain/badges";
-import { OrderStepper } from "@/components/domain/OrderProgress";
+import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge, StatusBadge } from "@/components/domain/badges";
+import { OrderStepper, ownerText } from "@/components/domain/OrderProgress";
 import { actionsFor, nextStep, provenanceOf, type AvailableAction } from "@/domain/orders";
 import { can } from "@/domain/permissions";
 import { BillingPanel, DeliveryPanel, EditOrderModal, EvidenceList, FundingBanner, OrderActions, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
-import { ACTIONS, BILLING_LABEL, billingOf, blockingExceptions, catalogueCharges, catalogueRule, isOverride, type ActionId } from "@/domain/workflow";
+import { ACTIONS, blockingExceptions, catalogueCharges, catalogueRule, isOverride, type ActionId } from "@/domain/workflow";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, relative } from "@/lib/format";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
-import type { Database, Order, OrderException, Provenance } from "@/types/domain";
+import type { Database, Evidence, Order, OrderException, Provenance } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 
@@ -75,7 +80,8 @@ const SUCCESS: Partial<Record<ActionId, string>> = {
   approve_charges: "Price approved",
   reject_charges: "Charges returned to the employee",
   request_invoice: "Invoice instruction sent to finance",
-  post_invoice: "Invoice recorded",
+  post_invoice: "Invoice created",
+  create_quote: "Quote saved",
   record_payment: "Payment recorded",
   confirm_delivery: "Delivery confirmed — customer and finance notified",
   request_funding_exception: "Sent to the checker",
@@ -84,7 +90,7 @@ const SUCCESS: Partial<Record<ActionId, string>> = {
   approve_change: "Order change approved and applied",
   verify_billing: "Billing details verified",
   generate_po: "PO generated and sent to the customer",
-  clear_for_dispatch: "Ready to dispatch — the team is notified",
+  clear_for_dispatch: "Ready for release — the team is notified",
   request_stock_check: "Stock check sent to the checker",
   confirm_stock_matched: "Stock found — the team is notified",
   confirm_stock_unmatched: "Stock not found — the team is notified",
@@ -193,8 +199,13 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<{ code: string; label: string; amount: string }[] | null>(null);
   const [editingDetails, setEditingDetails] = useState(false);
+  const [raising, setRaising] = useState(false);
+  const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const [payAmount, setPayAmount] = useState("");
   const [payRef, setPayRef] = useState("");
+  const [quoting, setQuoting] = useState(false);
+  const [viewingDoc, setViewingDoc] = useState<Evidence | null>(null);
+  const canViewEvidence = can(user.role, "evidence.view");
   const canEditDetails = can(user.role, "orders.edit") && o.stage !== "delivered";
   const p = (field: string) => ({ prov: provenanceOf(o, field), db, createdAt: o.createdAt });
   const threshold = db.settings.overrideThresholdPct;
@@ -227,6 +238,10 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
   function start(a: AvailableAction) {
     if (a.blocked) {
       toast.error("Not available", a.blocked);
+      return;
+    }
+    if (a.id === "create_quote") {
+      setQuoting(true);
       return;
     }
     if (NEEDS_INPUT[a.id] || CONFIRM_ONLY.includes(a.id) || a.id === "record_payment") {
@@ -328,9 +343,9 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
 
       {/* Status bar */}
       <section aria-label="Order status" className={cn(cardSurface, "mt-4 hover:translate-y-0")}>
-        <dl className="grid grid-cols-2 divide-slate-100 sm:grid-cols-3 xl:grid-cols-6 xl:divide-x [&>div]:border-slate-100 max-xl:[&>div]:border-b">
-          <StatusItem label="Stage">
-            <StageBadge stage={o.stage} />
+        <dl className="grid grid-cols-2 divide-slate-100 sm:grid-cols-3 xl:grid-cols-5 xl:divide-x [&>div]:border-slate-100 max-xl:[&>div]:border-b">
+          <StatusItem label="Status" sub={ownerText(o)}>
+            <StatusBadge order={o} />
           </StatusItem>
           <StatusItem label="Payment">
             {o.fundingException && o.paymentStatus !== "cleared" ? <Badge variant="info">Release before payment</Badge> : <PaymentBadge status={o.paymentStatus} />}
@@ -346,9 +361,6 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
           </StatusItem>
           <StatusItem label="Source" sub={o.sourceRef ? `Ref ${o.sourceRef}` : undefined}>
             <Badge variant="neutral">{o.source === "import" ? "File import" : "Manual entry"}</Badge>
-          </StatusItem>
-          <StatusItem label="Billing">
-            <Badge variant={billingOf(o).status === "cleared_for_dispatch" ? "success" : billingOf(o).status === "po_declined" ? "danger" : "neutral"}>{BILLING_LABEL[billingOf(o).status]}</Badge>
           </StatusItem>
           <StatusItem label="Stock">{o.stage === "delivered" ? <Badge variant="success">Delivered</Badge> : <StockBadge order={o} />}</StatusItem>
         </dl>
@@ -368,7 +380,7 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
 
       {/* Progress */}
       <section className={cn(cardSurface, "mt-4 px-4 pt-6 pb-5 hover:translate-y-0 sm:px-7")}>
-        <OrderStepper stage={o.stage} blocked={releaseGate || (o.stage === "captured" && blockers.length > 0)} />
+        <OrderStepper order={o} blocked={releaseGate || (o.stage === "captured" && blockers.length > 0)} />
       </section>
 
       {/* Release gate / blockers */}
@@ -552,7 +564,20 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
             </ul>
           </Section>
 
-          <Section title="Exceptions" icon={<TriangleAlert />} action={<Badge variant={exceptions.some((e) => e.status === "open") ? "danger" : "success"}>{exceptions.filter((e) => e.status === "open").length} open</Badge>}>
+          <Section
+            title="Exceptions"
+            icon={<TriangleAlert />}
+            action={
+              <div className="flex items-center gap-2">
+                <Badge variant={exceptions.some((e) => e.status === "open") ? "danger" : "success"}>{exceptions.filter((e) => e.status === "open").length} open</Badge>
+                {canRaise && (
+                  <Button size="sm" variant="secondary" leftIcon={<Plus />} onClick={() => setRaising(true)}>
+                    Raise
+                  </Button>
+                )}
+              </div>
+            }
+          >
             {exceptions.length === 0 ? (
               <p className="flex items-center gap-2 text-[13px] text-sage-700">
                 <BadgeCheck className="size-4" /> No exceptions on this order.
@@ -564,9 +589,19 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
                     <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
                     {e.resolution && <p className="text-caption mt-1">Resolved: {e.resolution}</p>}
                     {(e.evidenceIds?.length ?? 0) > 0 && (
-                      <p className="mt-1 flex items-center gap-1 text-[12px] text-sage-700">
+                      <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-sage-700">
                         <FileCheck2 className="size-3.5" />
-                        {(o.evidence ?? []).filter((x) => e.evidenceIds!.includes(x.id)).map((x) => x.fileName).join(", ")}
+                        {(o.evidence ?? [])
+                          .filter((x) => e.evidenceIds!.includes(x.id))
+                          .map((x) =>
+                            canViewEvidence ? (
+                              <button key={x.id} type="button" onClick={() => setViewingDoc(x)} className="underline decoration-sage-300 underline-offset-2 hover:text-sage-800" title="Open document">
+                                {x.fileName}
+                              </button>
+                            ) : (
+                              <span key={x.id}>{x.fileName}</span>
+                            ),
+                          )}
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -657,6 +692,11 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
 
       {canEditDetails && <EditOrderModal key={o.updatedAt} db={db} order={o} user={user} open={editingDetails} onClose={() => setEditingDetails(false)} />}
 
+      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} orderId={o.id} />}
+
+      {ACTIONS.create_quote.roles.includes(user.role) && <QuoteEditorModal key={`${o.billing?.quote?.number ?? "new"}-${quoting}`} order={o} open={quoting} onClose={() => setQuoting(false)} run={run} />}
+      {canViewEvidence && <EvidenceViewer db={db} evidence={viewingDoc} onClose={() => setViewingDoc(null)} />}
+
       {/* Action confirmation */}
       <Modal
         open={!!pending}
@@ -686,6 +726,18 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
         {pending?.id === "record_payment" ? (
           <PaymentFields balance={o.invoice?.balance ?? 0} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} />
         ) : need ? (
+          <div className="space-y-4">
+          {pending?.id === "post_invoice" && (() => {
+            const bd = docBreakdown({ ...o, invoice: o.invoice ? { ...o.invoice, breakdown: o.invoice.breakdown ?? o.billing?.po?.breakdown } : undefined }, "invoice");
+            return bd ? (
+              <div>
+                <p className="text-overline mb-1.5">Invoice lines{o.billing?.po ? ` · from ${o.billing.po.number}` : ""}</p>
+                <div className="rounded-xl ring-1 ring-slate-200 ring-inset">
+                  <BreakdownTable breakdown={bd} />
+                </div>
+              </div>
+            ) : null;
+          })()}
           <Field
             label={need.field}
             required={need.required}
@@ -703,6 +755,7 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
               <Textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder={need.placeholder} />
             )}
           </Field>
+          </div>
         ) : (
           <div className="space-y-4">
             {pending?.id === "approve_release" && (

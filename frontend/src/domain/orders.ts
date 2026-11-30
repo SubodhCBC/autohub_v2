@@ -3,31 +3,19 @@
  * capture screens. The NestJS service implements the same rules server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Customer, Database, Evidence, FieldChange, Order, OrderException, OrderStage, Provenance } from "@/types/domain";
-import { ACTIONS, applyChanges, stageMeta, audit, billingOf, canRun, describeChanges, inStock, notify, pendingApproval, WorkflowError, type ActionId, type Actor } from "./workflow";
+import type { Customer, Database, Evidence, FieldChange, Order, OrderException, Provenance } from "@/types/domain";
+import { ACTIONS, applyChanges, audit, billingOf, canRun, describeChanges, inStock, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
 
 /* ------------------------------------------------------------- Phases */
 
-export type Phase = "intake" | "pricing" | "finance" | "release" | "delivered";
+export type Phase = "order" | "price" | "quote" | "payment" | "release" | "delivery";
 
-export const PHASES: { id: Phase; label: string; stages: OrderStage[] }[] = [
-  { id: "intake", label: "New", stages: ["captured", "validated"] },
-  { id: "pricing", label: "Pricing", stages: ["charges_review", "priced"] },
-  { id: "finance", label: "Billing", stages: ["invoice_requested", "invoiced", "paid"] },
-  { id: "release", label: "Release", stages: ["release_review", "released"] },
-  { id: "delivered", label: "Delivered", stages: ["delivered"] },
-];
+/** List filters = the 6 status steps (Order · Price · Quote · Payment · Release · Delivery). */
+export const PHASES: { id: Phase; label: string; step: number }[] = STATUS_STEPS.map((label, step) => ({ id: label.toLowerCase() as Phase, label, step }));
 
-/** Steps shown in the order stepper (price check folds into "Priced"). Labels come from STAGES. */
-const STEP_IDS: OrderStage[] = ["captured", "validated", "priced", "invoice_requested", "invoiced", "paid", "release_review", "released", "delivered"];
-export const STEPS: { id: OrderStage; label: string }[] = STEP_IDS.map((id) => ({ id, label: stageMeta(id).label }));
+export const inPhase = (o: Order, phase: Phase) => statusOf(o).step === PHASES.find((p) => p.id === phase)!.step;
 
-/** Position on the stepper; Price check sits between Checked and Priced. */
-export function stepIndex(stage: OrderStage) {
-  if (stage === "charges_review") return 1.5;
-  return STEPS.findIndex((s) => s.id === stage);
-}
 
 /* --------------------------------------------------------- Validation */
 
@@ -175,7 +163,7 @@ export type AvailableAction = { id: ActionId; label: string; blocked: string | n
 
 /** Actions this user's role could take on the order now (with the reason when blocked). */
 /** Actions offered elsewhere on the page (exceptions, charges, evidence, pending change) — not as header buttons. */
-const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "edit_charges", "attach_evidence", "approve_change", "reject_change"];
+const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "raise_exception", "edit_charges", "attach_evidence", "approve_change", "reject_change"];
 
 export function actionsFor(db: Database, actor: Actor, order: Order): AvailableAction[] {
   const funding = pendingApproval(db, order.id, "exception_override");
@@ -186,12 +174,14 @@ export function actionsFor(db: Database, actor: Actor, order: Order): AvailableA
     .filter((id) => !(id === "request_funding_exception" && (order.paymentStatus === "cleared" || funding)))
     .filter((id) => !((id === "approve_funding_exception" || id === "reject_funding_exception") && !funding))
     .filter((id) => !(id === "verify_billing" && (billingOf(order).status !== "pending_verification" || order.stage === "delivered")))
-    .filter((id) => !(id === "generate_po" && !["verified", "po_declined"].includes(billingOf(order).status)))
+    .filter((id) => !((id === "generate_po" || id === "create_quote") && !["verified", "po_declined"].includes(billingOf(order).status)))
+    // The PO is raised from the quote — offer "Send PO" once a quote exists.
+    .filter((id) => !(id === "generate_po" && !billingOf(order).quote))
     .filter((id) => !(id === "clear_for_dispatch" && (billingOf(order).status !== "po_approved" || (order.paymentStatus !== "cleared" && !order.fundingException))))
     // Waiting on Finance / the customer, not something this role can do yet:
     .filter((id) => !(id === "request_invoice" && !["po_approved", "cleared_for_dispatch"].includes(billingOf(order).status)))
     .filter((id) => !(id === "request_release" && billingOf(order).status !== "cleared_for_dispatch"))
-    .filter((id) => !(id === "generate_po" && ["captured", "validated", "charges_review"].includes(order.stage)))
+    .filter((id) => !((id === "generate_po" || id === "create_quote") && ["captured", "validated", "charges_review"].includes(order.stage)))
     .filter((id) => !(id === "request_stock_check" && (inStock(order) || order.stage === "delivered" || !!pendingApproval(db, order.id, "stock_check"))))
     .filter((id) => !((id === "confirm_stock_matched" || id === "confirm_stock_unmatched") && !pendingApproval(db, order.id, "stock_check")))
     .filter((id) => {
@@ -199,32 +189,19 @@ export function actionsFor(db: Database, actor: Actor, order: Order): AvailableA
       return rule.roles.includes(actor.role) && (!rule.from || rule.from.includes(order.stage));
     })
     .filter((id) => !(id === "hold_payment" && order.paymentStatus === "held"))
-    .map((id) => ({ id, label: ACTIONS[id].label, blocked: canRun(db, actor, id, order) }));
+    // Main steps stay hidden until it's this role's turn — the page shows "Waiting on …" instead.
+    .filter((id) => !(isStatusAction(id) && statusGate(order, id)))
+    // With a quote in place, "Send PO" is the main step and revising moves to the More menu.
+    .sort((a, b) => (billingOf(order).quote ? Number(a === "create_quote") - Number(b === "create_quote") : 0))
+    .map((id) => ({ id, label: id === "create_quote" && billingOf(order).quote ? "Revise quote" : ACTIONS[id].label, blocked: canRun(db, actor, id, order) }));
 }
 
-const NEXT_STEP: Record<OrderStage, { role: Role; text: string }> = {
-  captured: { role: "employee", text: "Check the order details, then mark it as checked." },
-  validated: { role: "employee", text: "Set the price from the price list and submit it." },
-  charges_review: { role: "checker", text: "The price is outside the price list — approve or return it." },
-  priced: { role: "employee", text: "Send the order to Finance for invoicing." },
-  invoice_requested: { role: "finance", text: "Create the invoice in the ledger and add its number." },
-  invoiced: { role: "finance", text: "Record the payment, or put it on hold." },
-  paid: { role: "employee", text: "Ask for release." },
-  release_review: { role: "checker", text: "Approve or return the release." },
-  released: { role: "employee", text: "Book the delivery, then mark it delivered." },
-  delivered: { role: "finance", text: "Delivered — Finance matches it with the ledger." },
-};
-
-/** Who acts next — the order stage, refined by the billing track (PO, dispatch clearance). */
+/** Who acts next and what they do — straight from the one order status. */
 export function nextStep(o: Order): { role: Role; text: string } {
-  const b = billingOf(o).status;
-  if (o.stage === "priced") {
-    if (b === "pending_verification") return { role: "finance", text: "Check billing, then send the PO to the customer." };
-    if (b === "verified" || b === "po_declined") return { role: "finance", text: b === "po_declined" ? "The customer declined the PO — fix it and send a new one." : "Send the PO to the customer." };
-    if (b === "po_sent") return { role: "finance", text: "Waiting for the customer to approve the PO." };
-  }
-  if (o.stage === "paid" && b !== "cleared_for_dispatch") return { role: "finance", text: "Paid — mark it ready to dispatch." };
-  return NEXT_STEP[o.stage];
+  const st = statusOf(o);
+  // The customer answers the PO outside the app; Finance follows it up.
+  const role: Role = st.owner === "customer" || st.owner === "none" ? "finance" : st.owner;
+  return { role, text: st.todo };
 }
 
 /* ------------------------------------------------------------ Editing */

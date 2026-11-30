@@ -70,10 +70,31 @@ export type Payment = {
   by: ID;
 };
 
+/** One line of a customer price: the vehicle, an approved charge, or a Finance adjustment (negative = discount). */
+export type PriceLine = { kind: "vehicle" | "charge" | "adjustment"; code: string; label: string; amount: number };
+
+/** Customer price as quoted, ordered and invoiced. NZD; GST is added on the subtotal. */
+export type PriceBreakdown = { lines: PriceLine[]; subtotal: number; gstRate: number; gst: number; total: number };
+
+/** Finance's customer quote — the price the PO and the invoice are raised from. */
+export type Quote = {
+  number: string;
+  revision: number;
+  breakdown: PriceBreakdown;
+  createdAt: ISODate;
+  createdBy: ID;
+  validUntil: ISODate;
+  note?: string;
+};
+
 export type Invoice = {
   instructionId: string;
   invoiceNo?: string;
   postedAt?: ISODate;
+  /** Finance user who created the invoice. */
+  postedBy?: ID;
+  /** Price breakdown invoiced (from the approved PO); absent on older records. */
+  breakdown?: PriceBreakdown;
   total: number;
   balance: number;
   payments?: Payment[];
@@ -94,6 +115,8 @@ export type Evidence = {
   kind: EvidenceKind;
   fileName: string;
   sizeKb: number;
+  /** MIME type of the uploaded file (absent on reference-only records). */
+  mime?: string;
   at: ISODate;
   by: ID;
 };
@@ -121,6 +144,10 @@ export type PurchaseOrder = {
   number: string;
   /** Total incl. GST, NZD. */
   amount: number;
+  /** Price breakdown sent to the customer (from the quote); absent on older records. */
+  breakdown?: PriceBreakdown;
+  /** Quote the PO was raised from. */
+  quoteNumber?: string;
   /** Secure link token for the customer's approval page. */
   token: string;
   sentAt: ISODate;
@@ -136,6 +163,7 @@ export type Billing = {
   status: BillingStatus;
   verifiedBy?: ID;
   verifiedAt?: ISODate;
+  quote?: Quote;
   po?: PurchaseOrder;
   clearedBy?: ID;
   clearedAt?: ISODate;
@@ -182,7 +210,7 @@ export type Order = {
   fundingException?: { reason: string; requestedBy: ID; approvedBy: ID; approvedAt: ISODate };
 };
 
-export type ExceptionType = "validation" | "duplicate" | "missing_evidence" | "pricing" | "payment" | "reconciliation";
+export type ExceptionType = "validation" | "duplicate" | "missing_evidence" | "pricing" | "payment" | "reconciliation" | "other";
 export type ExceptionSeverity = "low" | "medium" | "high";
 
 export type OrderException = {
@@ -198,6 +226,8 @@ export type OrderException = {
   createdAt: ISODate;
   resolvedAt?: ISODate;
   resolvedBy?: ID;
+  /** Who raised it by hand (absent when the system raised it). */
+  raisedBy?: ID;
   /** Resolution note (kept with the exception as well as in the audit trail). */
   resolution?: string;
   /** Evidence attached to support or resolve this exception. */

@@ -23,7 +23,7 @@ import { buttonClasses } from "@/components/ui/FormControls";
 import { Avatar } from "@/components/ui/Avatar";
 import { StatCard } from "./StatCard";
 import { ReceivablesAgeing } from "./ReceivablesAgeing";
-import { StageBadge } from "@/components/domain/badges";
+import { StatusBadge } from "@/components/domain/badges";
 import { queueCount, queueFor } from "@/domain/queue";
 import { useRecentlyChanged } from "@/store/live";
 import { deliveredAt, userName, vehicleName } from "@/domain/selectors";
@@ -54,7 +54,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     user.role === "employee"
       ? [
           {
-            label: "To check",
+            label: "New orders",
             value: count("validate"),
             icon: <ClipboardList />,
             tone: "sky" as const,
@@ -66,7 +66,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             tone: "red" as const,
           },
           {
-            label: "Ready to dispatch",
+            label: "Ready for release",
             value: count("release"),
             icon: <BadgeCheck />,
             tone: "brand" as const,
@@ -81,25 +81,25 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
       : user.role === "finance"
         ? [
             {
-              label: "To check",
+              label: "To quote",
               value: count("verify"),
               icon: <ReceiptText />,
               tone: "sky" as const,
             },
             {
-              label: "PO with customer",
+              label: "With customer",
               value: count("po"),
               icon: <FileClock />,
               tone: "violet" as const,
             },
             {
-              label: "Unpaid",
+              label: "Awaiting payment",
               value: moneyCompact(sum(groups.find((g) => g.id === "payment")?.orders.map((o) => o.id) ?? [])),
               icon: <CircleDollarSign />,
               tone: "amber" as const,
             },
             {
-              label: "Ready to dispatch",
+              label: "Payment received",
               value: count("dispatch"),
               icon: <BadgeCheck />,
               tone: "sage" as const,
@@ -107,13 +107,13 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           ]
         : [
             {
-              label: "Release checks",
+              label: "Release approval",
               value: count("release"),
               icon: <BadgeCheck />,
               tone: "brand" as const,
             },
             {
-              label: "Price checks",
+              label: "Price approval",
               value: count("charges"),
               icon: <ReceiptText />,
               tone: "violet" as const,
@@ -213,7 +213,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                         {g.label} · {o.customer.name} · waiting {relative(o.updatedAt).replace(" ago", "")}
                       </span>
                     </span>
-                    <StageBadge stage={o.stage} />
+                    <StatusBadge order={o} />
                     <ArrowRight className="size-4 shrink-0 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
                   </Link>
                 </li>

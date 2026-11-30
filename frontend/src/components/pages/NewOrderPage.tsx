@@ -301,7 +301,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         </div>
       );
     }
-    const suggestions = f.key === "vessel" ? vessels : f.suggestions;
     let control: ReactNode;
     if (f.type === "select") {
       control = <Select id={id} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} options={f.options ?? []} />;
@@ -309,12 +308,11 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       control = <Textarea id={id} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder="Anything Finance or the team should know" />;
     } else {
       control = (
-        <>
-          <Input
+        <Input
             id={id}
             type={f.type === "date" ? "date" : f.type === "email" ? "email" : "text"}
             inputMode={f.type === "number" ? "numeric" : undefined}
-            list={suggestions ? `${id}-list` : undefined}
+            autoComplete="off"
             value={data[f.key] ?? ""}
             invalid={!!err(f.key) || (f.key === "vin" && !!v("vin") && !vinOk)}
             placeholder={`e.g. ${f.example}`}
@@ -322,14 +320,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             onChange={(e) => (f.key === "customer_name" ? setCustomerName(e.target.value) : set(f.key, f.key === "vin" ? e.target.value.toUpperCase() : e.target.value))}
             rightSlot={f.key === "vin" && v("vin") ? vinOk ? <CircleCheck className="mr-1 size-4 text-sage-600" /> : <CircleAlert className="mr-1 size-4 text-amber-500" /> : undefined}
           />
-          {suggestions && (
-            <datalist id={`${id}-list`}>
-              {suggestions.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          )}
-        </>
       );
     }
     return (

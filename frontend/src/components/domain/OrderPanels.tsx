@@ -2,7 +2,10 @@
 
 import { RoleBadge } from "./badges";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BellRing, FileCheck2, Lock, MoreHorizontal, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, BellRing, Eye, FileCheck2, FileText, Lock, MoreHorizontal, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, ShieldCheck, Truck } from "lucide-react";
+import { EvidenceViewer } from "./EvidenceViewer";
+import { BillingDocModal, billingDocs } from "./BillingDocs";
+import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input, Select } from "@/components/ui/FormControls";
@@ -10,8 +13,8 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { FilePickButton, toEvidence } from "./EvidenceSlot";
 import { EDITABLE_FIELDS, validateEdits, type AvailableAction, type EditableField } from "@/domain/orders";
-import { BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, WorkflowError, type ActionId } from "@/domain/workflow";
-import { PermissionError } from "@/domain/permissions";
+import { ACTIONS, BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, WorkflowError, type ActionId } from "@/domain/workflow";
+import { can, PermissionError } from "@/domain/permissions";
 import { userName } from "@/domain/selectors";
 import { saveOrderEdits } from "@/store/db";
 import type { useWorkspace } from "@/hooks/useWorkspace";
@@ -227,10 +230,15 @@ function Banner({ tone, icon, title, meta, children }: { tone: "violet" | "amber
 
 const KINDS: { value: Evidence["kind"]; label: string }[] = (Object.keys(EVIDENCE_LABEL) as Evidence["kind"][]).map((k) => ({ value: k, label: EVIDENCE_LABEL[k] }));
 
-/** Documents on the order, with who attached them; employees and finance can add more. */
+/**
+ * Documents on the order, with who attached them. Every role with
+ * `evidence.view` can open them; employees and finance can add more.
+ */
 export function EvidenceList({ db, order, user, run }: { db: Database; order: Order; user: SessionUser; run: Run }) {
   const [kind, setKind] = useState<Evidence["kind"]>("other");
-  const canAttach = user.role === "employee" || user.role === "finance";
+  const [viewing, setViewing] = useState<Evidence | null>(null);
+  const canAttach = ACTIONS.attach_evidence.roles.includes(user.role);
+  const canView = can(user.role, "evidence.view");
   const items = order.evidence ?? [];
   return (
     <div>
@@ -249,10 +257,16 @@ export function EvidenceList({ db, order, user, run }: { db: Database; order: Or
                   {EVIDENCE_LABEL[e.kind]} · {e.sizeKb} KB · {userName(db, e.by)} · {dateTime(e.at)}
                 </p>
               </div>
+              {canView && (
+                <Button size="sm" variant="secondary" leftIcon={<Eye />} onClick={() => setViewing(e)}>
+                  View
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {canView && <EvidenceViewer db={db} evidence={viewing} onClose={() => setViewing(null)} />}
       {canAttach && order.stage !== "delivered" && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
           <Select className="sm:w-56" value={kind} onChange={(e) => setKind(e.target.value as Evidence["kind"])} options={KINDS} aria-label="Document type" />
@@ -358,26 +372,35 @@ export const DeliveryIcon = Truck;
 
 /* ---------------------------------------------------------------- Billing */
 
-const BILLING_STEPS = ["Checked", "PO sent", "PO approved", "Ready to dispatch"];
-const BILLING_ORDER = ["pending_verification", "verified", "po_sent", "po_approved", "cleared_for_dispatch"];
+const BILLING_STEPS = ["Billing checked", "Quote made", "PO sent", "PO approved", "Ready for release"];
+const DOC_LABEL: Record<BillingDocKind, string> = { quote: "Quote", po: "PO", invoice: "Invoice" };
 
-/** Finance billing track: verification, PO, customer approval, dispatch clearance. */
+/** Finance billing track: verification, quote, PO, customer approval, dispatch clearance. */
 export function BillingPanel({ db, order, user }: { db: Database; order: Order; user: SessionUser }) {
   const b = billingOf(order);
-  // po_declined sits at the "PO sent" step, shown as not approved.
-  const at = b.status === "po_declined" ? 2 : BILLING_ORDER.indexOf(b.status);
+  const [doc, setDoc] = useState<BillingDocKind | null>(null);
+  const docs = billingDocs(order);
+  // Steps done: older records without a quote count it as done once a PO exists.
+  const quoted = !!b.quote || !!b.po || ["po_sent", "po_approved", "po_declined", "cleared_for_dispatch"].includes(b.status);
+  const done = [
+    b.status !== "pending_verification",
+    quoted,
+    ["po_sent", "po_approved", "po_declined", "cleared_for_dispatch"].includes(b.status),
+    ["po_approved", "cleared_for_dispatch"].includes(b.status),
+    b.status === "cleared_for_dispatch",
+  ];
   const link = b.po ? `${typeof window === "undefined" ? "" : window.location.origin}/po/${b.po.token}` : "";
   return (
     <div>
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {BILLING_STEPS.map((label, i) => {
-          const done = at >= i + 1;
+          const isDone = done[i];
           return (
             <li
               key={label}
               className={cn(
                 "rounded-xl px-3 py-2 text-[12.5px] ring-1 ring-inset",
-                done ? "bg-sage-50 text-sage-700 ring-sage-200" : "bg-slate-50 text-ink-400 ring-slate-200/80",
+                isDone ? "bg-sage-50 text-sage-700 ring-sage-200" : "bg-slate-50 text-ink-400 ring-slate-200/80",
               )}
             >
               {label}
@@ -391,6 +414,22 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
           value={<Badge variant={b.status === "po_declined" ? "danger" : b.status === "cleared_for_dispatch" ? "success" : "info"}>{BILLING_LABEL[b.status]}</Badge>}
         />
         {b.verifiedAt && <Row label="Billing checked" value={`${userName(db, b.verifiedBy!)} · ${dateTime(b.verifiedAt)}`} />}
+        {b.quote && (
+          <Row
+            label="Quote"
+            value={
+              <span>
+                <span className="font-mono text-[12.5px]">{b.quote.number}</span> · {money(b.quote.breakdown.total)} · {userName(db, b.quote.createdBy)}
+              </span>
+            }
+          />
+        )}
+        {b.quote && (
+          <Row
+            label="Vehicle price"
+            value={money(b.quote.breakdown.lines.filter((l) => l.kind === "vehicle").reduce((s, l) => s + l.amount, 0))}
+          />
+        )}
         {b.po && <Row label="Purchase order" value={<span className="font-mono text-[12.5px]">{b.po.number}</span>} />}
         {b.po && <Row label="PO amount (incl. GST)" value={money(b.po.amount)} />}
         {b.po && <Row label="Sent to customer" value={`${order.customer.email} · ${dateTime(b.po.sentAt)}`} />}
@@ -398,7 +437,7 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
           <Row label={b.po.decision === "approved" ? "Approved by customer" : "Declined by customer"} value={`${b.po.decidedByName} · ${dateTime(b.po.decidedAt!)}`} />
         )}
         {b.po?.declineReason && <Row label="Decline reason" value={b.po.declineReason} />}
-        {b.clearedAt && <Row label="Ready to dispatch" value={`${userName(db, b.clearedBy!)} · ${dateTime(b.clearedAt)}`} />}
+        {b.clearedAt && <Row label="Ready for release" value={`${userName(db, b.clearedBy!)} · ${dateTime(b.clearedAt)}`} />}
       </dl>
       {b.status === "po_sent" && user.role === "finance" && (
         <div className="mt-4 flex flex-col gap-2 rounded-xl bg-slate-50/80 p-3 ring-1 ring-slate-100 ring-inset sm:flex-row sm:items-center">
@@ -408,6 +447,17 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
           </Button>
         </div>
       )}
+      {docs.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-caption mr-1">Documents</span>
+          {docs.map((k) => (
+            <Button key={k} size="sm" variant="secondary" leftIcon={<FileText />} onClick={() => setDoc(k)}>
+              {DOC_LABEL[k]}
+            </Button>
+          ))}
+        </div>
+      )}
+      <BillingDocModal db={db} order={order} kind={doc} onClose={() => setDoc(null)} />
     </div>
   );
 }
@@ -437,6 +487,7 @@ const NO_LABEL: Partial<Record<ActionId, string>> = { confirm_stock_unmatched: "
 /** Hint for a role's own step when the order's main next step belongs to someone else (parallel work). */
 const ACTION_HINT: Partial<Record<ActionId, string>> = {
   verify_billing: "Check the customer, vehicle and freight details for billing.",
+  create_quote: "Quote the customer with the vehicle price breakdown.",
   generate_po: "Send the PO to the customer to approve.",
   request_stock_check: "Ask a checker to confirm the vehicle is in stock.",
   confirm_stock_matched: "Confirm whether the vehicle is in stock.",

@@ -24,7 +24,7 @@ import { cn } from "@/lib/cn";
 import { useDb } from "@/store/db";
 import { useSession } from "@/store/session";
 import { navigationFor } from "@/config/navigation";
-import { stageMeta } from "@/domain/workflow";
+import { statusOf } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { money } from "@/lib/format";
 import { ROLE_LABELS } from "@/types/auth";
@@ -107,7 +107,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
       latest
         .filter((o) => has(o.id, o.customer.name, vehicleName(o)))
         .slice(0, PER_GROUP)
-        .forEach((o) => out.push({ id: `o-${o.id}`, scope: "orders", title: o.id, subtitle: `${vehicleName(o)} · ${o.customer.name}`, meta: stageMeta(o.stage).label, href: `/orders/${o.id}` }));
+        .forEach((o) => out.push({ id: `o-${o.id}`, scope: "orders", title: o.id, subtitle: `${vehicleName(o)} · ${o.customer.name}`, meta: statusOf(o).label, href: `/orders/${o.id}` }));
     }
     if (want("vehicles")) {
       latest

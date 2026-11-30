@@ -5,27 +5,34 @@
  * The NestJS service will implement the same table server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Approval, AuditEvent, Billing, Database, Evidence, FieldChange, Notice, Order, OrderStage } from "@/types/domain";
+import type { Approval, AuditEvent, Billing, Database, Evidence, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
+import { breakdownOf, QUOTE_VALID_DAYS, quoteLines, quoteProblem, type QuoteInput } from "./pricing";
 
 /**
- * Autohub status glossary — ONE plain name per status, used on every portal
- * (badges, stepper, status bars, queues, buttons, approvals, next step).
+ * Autohub status glossary. Every screen shows ONE plain order status
+ * (`statusOf`), which says whose turn it is. It's built from the stage, billing
+ * and payment fields, so every role sees the same thing at the same moment.
  *
- * Order:   New → Checked → (Price check) → Priced → Ready to invoice → Invoiced → Paid → Release check → Released → Delivered
+ * Status:  New order → Set price → (Price approval) → Quote → With customer → Send for invoice
+ *          → Invoicing → Awaiting payment → Payment received → Ready for release
+ *          → Release approval → Delivery → Out for delivery → Delivered → Completed
+ * Steps:   Order · Price · Quote · Payment · Release · Delivery   (STATUS_STEPS, the progress bar)
  * Payment: Not invoiced · Unpaid · Paid · On hold          (components/domain/badges)
- * Billing: To check · Checked · PO sent · PO approved · PO declined · Ready to dispatch   (BILLING_LABEL)
  * Stock:   In stock · Not in stock · Stock check pending · Stock found · Stock not found  (OrderPanels › StockBadge)
+ *
+ * A role's main buttons only unlock when the status is theirs (`STATUS_GATE`
+ * in canRun), so nobody can act before the role in front of them has finished.
  */
 export const STAGES: { id: OrderStage; label: string; short: string; owner: Role }[] = [
-  { id: "captured", label: "New", short: "New", owner: "employee" },
-  { id: "validated", label: "Checked", short: "Checked", owner: "employee" },
-  { id: "charges_review", label: "Price check", short: "Price check", owner: "checker" },
-  { id: "priced", label: "Priced", short: "Priced", owner: "employee" },
-  { id: "invoice_requested", label: "Ready to invoice", short: "Ready to invoice", owner: "finance" },
-  { id: "invoiced", label: "Invoiced", short: "Invoiced", owner: "finance" },
-  { id: "paid", label: "Paid", short: "Paid", owner: "employee" },
-  { id: "release_review", label: "Release check", short: "Release check", owner: "checker" },
-  { id: "released", label: "Released", short: "Released", owner: "employee" },
+  { id: "captured", label: "New order", short: "New order", owner: "employee" },
+  { id: "validated", label: "Set price", short: "Set price", owner: "employee" },
+  { id: "charges_review", label: "Price approval", short: "Price approval", owner: "checker" },
+  { id: "priced", label: "Quote", short: "Quote", owner: "finance" },
+  { id: "invoice_requested", label: "Invoicing", short: "Invoicing", owner: "finance" },
+  { id: "invoiced", label: "Awaiting payment", short: "Awaiting payment", owner: "finance" },
+  { id: "paid", label: "Payment received", short: "Payment received", owner: "finance" },
+  { id: "release_review", label: "Release approval", short: "Release approval", owner: "checker" },
+  { id: "released", label: "Delivery", short: "Delivery", owner: "employee" },
   { id: "delivered", label: "Delivered", short: "Delivered", owner: "employee" },
 ];
 
@@ -53,24 +60,26 @@ export type ActionId =
   | "reject_change"
   | "attach_evidence"
   | "verify_billing"
+  | "create_quote"
   | "generate_po"
   | "clear_for_dispatch"
   | "request_stock_check"
   | "confirm_stock_matched"
   | "confirm_stock_unmatched"
   | "resolve_exception"
+  | "raise_exception"
   | "edit_charges";
 
 type ActionRule = { roles: Role[]; from?: OrderStage[]; label: string };
 
 /** Who may do what, and from which stage. */
 export const ACTIONS: Record<ActionId, ActionRule> = {
-  validate: { roles: ["employee"], from: ["captured"], label: "Mark as checked" },
+  validate: { roles: ["employee"], from: ["captured"], label: "Confirm details" },
   submit_charges: { roles: ["employee"], from: ["validated"], label: "Submit price" },
   approve_charges: { roles: ["checker"], from: ["charges_review"], label: "Approve price" },
   reject_charges: { roles: ["checker"], from: ["charges_review"], label: "Return price" },
-  request_invoice: { roles: ["employee"], from: ["priced"], label: "Send to Finance" },
-  post_invoice: { roles: ["finance"], from: ["invoice_requested"], label: "Add invoice number" },
+  request_invoice: { roles: ["employee"], from: ["priced"], label: "Send for invoice" },
+  post_invoice: { roles: ["finance"], from: ["invoice_requested"], label: "Create invoice" },
   record_payment: { roles: ["finance"], from: ["invoiced"], label: "Record payment" },
   hold_payment: { roles: ["finance"], from: ["invoiced"], label: "Put payment on hold" },
   request_release: { roles: ["employee"], from: ["paid"], label: "Ask for release" },
@@ -85,12 +94,14 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   reject_change: { roles: ["checker"], label: "Return change" },
   attach_evidence: { roles: ["employee", "finance"], label: "Document added" },
   verify_billing: { roles: ["finance"], label: "Check billing" },
+  create_quote: { roles: ["finance"], label: "Create quote" },
   generate_po: { roles: ["finance"], label: "Send PO to customer" },
-  clear_for_dispatch: { roles: ["finance"], label: "Mark ready to dispatch" },
+  clear_for_dispatch: { roles: ["finance"], label: "Mark ready for release" },
   request_stock_check: { roles: ["employee"], label: "Ask for stock check" },
   confirm_stock_matched: { roles: ["checker"], label: "Stock found" },
   confirm_stock_unmatched: { roles: ["checker"], label: "Stock not found" },
   resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve" },
+  raise_exception: { roles: ["employee", "finance", "checker"], label: "Raise exception" },
   edit_charges: { roles: ["employee"], from: ["validated"], label: "Edit charges" },
 };
 
@@ -140,6 +151,7 @@ const NEEDS_REASON: ActionId[] = [
   "reject_release",
   "hold_payment",
   "resolve_exception",
+  "raise_exception",
   "request_funding_exception",
   "reject_funding_exception",
   "reject_change",
@@ -164,18 +176,140 @@ export function billingOf(o: Order): Billing {
 }
 
 export const BILLING_LABEL: Record<Billing["status"], string> = {
-  pending_verification: "To check",
-  verified: "Checked",
-  po_sent: "PO sent",
+  pending_verification: "Billing not checked",
+  verified: "Billing checked",
+  po_sent: "PO with customer",
   po_approved: "PO approved",
   po_declined: "PO declined",
-  cleared_for_dispatch: "Ready to dispatch",
+  cleared_for_dispatch: "Ready for release",
 };
 
 /** In stock: landed at the NZ port, or confirmed by a checker. */
 export function inStock(o: Order) {
   return !!o.voyage.arrivedAt || o.stock?.status === "matched";
 }
+
+/* ------------------------------------------------------------ Order status */
+
+export type StatusKey =
+  | "new"
+  | "pricing"
+  | "price_approval"
+  | "quote"
+  | "customer_approval"
+  | "send_invoice"
+  | "invoicing"
+  | "payment"
+  | "payment_hold"
+  | "payment_received"
+  | "release_request"
+  | "release_approval"
+  | "delivery"
+  | "out_for_delivery"
+  | "delivered"
+  | "completed";
+
+/** Who has the order now. "customer" = waiting on the customer's PO answer. */
+export type StatusOwner = Role | "customer" | "none";
+
+export type OrderStatus = {
+  key: StatusKey;
+  /** Short plain name shown on badges. */
+  label: string;
+  owner: StatusOwner;
+  /** What the owner has to do, in one sentence. */
+  todo: string;
+  /** Index into STATUS_STEPS (the 6-step progress bar). */
+  step: number;
+  tone: "neutral" | "info" | "warning" | "violet" | "brand" | "success" | "danger";
+};
+
+/** The 6 big steps every order goes through. */
+export const STATUS_STEPS = ["Order", "Price", "Quote", "Payment", "Release", "Delivery"] as const;
+
+const S = (key: StatusKey, label: string, owner: StatusOwner, todo: string, step: number, tone: OrderStatus["tone"]): OrderStatus => ({ key, label, owner, todo, step, tone });
+
+/** The one status of an order, as every role sees it. */
+export function statusOf(o: Order): OrderStatus {
+  const b = billingOf(o);
+  switch (o.stage) {
+    case "captured":
+      return S("new", "New order", "employee", "Check the order details and confirm them.", 0, "neutral");
+    case "validated":
+      return S("pricing", "Set price", "employee", "Set the price and submit it.", 1, "info");
+    case "charges_review":
+      return S("price_approval", "Price approval", "checker", "The price is outside the price list — approve it or send it back.", 1, "violet");
+    case "priced":
+      if (b.status === "po_sent") return S("customer_approval", "With customer", "customer", "Waiting for the customer to approve the PO.", 2, "info");
+      if (b.status === "po_approved" || b.status === "cleared_for_dispatch") return S("send_invoice", "Send for invoice", "employee", "Customer approved the PO — send the order for invoicing.", 3, "warning");
+      if (b.status === "po_declined") return S("quote", "Quote", "finance", "The customer declined the PO — revise the quote if needed and send it again.", 2, "danger");
+      return S("quote", "Quote", "finance", b.status === "pending_verification" ? "Check billing, then create the quote and send the PO." : b.quote ? "Send the PO to the customer." : "Create the quote with the vehicle price.", 2, "info");
+    case "invoice_requested":
+      return S("invoicing", "Invoicing", "finance", "Create the invoice from the approved PO.", 3, "warning");
+    case "invoiced":
+      return o.paymentStatus === "held"
+        ? S("payment_hold", "Payment on hold", "finance", "Sort out the payment, then record it.", 3, "danger")
+        : S("payment", "Awaiting payment", "finance", "Record the customer's payment when it arrives.", 3, "warning");
+    case "paid":
+      return b.status === "cleared_for_dispatch"
+        ? S("release_request", "Ready for release", "employee", "Ask the checker to release the vehicle.", 4, "brand")
+        : S("payment_received", "Payment received", "finance", "Mark the order ready for release.", 3, "success");
+    case "release_review":
+      return S("release_approval", "Release approval", "checker", "Approve the release or send it back.", 4, "violet");
+    case "released":
+      return o.delivery?.instructedAt
+        ? S("out_for_delivery", "Out for delivery", "employee", "Mark it delivered when it arrives.", 5, "brand")
+        : S("delivery", "Delivery", "employee", "Book the delivery.", 5, "brand");
+    case "delivered":
+      return o.reconciled
+        ? S("completed", "Completed", "none", "All done.", 5, "success")
+        : S("delivered", "Delivered", "finance", "Match the order with the ledger.", 5, "success");
+  }
+}
+
+/**
+ * Main-path actions and the status they belong to. An action is locked until
+ * the order reaches that status — i.e. until the role before has finished.
+ * (Side tasks — exceptions, documents, stock checks, order changes — aren't gated.)
+ */
+const STATUS_GATE: Partial<Record<ActionId, StatusKey[]>> = {
+  validate: ["new"],
+  submit_charges: ["pricing"],
+  edit_charges: ["pricing"],
+  approve_charges: ["price_approval"],
+  reject_charges: ["price_approval"],
+  verify_billing: ["quote"],
+  create_quote: ["quote"],
+  generate_po: ["quote"],
+  request_invoice: ["send_invoice"],
+  post_invoice: ["invoicing"],
+  record_payment: ["payment", "payment_hold"],
+  hold_payment: ["payment"],
+  request_funding_exception: ["payment", "payment_hold"],
+  approve_funding_exception: ["payment", "payment_hold"],
+  reject_funding_exception: ["payment", "payment_hold"],
+  clear_for_dispatch: ["payment_received"],
+  request_release: ["release_request"],
+  approve_release: ["release_approval"],
+  reject_release: ["release_approval"],
+  issue_delivery: ["delivery"],
+  confirm_delivery: ["out_for_delivery"],
+};
+
+const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Checker", customer: "the customer", none: "nobody" };
+
+/** Why a main-path action is still locked, or null when its turn has come. */
+export function statusGate(o: Order, action: ActionId): string | null {
+  const keys = STATUS_GATE[action];
+  if (!keys) return null;
+  const st = statusOf(o);
+  if (keys.includes(st.key)) return null;
+  if (st.owner === "none") return "This order is complete.";
+  return `Not yet — waiting for ${OWNER_NAME[st.owner]} (${st.label}).`;
+}
+
+/** Is this action on the main path (gated by status)? */
+export const isStatusAction = (action: ActionId) => action in STATUS_GATE;
 
 /** Open request of a kind on an order. */
 export function pendingApproval(db: Database, orderId: string, kind: Approval["kind"]) {
@@ -187,6 +321,9 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   const rule = ACTIONS[action];
   if (!rule.roles.includes(actor.role)) return "Your role can't perform this action.";
   if (order && rule.from && !rule.from.includes(order.stage)) return "Not available at this stage.";
+  // Strict hand-off: a step unlocks only once the role before has finished theirs.
+  const gate = order ? statusGate(order, action) : null;
+  if (gate) return gate;
   // Segregation of duties: whoever raised a request can never decide it, even after a role change.
   const decides: Partial<Record<ActionId, Approval["kind"]>> = {
     approve_charges: "charge_override",
@@ -213,7 +350,7 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   if (order && kind && !pendingApproval(db, order.id, kind)) return "There is no open request to decide.";
   if (order && action === "request_release" && pendingApproval(db, order.id, "order_change")) return "A pending order change must be decided first.";
   if (order && (action === "request_release" || action === "approve_release") && billingOf(order).status !== "cleared_for_dispatch") {
-    return "Finance hasn't marked this order ready to dispatch yet.";
+    return "Finance hasn't marked this order ready for release yet.";
   }
   if (order && action === "request_invoice" && !["po_approved", "cleared_for_dispatch"].includes(billingOf(order).status)) {
     return "The customer must approve the PO first.";
@@ -225,11 +362,12 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
     if (order.stage === "delivered") return "Delivered orders are already billed.";
     if (billingOf(order).status !== "pending_verification") return "Billing is already verified.";
   }
-  if (order && action === "generate_po") {
+  if (order && (action === "create_quote" || action === "generate_po")) {
     const st = billingOf(order).status;
     if (st !== "verified" && st !== "po_declined") return st === "pending_verification" ? "Check billing first." : "A PO is already with the customer.";
-    if (PRE_PRICING.includes(order.stage)) return "Charges must be approved before a PO can be raised.";
+    if (PRE_PRICING.includes(order.stage)) return `Charges must be approved before a ${action === "create_quote" ? "quote" : "PO"} can be raised.`;
   }
+  if (order && action === "generate_po" && !billingOf(order).quote) return "Create the quote first — the PO is raised from it.";
   if (order && action === "clear_for_dispatch") {
     if (billingOf(order).status !== "po_approved") return "Needs a customer-approved PO.";
     if (order.paymentStatus !== "cleared" && !order.fundingException) return "Not paid yet, and release before payment isn't approved.";
@@ -287,6 +425,10 @@ export function runAction(
     reference?: string;
     /** attach_evidence */
     evidence?: Evidence;
+    /** raise_exception */
+    exception?: { type: OrderException["type"]; severity: OrderException["severity"]; blocking: boolean; ownerRole: OrderException["ownerRole"] };
+    /** create_quote */
+    quote?: QuoteInput;
   } = {},
 ): Database {
   const draft = structuredClone(db);
@@ -302,6 +444,13 @@ export function runAction(
     if (order.invoice && payload.amount > order.invoice.balance + 0.005) throw new WorkflowError("The amount is more than the outstanding balance.");
   }
   if (action === "attach_evidence" && !payload.evidence) throw new WorkflowError("Choose a document to attach.");
+  if (action === "raise_exception" && !payload.exception) throw new WorkflowError("Choose the exception type.");
+  if (action === "create_quote") {
+    if (!payload.quote) throw new WorkflowError("Enter the quote details.");
+    const problem = quoteProblem(payload.quote);
+    if (problem) throw new WorkflowError(problem);
+    if (breakdownOf(quoteLines(order, payload.quote)).total <= 0) throw new WorkflowError("The quote total must be more than zero.");
+  }
   if (action === "resolve_exception") {
     const ex = draft.exceptions.find((e) => e.id === payload.exceptionId && e.orderId === orderId);
     if (!ex || ex.status !== "open") throw new WorkflowError("This exception is no longer open.");
@@ -353,19 +502,28 @@ export function runAction(
       move("validated");
       break;
     case "request_invoice": {
-      const total = order.charges.reduce((s, c) => s + c.amount, 0);
+      // Invoice the price the customer approved on the PO (older POs: the charges).
+      const total = billingOf(order).po?.breakdown?.total ?? order.charges.reduce((s, c) => s + c.amount, 0);
       order.invoice = { instructionId: `INS-${order.id.slice(3)}`, total, balance: total };
       move("invoice_requested");
       break;
     }
-    case "post_invoice":
+    case "post_invoice": {
+      const breakdown = billingOf(order).po?.breakdown;
       if (order.invoice) {
         order.invoice.invoiceNo = payload.invoiceNo!.trim();
         order.invoice.postedAt = now;
+        order.invoice.postedBy = actor.id;
+        if (breakdown) order.invoice.breakdown = structuredClone(breakdown);
       }
       order.paymentStatus = "awaiting";
       move("invoiced");
+      if (breakdown && order.invoice) {
+        notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Invoice ${order.invoice.invoiceNo} for your ${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`);
+        detail = `Invoice ${order.invoice.invoiceNo} · $${breakdown.total.toLocaleString("en-NZ")} incl. GST · ${breakdown.lines.length} lines · sent to ${order.customer.email}`;
+      }
       break;
+    }
     case "record_payment": {
       const inv = order.invoice!;
       const amount = Math.round(payload.amount! * 100) / 100;
@@ -449,11 +607,43 @@ export function runAction(
       order.updatedAt = now;
       detail = `Customer, vehicle and freight details checked${payload.reason ? ` · ${payload.reason}` : ""}`;
       break;
+    case "create_quote": {
+      const prev = billingOf(order).quote;
+      const revision = (prev?.revision ?? 0) + 1;
+      const breakdown = breakdownOf(quoteLines(order, payload.quote!));
+      const quote = {
+        number: `QT-${order.id.slice(3)}${revision > 1 ? `-R${revision}` : ""}`,
+        revision,
+        breakdown,
+        createdAt: now,
+        createdBy: actor.id,
+        validUntil: new Date(Date.now() + QUOTE_VALID_DAYS * 86_400_000).toISOString(),
+        note: payload.quote!.note?.trim() || undefined,
+      };
+      order.billing = { ...billingOf(order), quote };
+      order.updatedAt = now;
+      const vehicleLine = breakdown.lines.find((l) => l.kind === "vehicle")!;
+      const adj = breakdown.lines.filter((l) => l.kind === "adjustment").reduce((s, l) => s + l.amount, 0);
+      detail = `${quote.number} · vehicle $${vehicleLine.amount.toLocaleString("en-NZ")} · charges $${breakdown.lines
+        .filter((l) => l.kind === "charge")
+        .reduce((s, l) => s + l.amount, 0)
+        .toLocaleString("en-NZ")}${adj ? ` · adjustments $${adj.toLocaleString("en-NZ")}` : ""} · total $${breakdown.total.toLocaleString("en-NZ")} incl. GST`;
+      break;
+    }
     case "generate_po": {
-      const subtotal = (order.charges.length ? order.charges : catalogueCharges()).reduce((s, c) => s + c.amount, 0);
-      const amount = Math.round(subtotal * 1.15 * 100) / 100;
+      const quote = billingOf(order).quote!;
+      const breakdown = structuredClone(quote.breakdown);
       const n = draft.orders.filter((o) => o.billing?.po).length + 1;
-      const po = { number: `PO-${order.id.slice(3)}-${String(n).padStart(2, "0")}`, amount, token: uid("po").replace(/_/g, ""), sentAt: now, sentBy: actor.id };
+      const po = {
+        number: `PO-${order.id.slice(3)}-${String(n).padStart(2, "0")}`,
+        amount: breakdown.total,
+        breakdown,
+        quoteNumber: quote.number,
+        token: uid("po").replace(/_/g, ""),
+        sentAt: now,
+        sentBy: actor.id,
+      };
+      const amount = po.amount;
       order.billing = { ...billingOf(order), status: "po_sent", po };
       order.updatedAt = now;
       notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Purchase order ${po.number} for your ${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} — please review and approve`);
@@ -495,6 +685,27 @@ export function runAction(
         )
         .forEach((e) => (e.evidenceIds = [...(e.evidenceIds ?? []), ev.id]));
       detail = `${EVIDENCE_LABEL[ev.kind]} · ${ev.fileName}`;
+      break;
+    }
+    case "raise_exception": {
+      const ex = payload.exception!;
+      // Nothing left to block once a vehicle is delivered.
+      const blocking = ex.blocking && order.stage !== "delivered";
+      draft.exceptions.unshift({
+        id: uid("exc"),
+        orderId,
+        type: ex.type,
+        reason: payload.reason!.trim(),
+        severity: ex.severity,
+        blocking,
+        ownerRole: ex.ownerRole,
+        status: "open",
+        createdAt: now,
+        raisedBy: actor.id,
+      });
+      order.updatedAt = now;
+      notify(draft, orderId, `${ex.ownerRole[0].toUpperCase()}${ex.ownerRole.slice(1)} team`, "in_app", `New exception on ${order.id}: ${payload.reason!.trim()}`);
+      detail = `${payload.reason!.trim()} · ${ex.severity} · owner ${ex.ownerRole}${blocking ? " · blocks release" : ""}`;
       break;
     }
     case "resolve_exception": {

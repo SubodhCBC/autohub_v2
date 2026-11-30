@@ -10,7 +10,8 @@ import { buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { FilePickButton } from "@/components/domain/EvidenceSlot";
 import { csvTemplate } from "@/domain/imports";
-import { BILLING_LABEL, billingOf, WorkflowError } from "@/domain/workflow";
+import { WorkflowError } from "@/domain/workflow";
+import { StatusBadge } from "@/components/domain/badges";
 import { PermissionError } from "@/domain/permissions";
 import { runImport } from "@/store/db";
 import type { SessionUser } from "@/types/auth";
@@ -146,12 +147,11 @@ function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; ba
                   <TH>Customer</TH>
                   <TH>Vehicle</TH>
                   <TH>Freight</TH>
-                  <TH>Billing</TH>
+                  <TH>Status</TH>
                 </tr>
               </THead>
               <TBody>
                 {paged.items.map((o) => {
-                  const b = billingOf(o);
                   return (
                     <TR key={o.id}>
                       <TD className="whitespace-nowrap">
@@ -177,7 +177,7 @@ function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; ba
                         </p>
                       </TD>
                       <TD>
-                        <Badge variant={b.status === "cleared_for_dispatch" ? "success" : b.status === "po_declined" ? "danger" : "info"}>{BILLING_LABEL[b.status]}</Badge>
+                        <StatusBadge order={o} />
                       </TD>
                     </TR>
                   );

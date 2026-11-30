@@ -1,11 +1,13 @@
 "use client";
 
+import { RaiseExceptionModal } from "@/components/domain/RaiseException";
+import { ACTIONS } from "@/domain/workflow";
 import { useSearchParams } from "next/navigation";
 import { ImportRowsPanel } from "@/components/domain/ImportRowsPanel";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
-import { CircleCheck, Clock, Lock, ShieldAlert, TriangleAlert } from "lucide-react";
+import { CircleCheck, Clock, Lock, Plus, ShieldAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -41,6 +43,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   const [note, setNote] = useState("");
 
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
+  const [raising, setRaising] = useState(false);
+  const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const view = useSearchParams().get("view");
   const open = db.exceptions.filter((e) => e.status === "open");
   const now = useNow();
@@ -80,7 +84,15 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
     <>
       <PageIntro
         title="Exception queue"
+        actions={
+          canRaise && (
+            <Button leftIcon={<Plus />} onClick={() => setRaising(true)}>
+              Raise exception
+            </Button>
+          )
+        }
       />
+      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} />}
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Orders affected" value={new Set(open.map((e) => e.orderId)).size} icon={<TriangleAlert />} tone="amber" />

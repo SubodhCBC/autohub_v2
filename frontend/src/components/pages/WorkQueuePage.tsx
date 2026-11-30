@@ -13,7 +13,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PaymentBadge, StageBadge } from "@/components/domain/badges";
+import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress } from "@/components/domain/OrderProgress";
 import { NoAccess } from "./NoAccess";
 import { queueFor } from "@/domain/queue";
@@ -128,8 +128,8 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
                     </TD>
                     <TD>
                       <div className="space-y-1.5">
-                        <StageBadge stage={o.stage} />
-                        <OrderProgress stage={o.stage} blocked={blocked} />
+                        <StatusBadge order={o} />
+                        <OrderProgress order={o} blocked={blocked} />
                       </div>
                     </TD>
                     <TD>

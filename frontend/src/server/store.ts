@@ -23,8 +23,9 @@ import type { Database } from "@/types/domain";
 export type Snapshot = { rev: number; db: Database };
 export type WriteResult = { ok: true; rev: number } | { ok: false; rev: number; db: Database };
 
-const URL = process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+// Upstash's own names, or the KV_* names Vercel's Upstash integration sets.
+const URL = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
 const REDIS = !!URL && !!TOKEN;
 const KEY_REV = "autohub:rev";
 const KEY_DB = "autohub:db";

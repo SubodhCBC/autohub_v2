@@ -181,7 +181,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         ))}
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-3">
+      <div className="mt-5 grid gap-5 xl:grid-cols-3 xl:items-start">
         <section className={cn(cardSurface, cardPadding, "xl:col-span-2")}>
           <div className="mb-4 flex items-center justify-between gap-3">
             <h3 className="text-section-title">Needs your action</h3>

@@ -23,7 +23,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { toast } from "@/components/ui/Toast";
 import { downloadCsv } from "@/lib/csv";
 import { useRecentlyChanged } from "@/store/live";
-import { dateTime, money } from "@/lib/format";
+import { dateTime, money, moneyCompact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
@@ -68,6 +68,7 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
   const posted = db.orders.filter((o) => o.invoice?.invoiceNo);
   const withMatch = posted.map((o) => ({ o, m: matchOf(db, o) }));
   const count = (m: Match) => withMatch.filter((x) => x.m === m).length;
+  const valueOf = (m: Match, pick: (o: Order) => number) => withMatch.filter((x) => x.m === m).reduce((s, x) => s + pick(x.o), 0);
   const rate = posted.length ? Math.round((count("matched") / posted.length) * 100) : 0;
   const lastRun = db.audit.find((e) => e.action === "Daily reconciliation run");
 
@@ -119,10 +120,10 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
 
       <div className="mb-5 grid gap-5 xl:grid-cols-3">
         <div className="grid grid-cols-2 gap-4 xl:col-span-2">
-          <StatCard label="Matched" value={count("matched")} icon={<CircleCheck />} tone="sage" />
-          <StatCard label="Mismatches" value={count("difference")} icon={<TriangleAlert />} tone="red" />
-          <StatCard label="Ready to match" value={count("ready")} icon={<GitCompareArrows />} tone="sky" />
-          <StatCard label="Unpaid" value={count("awaiting")} icon={<Clock />} tone="amber" />
+          <StatCard label="Match rate" value={`${rate}%`} icon={<GitCompareArrows />} tone="sky" />
+          <StatCard label="Matched value" value={moneyCompact(valueOf("matched", (o) => o.invoice?.total ?? 0))} icon={<CircleCheck />} tone="sage" />
+          <StatCard label="Mismatch value" value={moneyCompact(valueOf("difference", (o) => o.invoice?.balance ?? 0))} icon={<TriangleAlert />} tone="red" />
+          <StatCard label="Unpaid value" value={moneyCompact(valueOf("awaiting", (o) => o.invoice?.balance ?? 0))} icon={<Clock />} tone="amber" />
         </div>
         <Panel title="Ledgers" subtitle={lastRun ? `Last run ${dateTime(lastRun.at)} · ${userName(db, lastRun.actorId)}` : "Not run yet"}>
           <div className="space-y-4">

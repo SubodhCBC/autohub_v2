@@ -70,7 +70,7 @@ export function RoleBadge({ role }: { role: Role }) {
 }
 
 export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
-  release: "Vehicle release",
+  release: "Release check",
   charge_override: "Price check",
   exception_override: "Release before payment",
   order_change: "Order change",

@@ -25,7 +25,7 @@ import { PHASES, type Phase } from "@/domain/orders";
 import { blockingExceptions, stageMeta } from "@/domain/workflow";
 import { isActive, userName, vehicleName, deliveredAt } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
-import { date, relative } from "@/lib/format";
+import { date, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, OrderStage } from "@/types/domain";
 
@@ -119,7 +119,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="Active orders" value={active.length} icon={<ClipboardList />} tone="sky" />
         <StatCard label="Vehicles at sea" value={atSea} icon={<Ship />} tone="violet" />
-        <StatCard label="Needs attention" value={count("attention")} icon={<FileWarning />} tone="red" />
+        <StatCard label="Unpaid value" value={moneyCompact(db.orders.filter((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "held").reduce((s, o) => s + (o.invoice?.balance ?? 0), 0))} icon={<FileWarning />} tone="red" />
         <StatCard label="Delivered · 7 days" value={delivered7} icon={<Truck />} tone="sage" />
       </div>
 

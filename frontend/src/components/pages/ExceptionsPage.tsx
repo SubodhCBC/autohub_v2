@@ -19,7 +19,7 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
 import { vehicleName } from "@/domain/selectors";
-import { relative } from "@/lib/format";
+import { age, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, ExceptionType, OrderException } from "@/types/domain";
 
@@ -83,8 +83,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Open exceptions" value={open.length} icon={<TriangleAlert />} tone="amber" />
-        <StatCard label="Blocking release" value={open.filter((e) => e.blocking).length} icon={<Lock />} tone="red" />
+        <StatCard label="Orders affected" value={new Set(open.map((e) => e.orderId)).size} icon={<TriangleAlert />} tone="amber" />
+        <StatCard label="Oldest open" value={open.length ? age(Math.max(...open.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="red" />
         <StatCard label="Average age" value={`${avgAgeH}h`} icon={<Clock />} tone="sky" />
         <StatCard label="Resolved · 7 days" value={resolved7} icon={<CircleCheck />} tone="sage" />
       </div>

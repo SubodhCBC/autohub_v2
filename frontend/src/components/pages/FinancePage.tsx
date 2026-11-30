@@ -119,7 +119,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Instructions to invoice" value={groups.to_invoice.length} icon={<FileText />} tone="sky" />
+        <StatCard label="To invoice" value={moneyCompact(sum(groups.to_invoice))} icon={<FileText />} tone="sky" />
         <StatCard label="Unpaid" value={moneyCompact(sum(groups.awaiting))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="red" />
         <StatCard label="Cleared · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />

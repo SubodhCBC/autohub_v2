@@ -279,7 +279,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             checked={isYes(data[f.key])}
             onChange={(e) => set(f.key, e.target.checked ? "yes" : "no")}
             label={f.label}
-            description="Vehicle isn't showing in stock — a checker confirms Matched or Unmatched, and you'll see the answer on the order."
+            description="Vehicle not showing in stock? A checker will look and mark it Found or Not found — you’ll see the answer on the order."
           />
         </div>
       );

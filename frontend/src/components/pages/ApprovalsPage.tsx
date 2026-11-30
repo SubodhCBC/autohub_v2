@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ApprovalKindBadge, PaymentBadge } from "@/components/domain/badges";
 import { blockingExceptions, canRun, type ActionId } from "@/domain/workflow";
 import { userName, vehicleName } from "@/domain/selectors";
-import { date, money, relative } from "@/lib/format";
+import { age, date, money, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Approval, Database } from "@/types/domain";
 
@@ -46,6 +46,8 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
   const pending = db.approvals.filter((a) => a.status === "pending");
   const decided = db.approvals.filter((a) => a.decidedAt);
   const now = useNow();
+  const recent = decided.filter((a) => now - Date.parse(a.decidedAt!) < 30 * 86_400_000);
+  const approvalRate = recent.length ? `${Math.round((recent.filter((a) => a.status === "approved").length / recent.length) * 100)}%` : "—";
   const avgHrs = decided.length
     ? (decided.reduce((s, a) => s + (Date.parse(a.decidedAt!) - Date.parse(a.requestedAt)), 0) / decided.length / 3_600_000).toFixed(1)
     : "0";
@@ -98,9 +100,9 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Awaiting decision" value={pending.length} icon={<BadgeCheck />} tone="brand" />
-        <StatCard label="Approved · 30 days" value={decided.filter((a) => a.status === "approved" && now - Date.parse(a.decidedAt!) < 30 * 86_400_000).length} icon={<CircleCheck />} tone="sage" />
-        <StatCard label="Rejected" value={db.approvals.filter((a) => a.status === "rejected").length} icon={<CircleX />} tone="red" />
+        <StatCard label="Oldest waiting" value={pending.length ? age(Math.max(...pending.map((a) => now - Date.parse(a.requestedAt)))) : "—"} icon={<BadgeCheck />} tone="brand" />
+        <StatCard label="Approval rate · 30 days" value={approvalRate} icon={<CircleCheck />} tone="sage" />
+        <StatCard label="Decided · 7 days" value={decided.filter((a) => now - Date.parse(a.decidedAt!) < 7 * 86_400_000).length} icon={<CircleX />} tone="red" />
         <StatCard label="Avg. decision time" value={`${avgHrs}h`} icon={<Timer />} tone="sky" />
       </div>
 

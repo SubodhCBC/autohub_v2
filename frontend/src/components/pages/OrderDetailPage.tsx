@@ -46,7 +46,8 @@ import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge, StatusBadge } from "
 import { OrderStepper, ownerText } from "@/components/domain/OrderProgress";
 import { actionsFor, nextStep, provenanceOf, type AvailableAction } from "@/domain/orders";
 import { can } from "@/domain/permissions";
-import { BillingPanel, DeliveryPanel, EditOrderModal, EvidenceList, FundingBanner, OrderActions, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
+import { usePortalRouter } from "@/hooks/usePortal";
+import { BillingPanel, DeliveryPanel, EvidenceList, FundingBanner, OrderActions, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
 import { ACTIONS, blockingExceptions, catalogueCharges, catalogueRule, isOverride, type ActionId } from "@/domain/workflow";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, relative } from "@/lib/format";
@@ -198,7 +199,7 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
   const [resolving, setResolving] = useState<OrderException | null>(null);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<{ code: string; label: string; amount: string }[] | null>(null);
-  const [editingDetails, setEditingDetails] = useState(false);
+  const router = usePortalRouter();
   const [raising, setRaising] = useState(false);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const [payAmount, setPayAmount] = useState("");
@@ -323,7 +324,7 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
               role={user.role}
               canEditDetails={canEditDetails}
               onStart={start}
-              onEdit={() => setEditingDetails(true)}
+              onEdit={() => router.push(`/orders/${o.id}/edit`)}
               done={
                 o.stage === "delivered" ? (
                   o.reconciled ? (
@@ -690,7 +691,6 @@ function OrderView({ db, user, order: o, run }: { db: Database; user: SessionUse
         </ul>
       </Modal>
 
-      {canEditDetails && <EditOrderModal key={o.updatedAt} db={db} order={o} user={user} open={editingDetails} onClose={() => setEditingDetails(false)} />}
 
       {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} orderId={o.id} />}
 

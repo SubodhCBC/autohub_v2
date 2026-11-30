@@ -223,6 +223,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         </section>
 
         <div className="space-y-5">
+          {user.role !== "employee" && user.role !== "finance" && (
           <section className={cn(cardSurface, cardPadding)}>
             <h3 className="text-section-title mb-4">Queue at a glance</h3>
             <ul className="space-y-3">
@@ -251,6 +252,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               })}
             </ul>
           </section>
+          )}
 
           <section className={cn(cardSurface, cardPadding)}>
             <div className="mb-4 flex items-center justify-between gap-3">

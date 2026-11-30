@@ -1,153 +1,26 @@
 "use client";
 
 import { RoleBadge } from "./badges";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BellRing, Eye, FileCheck2, FileText, Lock, MoreHorizontal, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, ShieldCheck, Truck } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, BellRing, Eye, FileCheck2, FileText, Lock, MoreHorizontal, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, Truck } from "lucide-react";
 import { EvidenceViewer } from "./EvidenceViewer";
 import { BillingDocModal, billingDocs } from "./BillingDocs";
 import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input, Select } from "@/components/ui/FormControls";
-import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { FilePickButton, toEvidence } from "./EvidenceSlot";
-import { EDITABLE_FIELDS, validateEdits, type AvailableAction, type EditableField } from "@/domain/orders";
-import { ACTIONS, BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, WorkflowError, type ActionId } from "@/domain/workflow";
-import { can, PermissionError } from "@/domain/permissions";
+import type { AvailableAction } from "@/domain/orders";
+import { ACTIONS, BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, type ActionId } from "@/domain/workflow";
+import { can } from "@/domain/permissions";
 import { userName } from "@/domain/selectors";
-import { saveOrderEdits } from "@/store/db";
 import type { useWorkspace } from "@/hooks/useWorkspace";
 import { dateTime, money, relative } from "@/lib/format";
 import type { Role, SessionUser } from "@/types/auth";
 import type { Database, Evidence, Order } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
-
-/* ------------------------------------------------------------ Edit order */
-
-const GROUPS: EditableField["group"][] = ["Customer", "Vehicle", "Voyage", "Delivery", "Record"];
-
-/** Edit order details. High-risk fields are marked and go to a checker before they change. */
-export function EditOrderModal({ db, order, user, open, onClose }: { db: Database; order: Order; user: SessionUser; open: boolean; onClose: () => void }) {
-  const initial = useMemo(() => Object.fromEntries(EDITABLE_FIELDS.map((f) => [f.key, f.get(order)])), [order]);
-  const [values, setValues] = useState<Record<string, string>>(initial);
-  const [tried, setTried] = useState(false);
-  const errors = validateEdits(db, order, values);
-  const changed = EDITABLE_FIELDS.filter((f) => (values[f.key] ?? "").trim() !== f.get(order));
-  const risky = changed.filter((f) => f.highRisk);
-  const pendingChange = pendingApproval(db, order.id, "order_change");
-
-  function reset() {
-    setValues(initial);
-    setTried(false);
-  }
-
-  function save() {
-    setTried(true);
-    if (Object.keys(errors).length) return;
-    if (!changed.length) {
-      onClose();
-      return;
-    }
-    try {
-      const { applied, pending } = saveOrderEdits({ id: user.id, role: user.role }, order.id, values);
-      toast.success(
-        pending ? "Sent for approval" : "Order updated",
-        [applied && `${applied} change${applied > 1 ? "s" : ""} saved`, pending && `${pending} high-risk change${pending > 1 ? "s" : ""} waiting for a checker`].filter(Boolean).join(" · "),
-      );
-      reset();
-      onClose();
-    } catch (e) {
-      toast.error("Not saved", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
-    }
-  }
-
-  const fieldError = (k: string) => (tried ? errors[k] : undefined);
-
-  return (
-    <Modal
-      open={open}
-      onClose={() => {
-        reset();
-        onClose();
-      }}
-      title="Edit order details"
-      description={`${order.id} · every change is recorded with your name and the time`}
-      icon={<PencilLine />}
-      size="lg"
-      footer={
-        <>
-          <p className="mr-auto hidden text-caption sm:block">
-            {changed.length ? `${changed.length} change${changed.length > 1 ? "s" : ""}${risky.length ? ` · ${risky.length} need approval` : ""}` : "No changes yet"}
-          </p>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              reset();
-              onClose();
-            }}
-          >
-            Cancel
-          </Button>
-          <Button onClick={save} disabled={!changed.length || (risky.length > 0 && !!pendingChange)}>
-            {risky.length ? "Save & request approval" : "Save changes"}
-          </Button>
-        </>
-      }
-    >
-      {pendingChange && (
-        <p className="mb-4 rounded-xl border border-violet-200 bg-violet-50/60 px-3.5 py-2.5 text-[12.5px] text-violet-800">
-          A high-risk change is already waiting for a checker. Other details can still be updated.
-        </p>
-      )}
-      <div className="space-y-6">
-        {GROUPS.map((g) => (
-          <div key={g}>
-            <p className="text-overline mb-2.5">{g}</p>
-            <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
-              {EDITABLE_FIELDS.filter((f) => f.group === g).map((f) => {
-                const isChanged = (values[f.key] ?? "").trim() !== f.get(order);
-                return (
-                  <Field
-                    key={f.key}
-                    htmlFor={`edit-${f.key}`}
-                    label={
-                      <span className="inline-flex items-center gap-1.5">
-                        {f.label}
-                        {f.highRisk && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-1.5 py-px text-[10.5px] font-medium text-violet-700 ring-1 ring-violet-100 ring-inset" title="Changes need a checker's approval">
-                            <ShieldCheck className="size-3" /> Approval
-                          </span>
-                        )}
-                      </span>
-                    }
-                    required={f.required}
-                    error={fieldError(f.key)}
-                    hint={isChanged && !fieldError(f.key) ? `Was: ${f.get(order) || "—"}` : undefined}
-                  >
-                    {f.type === "select" ? (
-                      <Select id={`edit-${f.key}`} value={values[f.key]} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} options={f.options ?? []} />
-                    ) : (
-                      <Input
-                        id={`edit-${f.key}`}
-                        type={f.type === "date" ? "date" : f.type === "number" ? "number" : f.type === "email" ? "email" : "text"}
-                        value={values[f.key]}
-                        invalid={!!fieldError(f.key)}
-                        className={cn(f.key === "vehicle.vin" && "font-mono uppercase")}
-                        onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-                      />
-                    )}
-                  </Field>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-    </Modal>
-  );
-}
 
 /* --------------------------------------------------------- Pending change */
 

@@ -50,7 +50,7 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
       { id: "dispatch", label: "Payment received", hint: "Paid — mark it ready for release", orders: is("payment_received") },
       { id: "exceptions", label: "Payment issues", hint: "Short payments and references that don't match", orders: withType("finance", false) },
       { id: "differences", label: "Ledger mismatches", hint: "Reconciliation found a mismatch with the ledger", orders: withType("finance", true) },
-      { id: "reconcile", label: "To reconcile", hint: "Paid and agrees with the ledger — matched on the next run", orders: db.orders.filter((o) => readyToMatch(db, o)) },
+      { id: "reconcile", label: "To reconcile", hint: "Delivered, paid and agrees with the ledger — matched on the next run", orders: db.orders.filter((o) => readyToMatch(db, o)) },
     ];
   }
   if (role === "checker") {

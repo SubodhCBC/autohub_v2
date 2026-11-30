@@ -37,9 +37,13 @@ export function ledgerDifferences(db: Database, o: Order): string[] {
  */
 export type MatchState = "matched" | "difference" | "ready" | "awaiting";
 
-/** Paid and in agreement with the ledger — the next run marks it reconciled. Finance's "Reconcile" queue uses this too. */
+/**
+ * Delivered, paid and in agreement with the ledger — the next run marks it
+ * reconciled. Reconciliation is Finance's last step, so it only opens once the
+ * order is delivered (status "Delivered"). Finance's "To reconcile" queue uses this too.
+ */
 export function readyToMatch(db: Database, o: Order) {
-  return !o.reconciled && !!o.invoice?.invoiceNo && o.paymentStatus === "cleared" && ["paid", "release_review", "released", "delivered"].includes(o.stage) && ledgerDifferences(db, o).length === 0;
+  return !o.reconciled && !!o.invoice?.invoiceNo && o.paymentStatus === "cleared" && o.stage === "delivered" && ledgerDifferences(db, o).length === 0;
 }
 
 export function matchState(db: Database, o: Order): MatchState {

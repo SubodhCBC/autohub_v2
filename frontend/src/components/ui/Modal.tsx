@@ -43,12 +43,20 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
 
-  // Escape to close, lock page scroll, move focus into the dialog.
+  // Latest onClose, read at call time. Callers usually pass a new inline function
+  // on every render; depending on it would re-run the effect below on each
+  // keystroke and pull focus out of the input being typed in.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Escape to close, lock page scroll, move focus into the dialog — once per open.
   useEffect(() => {
     if (!open) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissible) onClose();
+      if (e.key === "Escape" && dismissible) onCloseRef.current();
     };
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
@@ -59,7 +67,7 @@ export function Modal({
       document.removeEventListener("keydown", onKey);
       previouslyFocused?.focus?.();
     };
-  }, [open, dismissible, onClose]);
+  }, [open, dismissible]);
 
   if (typeof document === "undefined") return null;
 

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/store/session";
 import { portalHref } from "@/lib/portal";
-import type { Role } from "@/types/auth";
+import type { Role } from "@/types/auth"; 
 
 /**
  * The viewer's portal. PortalGuard keeps the URL's portal equal to the signed-in

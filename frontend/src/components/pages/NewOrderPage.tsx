@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, CircleCheck, ClipboardList, FileCheck2, FileSpreadsheet, PencilLine, Ship, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, CircleCheck, ClipboardList, FileCheck2, FileSpreadsheet, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
@@ -19,6 +19,7 @@ import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
 import { buildOrderInput, fieldErrors, isRequired, isYes, matchCustomer, ORDER_FIELDS, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
 import { captureOrder } from "@/store/db";
+import { sampleOrder } from "@/mocks/sampleOrder";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Evidence } from "@/types/domain";
 
@@ -238,6 +239,16 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       customer_name: name,
       ...(match ? { customer_type: match.type, contact: match.contact, email: match.email, phone: match.phone, region: match.region } : {}),
     }));
+  }
+
+  /** Fill every section with a fresh set of details (never the same as the last press). */
+  function autoFill() {
+    setData(sampleOrder(db, vessels));
+    setFiles({ export_certificate: null, biosecurity: null });
+    setTouched(new Set());
+    setSubmitted(false);
+    setReached(REVIEW);
+    toast.success("Details filled", "All sections are filled — check them, then create the order.");
   }
 
   function submit() {
@@ -539,9 +550,14 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                     <p className="mt-0.5 text-[13px] text-ink-500">{SECTION_META[SECTIONS[step]].description}</p>
                   </div>
                 </div>
-                <span className="hidden shrink-0 text-[12px] text-ink-400 sm:inline">
-                  <span className="text-brand-600">*</span> Required
-                </span>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="hidden text-[12px] text-ink-400 sm:inline">
+                    <span className="text-brand-600">*</span> Required
+                  </span>
+                  <Button variant="secondary" size="sm" leftIcon={<Sparkles />} onClick={autoFill}>
+                    Auto-fill
+                  </Button>
+                </div>
               </div>
             </header>
 

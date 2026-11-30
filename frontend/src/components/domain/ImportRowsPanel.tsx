@@ -1,0 +1,222 @@
+"use client";
+
+import { useState } from "react";
+import { FileSpreadsheet, RotateCcw, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { cardSurface } from "@/lib/surfaces";
+import { Badge } from "@/components/ui/Badge";
+import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
+import { Modal } from "@/components/ui/Modal";
+import { Pagination } from "@/components/ui/Pagination";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
+import { toast } from "@/components/ui/Toast";
+import { usePaged } from "@/hooks/useWorkspace";
+import { usePortalRouter } from "@/hooks/usePortal";
+import { CSV_COLUMNS, isRequired } from "@/domain/imports";
+import { can, PermissionError } from "@/domain/permissions";
+import { userName } from "@/domain/selectors";
+import { WorkflowError } from "@/domain/workflow";
+import { discardImportRow, reprocessImportRow } from "@/store/db";
+import { relative } from "@/lib/format";
+import type { SessionUser } from "@/types/auth";
+import type { Database, ImportRow } from "@/types/domain";
+
+/** CSV rows that failed validation: reason, customer reference, fix and re-process. */
+export function ImportRowsPanel({
+  db,
+  user,
+  highlight,
+  batchId,
+  title = "Import rows to fix",
+  subtitle = "CSV rows that failed validation — no order exists until they are re-processed",
+  stay,
+}: {
+  db: Database;
+  user: SessionUser;
+  highlight?: boolean;
+  /** Only this upload's rows. */
+  batchId?: string;
+  title?: string;
+  subtitle?: string;
+  /** Stay on the page after a row is re-processed (upload results). */
+  stay?: boolean;
+}) {
+  const router = usePortalRouter();
+  const rows = (db.importRows ?? []).filter((r) => r.status === "open" && (!batchId || r.batchId === batchId));
+  const paged = usePaged(rows);
+  const [fixing, setFixing] = useState<ImportRow | null>(null);
+  const [data, setData] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<string[]>([]);
+  const [discarding, setDiscarding] = useState(false);
+  const [reason, setReason] = useState("");
+  const canFix = can(user.role, "orders.import");
+  const actor = { id: user.id, role: user.role };
+
+  if (!rows.length) return null;
+
+  function open(r: ImportRow) {
+    setFixing(r);
+    setData({ ...r.data });
+    setErrors(r.errors);
+    setDiscarding(false);
+    setReason("");
+  }
+
+  function reprocess() {
+    if (!fixing) return;
+    try {
+      const res = reprocessImportRow(actor, fixing.id, data);
+      if (res.orderId) {
+        toast.success(`${res.orderId} created`, "Sent to Finance for billing verification.");
+        setFixing(null);
+        if (!stay) router.push(`/orders/${res.orderId}`);
+      } else {
+        setErrors(res.errors);
+        toast.error("Still has problems", `${res.errors.length} to fix`);
+      }
+    } catch (e) {
+      toast.error("Not processed", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+    }
+  }
+
+  function discard() {
+    if (!fixing) return;
+    try {
+      discardImportRow(actor, fixing.id, reason);
+      toast.success("Row discarded", `${fixing.fileName} row ${fixing.rowNo}`);
+      setFixing(null);
+    } catch (e) {
+      toast.error("Not discarded", e instanceof Error ? e.message : "Please try again.");
+    }
+  }
+
+  return (
+    <section className={cn(cardSurface, "mb-5 hover:translate-y-0", highlight && "ring-2 ring-brand-200")}>
+      <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-6">
+        <div className="flex items-center gap-3">
+          <span className="flex size-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100 ring-inset">
+            <FileSpreadsheet className="size-[18px]" />
+          </span>
+          <div>
+            <h3 className="text-section-title">{title}</h3>
+            <p className="text-caption">{subtitle}</p>
+          </div>
+        </div>
+        <Badge variant="warning">{rows.length} open</Badge>
+      </div>
+      <Table>
+        <THead>
+          <tr>
+            <TH>Row</TH>
+            <TH>Customer</TH>
+            <TH>Vehicle</TH>
+            <TH>Problems</TH>
+            <TH align="right" />
+          </tr>
+        </THead>
+        <TBody>
+          {paged.items.map((r) => (
+            <TR key={r.id}>
+              <TD className="whitespace-nowrap">
+                <p className="font-medium text-ink-800">Row {r.rowNo}</p>
+                <p className="text-caption max-w-[160px] truncate">
+                  {r.fileName} · {relative(r.at)}
+                </p>
+              </TD>
+              <TD className="max-w-[200px]">
+                <p className="truncate text-ink-700">{r.data.customer_name || "—"}</p>
+                <p className="text-caption truncate">{r.data.source_ref ? `Ref ${r.data.source_ref}` : userName(db, r.by)}</p>
+              </TD>
+              <TD className="whitespace-nowrap">
+                <p className="text-ink-700">{[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}</p>
+                <p className="font-mono text-[11px] tracking-tight text-ink-400">{r.data.vin || "no chassis"}</p>
+              </TD>
+              <TD className="max-w-[320px]">
+                <ul className="space-y-0.5">
+                  {r.errors.slice(0, 3).map((e) => (
+                    <li key={e} className="flex items-start gap-1.5 text-[12.5px] text-red-600">
+                      <TriangleAlert className="mt-0.5 size-3 shrink-0" /> {e}
+                    </li>
+                  ))}
+                  {r.errors.length > 3 && <li className="text-caption">+{r.errors.length - 3} more</li>}
+                </ul>
+              </TD>
+              <TD align="right">
+                {canFix ? (
+                  <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => open(r)}>
+                    Fix
+                  </Button>
+                ) : (
+                  <span className="text-caption">Employee to fix</span>
+                )}
+              </TD>
+            </TR>
+          ))}
+        </TBody>
+      </Table>
+      <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="rows" />
+
+      <Modal
+        open={!!fixing}
+        onClose={() => setFixing(null)}
+        title={fixing ? `Fix row ${fixing.rowNo}` : ""}
+        description={fixing ? `${fixing.fileName} · uploaded by ${userName(db, fixing.by)}` : undefined}
+        icon={<RotateCcw />}
+        size="lg"
+        footer={
+          discarding ? (
+            <>
+              <Button variant="secondary" onClick={() => setDiscarding(false)}>
+                Back
+              </Button>
+              <Button variant="danger" onClick={discard} disabled={!reason.trim()}>
+                Discard row
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" className="mr-auto" onClick={() => setDiscarding(true)}>
+                Discard
+              </Button>
+              <Button variant="secondary" onClick={() => setFixing(null)}>
+                Cancel
+              </Button>
+              <Button onClick={reprocess}>Re-process row</Button>
+            </>
+          )
+        }
+      >
+        {discarding ? (
+          <Field label="Why discard this row?" required hint="Recorded in the audit trail with your name and the time.">
+            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Duplicate of an order already captured manually" />
+          </Field>
+        ) : (
+          <>
+            {errors.length > 0 && (
+              <ul className="mb-5 space-y-1 rounded-xl border border-red-200 bg-red-50/60 px-3.5 py-3">
+                {errors.map((e) => (
+                  <li key={e} className="flex items-start gap-2 text-[13px] text-red-700">
+                    <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> {e}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+              {CSV_COLUMNS.map((c) => (
+                <Field key={c.key} label={c.label} required={isRequired(db, c)} htmlFor={`imp-${c.key}`}>
+                  <Input
+                    id={`imp-${c.key}`}
+                    value={data[c.key] ?? ""}
+                    placeholder={c.example}
+                    className={cn(c.key === "vin" && "font-mono uppercase")}
+                    onChange={(e) => setData({ ...data, [c.key]: e.target.value })}
+                  />
+                </Field>
+              ))}
+            </div>
+          </>
+        )}
+      </Modal>
+    </section>
+  );
+}

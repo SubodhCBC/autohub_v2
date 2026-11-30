@@ -1,0 +1,207 @@
+"use client";
+
+import { ledgerDifferences, matchState } from "@/domain/reconciliation";
+import { reconcile } from "@/store/db";
+import { NoAccess } from "./NoAccess";
+import { can } from "@/domain/permissions";
+import { useMemo, useState } from "react";
+import Link from "@/components/layout/PortalLink";
+import { ArrowRight, CircleCheck, Clock, Database as DbIcon, Download, GitCompareArrows, Play, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
+import { PageIntro, Panel, TableCard, TableSearch } from "@/components/layout/PageSection";
+import { StatCard } from "@/components/dashboard/StatCard";
+import { Tabs } from "@/components/ui/Tabs";
+import { Pagination } from "@/components/ui/Pagination";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
+import { Badge, type BadgeVariant } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/FormControls";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { AdapterBadge } from "@/components/domain/badges";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { toast } from "@/components/ui/Toast";
+import { downloadCsv } from "@/lib/csv";
+import { useRecentlyChanged } from "@/store/live";
+import { dateTime, money } from "@/lib/format";
+import type { SessionUser } from "@/types/auth";
+import type { Database, Order } from "@/types/domain";
+
+type Match = "matched" | "difference" | "pending";
+const MATCH: Record<Match, [string, BadgeVariant]> = {
+  matched: ["Matched", "success"],
+  difference: ["Difference", "danger"],
+  pending: ["Pending", "warning"],
+};
+
+/** Compared on instruction, ledger invoice, balance and payment status — see domain/reconciliation. */
+function matchOf(db: Database, o: Order): Match {
+  return matchState(db, o);
+}
+
+export function ReconciliationPage() {
+  const { db, user } = useWorkspace();
+  if (!db || !user) return null;
+  if (!can(user.role, "reconciliation.view")) return <NoAccess />;
+  return <ReconciliationView db={db} user={user} />;
+}
+
+function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
+  const [filter, setFilter] = useState<Match | "all">("all");
+  const [q, setQ] = useState("");
+  const live = useRecentlyChanged();
+
+  const posted = db.orders.filter((o) => o.invoice?.invoiceNo);
+  const withMatch = posted.map((o) => ({ o, m: matchOf(db, o) }));
+  const count = (m: Match) => withMatch.filter((x) => x.m === m).length;
+  const rate = posted.length ? Math.round((count("matched") / posted.length) * 100) : 0;
+  const lastRun = db.audit.find((e) => e.action === "Daily reconciliation run");
+
+  const rows = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return withMatch
+      .filter((x) => filter === "all" || x.m === filter)
+      .filter(({ o }) => !term || [o.id, o.invoice?.invoiceNo, o.invoice?.instructionId, o.customer.name].some((v) => v?.toLowerCase().includes(term)))
+      .sort((a, b) => (a.m === "difference" ? -1 : 0) - (b.m === "difference" ? -1 : 0) || b.o.updatedAt.localeCompare(a.o.updatedAt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db, filter, q]);
+  const paged = usePaged(rows);
+
+  const canRun = can(user.role, "reconciliation.run");
+
+  function runReconciliation() {
+    try {
+      const { matched, routed } = reconcile({ id: user.id, role: user.role });
+      toast.success("Reconciliation complete", `${matched} matched · ${routed} new difference${routed === 1 ? "" : "s"} routed to the finance queue`);
+    } catch (e) {
+      toast.error("Not run", e instanceof Error ? e.message : "Please try again.");
+    }
+  }
+
+  function exportCsv() {
+    downloadCsv("autohub-reconciliation.csv", [
+      ["Instruction", "Ledger invoice", "Order", "Customer", "Total (NZD)", "Ledger balance (NZD)", "Result"],
+      ...rows.map(({ o, m }) => [o.invoice?.instructionId, o.invoice?.invoiceNo, o.id, o.customer.name, o.invoice?.total, o.invoice?.balance, MATCH[m][0]]),
+    ]);
+  }
+
+  return (
+    <>
+      <PageIntro
+        title="Reconciliation"
+        actions={
+          <>
+            <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
+              Export for Exo
+            </Button>
+            {canRun && (
+              <Button leftIcon={<Play />} onClick={runReconciliation}>
+                Run daily reconciliation
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <div className="mb-5 grid gap-5 xl:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 xl:col-span-2">
+          <StatCard label="Match rate" value={`${rate}%`} icon={<GitCompareArrows />} tone="sage" />
+          <StatCard label="Matched" value={count("matched")} icon={<CircleCheck />} tone="sky" />
+          <StatCard label="Differences" value={count("difference")} icon={<TriangleAlert />} tone="red" />
+          <StatCard label="Pending" value={count("pending")} icon={<Clock />} tone="amber" />
+        </div>
+        <Panel title="Ledgers" subtitle={lastRun ? `Last run ${dateTime(lastRun.at)}` : "No run yet today"}>
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                <DbIcon className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-ink-800">Interim ledger</p>
+                <p className="text-caption">System of record for continuity transactions</p>
+              </div>
+              <AdapterBadge mode={db.settings.integrations.interim_ledger} />
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-ink-500">
+                <DbIcon className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-ink-800">Exo</p>
+                <p className="text-caption">Existing ledger · file export on the CFO-agreed cadence</p>
+              </div>
+              <Badge variant="neutral">Export</Badge>
+            </div>
+            <ProgressBar value={rate} tone="success" label="Matched to interim ledger" showValue />
+          </div>
+        </Panel>
+      </div>
+
+      <TableCard
+        toolbar={
+          <>
+            <Tabs
+              value={filter}
+              onChange={(v) => {
+                setFilter(v);
+                paged.setPage(1);
+              }}
+              items={[
+                { value: "all", label: "All", count: posted.length },
+                { value: "difference", label: "Differences", count: count("difference") },
+                { value: "pending", label: "Pending", count: count("pending") },
+                { value: "matched", label: "Matched", count: count("matched") },
+              ]}
+            />
+            <TableSearch value={q} onChange={setQ} placeholder="Search instruction, invoice, order…" />
+          </>
+        }
+        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="records" />}
+      >
+        {paged.items.length === 0 ? (
+          <EmptyState icon={<GitCompareArrows />} title="Nothing to show" description="No records in this view." />
+        ) : (
+          <Table>
+            <THead>
+              <tr>
+                <TH>Instruction → ledger invoice</TH>
+                <TH>Order</TH>
+                <TH align="right">Instruction total</TH>
+                <TH align="right">Ledger balance</TH>
+                <TH>Result</TH>
+              </tr>
+            </THead>
+            <TBody>
+              {paged.items.map(({ o, m }) => (
+                <TR key={o.id} highlight={live.has(o.id)} className={cn(m === "difference" && "bg-red-50/30")}>
+                  <TD>
+                    <span className="flex items-center gap-2 font-medium text-ink-800">
+                      {o.invoice?.instructionId}
+                      <ArrowRight className="size-3.5 text-ink-500" />
+                      {o.invoice?.invoiceNo}
+                    </span>
+                  </TD>
+                  <TD>
+                    <Link href={`/orders/${o.id}`} className="font-medium text-ink-800 hover:text-brand-600">
+                      {o.id}
+                    </Link>
+                    <p className="text-caption">{o.customer.name}</p>
+                  </TD>
+                  <TD align="right">{money(o.invoice?.total ?? 0)}</TD>
+                  <TD align="right" className={cn(m === "difference" && "font-medium text-red-600")}>
+                    {money(o.invoice?.balance ?? 0)}
+                  </TD>
+                  <TD className="max-w-[260px]">
+                    <Badge variant={MATCH[m][1]} dot>
+                      {MATCH[m][0]}
+                    </Badge>
+                    {m === "difference" && <p className="text-caption mt-1 line-clamp-2">{ledgerDifferences(db, o).join(" · ")}</p>}
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </TableCard>
+    </>
+  );
+}

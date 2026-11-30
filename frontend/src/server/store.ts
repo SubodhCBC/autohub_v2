@@ -23,10 +23,59 @@ import type { Database } from "@/types/domain";
 export type Snapshot = { rev: number; db: Database };
 export type WriteResult = { ok: true; rev: number } | { ok: false; rev: number; db: Database };
 
-// Upstash's own names, or the KV_* names Vercel's Upstash integration sets.
-const URL = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-const REDIS = !!URL && !!TOKEN;
+/**
+ * Find the Upstash REST credentials under whatever names the host set:
+ * - UPSTASH_REDIS_REST_URL / _TOKEN (Upstash's own names)
+ * - KV_REST_API_URL / _TOKEN (Vercel's Upstash integration), also with a custom
+ *   prefix such as STORAGE_KV_REST_API_URL
+ * - a redis(s):// Upstash connection string (REDIS_URL, KV_URL, …): the REST
+ *   endpoint is https://<host> and the token is the password.
+ */
+function findRedis(): { url: string; token: string } | null {
+  const env = process.env;
+  const pairs: [string, string][] = [
+    ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
+  ];
+  for (const [u, t] of pairs) {
+    for (const key of Object.keys(env)) {
+      if (!key.endsWith(u)) continue;
+      const prefix = key.slice(0, key.length - u.length);
+      const url = env[key];
+      const token = env[prefix + t];
+      if (url && token) return { url, token };
+    }
+  }
+  for (const key of Object.keys(env)) {
+    if (!/(^|_)(REDIS|KV)_URL$/.test(key)) continue;
+    try {
+      const parsed = new globalThis.URL(env[key]!);
+      if (/^rediss?:$/.test(parsed.protocol) && parsed.hostname.endsWith(".upstash.io") && parsed.password) {
+        return { url: `https://${parsed.hostname}`, token: decodeURIComponent(parsed.password) };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+const FOUND = findRedis();
+const URL = FOUND?.url;
+const TOKEN = FOUND?.token;
+const REDIS = !!FOUND;
+
+/**
+ * Why the shared store is off (names only, never values) — shown by /api/db/rev
+ * so a missing or misnamed setting on the host is easy to spot.
+ */
+export function storeDiagnostics() {
+  const related = Object.keys(process.env).filter((k) => /REDIS|UPSTASH|KV_/.test(k)).sort();
+  return {
+    reason: related.length
+      ? "Found Redis-related settings, but no Upstash REST URL + token pair (or Upstash redis:// URL) among them."
+      : "No Redis settings on this deployment. Connect Upstash Redis to the project and redeploy.",
+    found: related,
+  };
+}
 const KEY_REV = "autohub:rev";
 const KEY_DB = "autohub:db";
 

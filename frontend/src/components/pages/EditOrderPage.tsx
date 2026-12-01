@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, ClipboardList, PencilLine, Ship, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, ClipboardList, FileSearch, PencilLine, Ship, ShieldCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -19,6 +19,8 @@ import { EDITABLE_FIELDS, validateEdits, type EditableField } from "@/domain/ord
 import { pendingApproval, WorkflowError } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { saveOrderEdits } from "@/store/db";
+import { valueNzdOf } from "@/domain/orderFields";
+import { money } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
@@ -49,17 +51,18 @@ export function EditOrderPage() {
 
 /* -------------------------------------------------------------- Sections */
 
-type SectionId = "record" | "customer" | "vehicle" | "freight";
+type SectionId = "record" | "customer" | "vehicle" | "freight" | "inspection";
 
-/** Same order as the create form: order details, customer, vehicle, freight. */
+/** Same steps and fields as Create order: order details, buyer, vehicle, shipping, inspection. */
 const SECTIONS: { id: SectionId; label: string; description: string; icon: ReactNode; groups: EditableField["group"][] }[] = [
-  { id: "record", label: "Order details", description: "Reference in the source system", icon: <ClipboardList />, groups: ["Record"] },
-  { id: "customer", label: "Customer", description: "Changes apply to every order of this customer", icon: <Building2 />, groups: ["Customer"] },
+  { id: "record", label: "Order details", description: "References, agent and booking", icon: <ClipboardList />, groups: ["Record"] },
+  { id: "customer", label: "Buyer", description: "Buyer changes apply to every order of this buyer", icon: <Building2 />, groups: ["Customer"] },
   { id: "vehicle", label: "Vehicle", description: "Chassis is re-checked for format and duplicates", icon: <CarFront />, groups: ["Vehicle"] },
-  { id: "freight", label: "Freight & delivery", description: "Vessel, voyage, ports and inland delivery", icon: <Ship />, groups: ["Voyage", "Delivery"] },
+  { id: "freight", label: "Shipping & delivery", description: "Vessel, voyage, ports, B/L and inland delivery", icon: <Ship />, groups: ["Voyage", "Delivery"] },
+  { id: "inspection", label: "Inspection", description: "Inspection, asbestos and condition", icon: <FileSearch />, groups: ["Inspection"] },
 ];
 const REVIEW = SECTIONS.length;
-const WIDE = new Set(["customer.name", "vehicle.vin", "delivery.address", "sourceRef"]);
+const WIDE = new Set(["customer.name", "customer.address", "vehicle.vin", "delivery.address", "notes", "record.DOCUMENT CONSIGNEE ADDRESS", "record.VEHICLE CONDITION"]);
 const fieldsIn = (s: (typeof SECTIONS)[number]) => EDITABLE_FIELDS.filter((f) => s.groups.includes(f.group));
 
 function EditForm({ db, user, order }: { db: Database; user: SessionUser; order: Order }) {
@@ -84,6 +87,11 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
   const sectionChanges = (i: number) => fieldsIn(SECTIONS[i]).filter(isChanged).length;
   const err = (f: EditableField, i: number) => (submitted || touched.has(SECTIONS[i].id) ? errors[f.key] : undefined);
   const display = (f: EditableField, v: string) => (f.options ? (f.options.find((o) => o.value === v)?.label ?? v) : v);
+  // Price or currency edited: the customs value is worked out again from them (store/workflow applyChanges).
+  const priceEdited = changed.some((f) => f.key === "record.PRICE" || f.key === "record.CURRENCY");
+  const price = val("record.PRICE");
+  const recalculated = priceEdited && price && !Number.isNaN(Number(price)) ? valueNzdOf(price, val("record.CURRENCY") || "NZD") : null;
+  const newValue = recalculated !== null && recalculated !== order.vehicle.valueNzd ? recalculated : null;
 
   const steps = [...SECTIONS.map((s) => s.label), "Review & save"];
   const pct = Math.round((step / (steps.length - 1)) * 100);
@@ -350,6 +358,15 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                               {f.highRisk && <Badge variant="violet">Needs approval</Badge>}
                             </li>
                           ))}
+                          {s.id === "vehicle" && newValue !== null && (
+                            <li className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+                              <span className="text-ink-500">Customs value (NZD)</span>
+                              <span className="text-ink-400 line-through">{money(order.vehicle.valueNzd)}</span>
+                              <span className="text-ink-400">→</span>
+                              <span className="font-medium text-ink-800">{money(newValue)}</span>
+                              <Badge variant="neutral">Recalculated from price</Badge>
+                            </li>
+                          )}
                         </ul>
                       </div>
                     );

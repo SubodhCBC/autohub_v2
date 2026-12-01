@@ -5,7 +5,6 @@
 import type { Role } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 import { statusOf, type StatusKey } from "./workflow";
-import { readyToMatch } from "./reconciliation";
 
 export type QueueGroup = { id: string; label: string; hint: string; orders: Order[] };
 
@@ -36,7 +35,6 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
       { id: "invoice", label: "Invoicing", hint: "Create the invoice from the approved PO", orders: is("invoicing") },
       { id: "payment", label: "Awaiting payment", hint: "Record payments, or put them on hold", orders: is("payment", "payment_hold") },
       { id: "dispatch", label: "Payment received", hint: "Paid — mark it ready for release", orders: is("payment_received") },
-      { id: "reconcile", label: "To reconcile", hint: "Delivered, paid and agrees with the ledger — matched on the next run", orders: db.orders.filter((o) => readyToMatch(db, o)) },
     ];
   }
   if (role === "checker") {
@@ -52,9 +50,9 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
   return [];
 }
 
-/** Distinct orders needing action (reconciliation backlog excluded from the badge). */
+/** Distinct orders needing action. */
 export function queueCount(db: Database, role: Role) {
   const ids = new Set<string>();
-  for (const g of queueFor(db, role)) if (g.id !== "reconcile") g.orders.forEach((o) => ids.add(o.id));
+  for (const g of queueFor(db, role)) g.orders.forEach((o) => ids.add(o.id));
   return ids.size;
 }

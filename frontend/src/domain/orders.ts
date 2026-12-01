@@ -6,6 +6,7 @@ import type { Role } from "@/types/auth";
 import type { Customer, Database, Evidence, FieldChange, Order, OrderException, Provenance } from "@/types/domain";
 import { ACTIONS, applyChanges, audit, billingOf, canRun, describeChanges, inStock, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
+import { columnOf, CORE_KEYS, normDate, ORDER_FIELDS, type OrderFieldSection } from "./orderFields";
 
 /* ------------------------------------------------------------- Phases */
 
@@ -211,9 +212,10 @@ export function nextStep(o: Order): { role: Role; text: string } {
 /* ------------------------------------------------------------ Editing */
 
 export type EditableField = {
-  key: (typeof PROVENANCE_FIELDS)[number];
+  /** Order path ("vehicle.vin") or "record.<COLUMN>" for a source-record field. */
+  key: string;
   label: string;
-  group: "Customer" | "Vehicle" | "Voyage" | "Delivery" | "Record";
+  group: "Customer" | "Vehicle" | "Voyage" | "Inspection" | "Delivery" | "Record";
   /** Changes to these need a second person's sign-off (maker-checker). */
   highRisk?: boolean;
   required?: boolean;
@@ -224,30 +226,64 @@ export type EditableField = {
 
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : "");
 
-export const EDITABLE_FIELDS: EditableField[] = [
-  { key: "customer.name", label: "Customer name", group: "Customer", highRisk: true, required: true, get: (o) => o.customer.name },
-  { key: "customer.type", label: "Customer type", group: "Customer", highRisk: true, type: "select", options: [{ value: "dealer", label: "Dealer" }, { value: "private", label: "Private buyer" }], get: (o) => o.customer.type },
+/** The order's own fields, labelled like the source record (same names as Create order). */
+const MODEL_FIELDS: EditableField[] = [
+  { key: "sourceRef", label: "Ref. no.", group: "Record", get: (o) => o.sourceRef ?? "" },
+  { key: "notes", label: "Note", group: "Record", get: (o) => o.notes ?? "" },
+  { key: "customer.name", label: "Buyer name", group: "Customer", highRisk: true, required: true, get: (o) => o.customer.name },
+  { key: "customer.address", label: "Buyer address", group: "Customer", get: (o) => o.customer.address ?? "" },
+  { key: "customer.phone", label: "Buyer phone number", group: "Customer", get: (o) => o.customer.phone },
+  { key: "customer.email", label: "Buyer email", group: "Customer", type: "email", required: true, get: (o) => o.customer.email },
+  { key: "customer.type", label: "Buyer type", group: "Customer", highRisk: true, type: "select", options: [{ value: "dealer", label: "Dealer" }, { value: "private", label: "Private buyer" }], get: (o) => o.customer.type },
   { key: "customer.contact", label: "Contact person", group: "Customer", required: true, get: (o) => o.customer.contact },
-  { key: "customer.email", label: "Email", group: "Customer", type: "email", required: true, get: (o) => o.customer.email },
-  { key: "customer.phone", label: "Phone", group: "Customer", get: (o) => o.customer.phone },
   { key: "customer.region", label: "Region", group: "Customer", required: true, get: (o) => o.customer.region },
-  { key: "vehicle.vin", label: "Chassis / VIN", group: "Vehicle", highRisk: true, required: true, get: (o) => o.vehicle.vin },
+  { key: "vehicle.vin", label: "Chassis no.", group: "Vehicle", highRisk: true, required: true, get: (o) => o.vehicle.vin },
   { key: "vehicle.make", label: "Make", group: "Vehicle", required: true, get: (o) => o.vehicle.make },
-  { key: "vehicle.model", label: "Model", group: "Vehicle", required: true, get: (o) => o.vehicle.model },
+  { key: "vehicle.model", label: "Car name", group: "Vehicle", required: true, get: (o) => o.vehicle.model },
   { key: "vehicle.year", label: "Year", group: "Vehicle", type: "number", required: true, get: (o) => String(o.vehicle.year) },
-  { key: "vehicle.colour", label: "Colour", group: "Vehicle", get: (o) => o.vehicle.colour },
+  { key: "vehicle.colour", label: "Car color", group: "Vehicle", get: (o) => o.vehicle.colour },
+  { key: "vehicle.odometerKm", label: "Mileage (km)", group: "Vehicle", type: "number", get: (o) => (o.vehicle.odometerKm == null ? "" : String(o.vehicle.odometerKm)) },
   { key: "vehicle.valueNzd", label: "Customs value (NZD)", group: "Vehicle", type: "number", highRisk: true, required: true, get: (o) => String(o.vehicle.valueNzd) },
-  { key: "vehicle.odometerKm", label: "Odometer (km)", group: "Vehicle", type: "number", get: (o) => (o.vehicle.odometerKm == null ? "" : String(o.vehicle.odometerKm)) },
   { key: "voyage.vessel", label: "Vessel", group: "Voyage", required: true, get: (o) => o.voyage.vessel },
-  { key: "voyage.voyageNo", label: "Voyage", group: "Voyage", required: true, get: (o) => o.voyage.voyageNo },
-  { key: "voyage.originPort", label: "Origin port", group: "Voyage", required: true, get: (o) => o.voyage.originPort },
-  { key: "voyage.destinationPort", label: "Destination port", group: "Voyage", required: true, get: (o) => o.voyage.destinationPort },
+  { key: "voyage.voyageNo", label: "Voy. no.", group: "Voyage", required: true, get: (o) => o.voyage.voyageNo },
+  { key: "voyage.originPort", label: "POL (port of loading)", group: "Voyage", required: true, get: (o) => o.voyage.originPort },
+  { key: "voyage.destinationPort", label: "POD (port of discharge)", group: "Voyage", required: true, get: (o) => o.voyage.destinationPort },
   { key: "voyage.eta", label: "ETA", group: "Voyage", type: "date", required: true, get: (o) => day(o.voyage.eta) },
   { key: "voyage.arrivedAt", label: "Arrived", group: "Voyage", type: "date", get: (o) => day(o.voyage.arrivedAt) },
   { key: "delivery.transporter", label: "Transporter", group: "Delivery", get: (o) => o.delivery?.transporter ?? "" },
   { key: "delivery.address", label: "Delivery address", group: "Delivery", get: (o) => o.delivery?.address ?? "" },
-  { key: "sourceRef", label: "Source reference", group: "Record", get: (o) => o.sourceRef ?? "" },
 ];
+
+const RECORD_GROUP: Record<OrderFieldSection, EditableField["group"] | null> = {
+  order: "Record",
+  customer: "Customer",
+  vehicle: "Vehicle",
+  freight: "Voyage",
+  inspection: "Inspection",
+  evidence: null,
+};
+/** Price and currency set the customs value, so they need a checker like the value itself. */
+const RECORD_HIGH_RISK = new Set(["PRICE", "CURRENCY"]);
+
+/** The other Create order fields, stored in `order.record` under their record column name. */
+const RECORD_FIELDS: EditableField[] = ORDER_FIELDS.filter((f) => !CORE_KEYS.has(f.key) && RECORD_GROUP[f.section] && f.type !== "yesno").map((f) => {
+  const column = columnOf(f);
+  return {
+    key: `record.${column}`,
+    label: f.label,
+    group: RECORD_GROUP[f.section]!,
+    highRisk: RECORD_HIGH_RISK.has(column) || undefined,
+    type: f.type === "number" || f.type === "date" || f.type === "email" || f.type === "select" ? f.type : undefined,
+    options: f.options,
+    get: (o: Order) => (f.type === "date" ? normDate(o.record?.[column] ?? "") : (o.record?.[column] ?? "")),
+  };
+});
+
+/** Every editable field, grouped, in the same order as Create order within each group. */
+export const EDITABLE_FIELDS: EditableField[] = (["Record", "Customer", "Vehicle", "Voyage", "Inspection", "Delivery"] as const).flatMap((g) => [
+  ...MODEL_FIELDS.filter((f) => f.group === g),
+  ...RECORD_FIELDS.filter((f) => f.group === g),
+]);
 
 /** Check edited values; returns field → message for anything invalid. */
 export function validateEdits(db: Database, order: Order, values: Record<string, string>): Record<string, string> {
@@ -257,6 +293,7 @@ export function validateEdits(db: Database, order: Order, values: Record<string,
     if (f.required && !v) errors[f.key] = "Required";
     else if (f.type === "number" && v && (Number.isNaN(Number(v)) || Number(v) < 0)) errors[f.key] = "Enter a valid number";
     else if (f.type === "email" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors[f.key] = "Enter a valid email";
+    else if (f.type === "date" && v && Number.isNaN(Date.parse(v))) errors[f.key] = "Enter a valid date";
   }
   const year = Number(values["vehicle.year"] ?? order.vehicle.year);
   if (!errors["vehicle.year"] && (year < 1980 || year > new Date().getFullYear() + 1)) errors["vehicle.year"] = "Check the year";

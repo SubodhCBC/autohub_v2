@@ -37,7 +37,7 @@ import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { Badge } from "@/components/ui/Badge";
-import { Button, buttonClasses, Field, Input, Textarea } from "@/components/ui/FormControls";
+import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
@@ -49,7 +49,6 @@ import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { BillingPanel, DeliveryPanel, EvidenceList, FundingBanner, OrderActions, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
 import { ACTIONS, actionLabel, blockingExceptions, catalogueCharges, catalogueRule, isOverride, statusOf, STATUS_STEPS, type ActionId } from "@/domain/workflow";
-import { matchState } from "@/domain/reconciliation";
 import { columnOf, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, relative } from "@/lib/format";
@@ -693,24 +692,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             {sel === 5 && (
               <Sub>
                 <DeliveryPanel db={db} order={o} />
-                {o.stage === "delivered" && (
-                  <SpecGroup>
-                    <Spec
-                      label="Reconciliation"
-                      value={
-                        o.reconciled ? (
-                          <Badge variant="success" icon={<CircleCheck />}>
-                            Reconciled
-                          </Badge>
-                        ) : matchState(db, o) === "difference" ? (
-                          <Badge variant="danger">Mismatch</Badge>
-                        ) : (
-                          <Badge variant="info">Ready to match</Badge>
-                        )
-                      }
-                    />
-                  </SpecGroup>
-                )}
               </Sub>
             )}
             {work && isCurrent && !o.cancelled && (
@@ -734,15 +715,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   onEdit={() => router.push(`/orders/${o.id}/edit`)}
                   done={
                     o.stage === "delivered" ? (
-                      o.reconciled ? (
-                        <Badge variant="success" size="md" icon={<CircleCheck />}>
-                          Completed
-                        </Badge>
-                      ) : can(user.role, "reconciliation.run") ? (
-                        <Link href={`/reconciliation?q=${o.id}`} className={buttonClasses("primary", "md")}>
-                          Open reconciliation <ArrowRight />
-                        </Link>
-                      ) : undefined
+                      <Badge variant="success" size="md" icon={<CircleCheck />}>
+                        Completed
+                      </Badge>
                     ) : undefined
                   }
                 />

@@ -31,10 +31,8 @@ const AREA_ROWS: [string, Permission][] = [
   ["View approvals", "approvals.view"],
   ["Decide approvals", "approvals.decide"],
   ["Invoices & payments", "finance.view"],
-  ["Reconciliation", "reconciliation.view"],
-  ["Run reconciliation", "reconciliation.run"],
   ["Audit trail", "audit.view"],
-  ["Users, rules & integrations", "users.manage"],
+  ["Users & integrations", "users.manage"],
 ];
 
 export function UsersPage() {

@@ -146,7 +146,6 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
   // One row per order (an order can sit in more than one group), most actionable groups first.
   const seen = new Set<string>();
   const focus = groups
-    .filter((g) => g.id !== "reconcile")
     .flatMap((g) => g.orders.slice(0, 3).map((o) => ({ o, g })))
     .filter(({ o }) => !seen.has(o.id) && !!seen.add(o.id))
     .slice(0, 8);

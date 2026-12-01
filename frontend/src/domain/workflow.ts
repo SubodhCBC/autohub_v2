@@ -7,6 +7,7 @@
 import type { Role } from "@/types/auth";
 import type { Approval, AuditEvent, Billing, Database, Evidence, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
 import { breakdownOf, QUOTE_VALID_DAYS, quoteLines, quoteProblem, type QuoteInput } from "./pricing";
+import { valueNzdOf } from "./orderFields";
 
 /**
  * Autohub status glossary. Every screen shows ONE plain order status
@@ -273,9 +274,7 @@ export function statusOf(o: Order): OrderStatus {
         ? S("out_for_delivery", "Out for delivery", "employee", "Mark it delivered when it arrives.", 5, "brand")
         : S("delivery", "Delivery", "employee", "Book the delivery.", 5, "brand");
     case "delivered":
-      return o.reconciled
-        ? S("completed", "Completed", "none", "All done.", 5, "success")
-        : S("delivered", "Delivered", "finance", "Match the order with the ledger.", 5, "success");
+      return S("completed", "Completed", "none", "All done.", 5, "success");
   }
 }
 
@@ -603,7 +602,6 @@ export function runAction(
       if (order.delivery) order.delivery.deliveredAt = now;
       move("delivered");
       notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Your ${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} has been delivered`);
-      notify(draft, orderId, "Finance team", "in_app", `${order.id} delivered — ready to reconcile`);
       break;
     }
     case "request_funding_exception":
@@ -816,6 +814,7 @@ export const FIELD_SETTERS: Record<string, Setter> = {
   "customer.email": (o, v) => (o.customer.email = v),
   "customer.phone": (o, v) => (o.customer.phone = v),
   "customer.region": (o, v) => (o.customer.region = v),
+  "customer.address": (o, v) => (o.customer.address = v || undefined),
   "vehicle.vin": (o, v) => (o.vehicle.vin = v.trim().toUpperCase()),
   "vehicle.make": (o, v) => (o.vehicle.make = v),
   "vehicle.model": (o, v) => (o.vehicle.model = v),
@@ -832,11 +831,20 @@ export const FIELD_SETTERS: Record<string, Setter> = {
   "delivery.transporter": (o, v) => (o.delivery = { address: o.delivery?.address ?? "", ...o.delivery, transporter: v }),
   "delivery.address": (o, v) => (o.delivery = { transporter: o.delivery?.transporter ?? "", ...o.delivery, address: v }),
   sourceRef: (o, v) => (o.sourceRef = v || undefined),
+  notes: (o, v) => (o.notes = v || undefined),
   ownerId: (o, v) => (o.ownerId = v),
 };
 
 /** Customer fields live on every order of that customer — keep them in step. */
-const CUSTOMER_FIELDS = new Set(["customer.name", "customer.type", "customer.contact", "customer.email", "customer.phone", "customer.region"]);
+const CUSTOMER_FIELDS = new Set(["customer.name", "customer.type", "customer.contact", "customer.email", "customer.phone", "customer.region", "customer.address"]);
+
+/** "record.B/L NO" sets (or clears) that source-record field. */
+const recordSetter = (column: string): Setter => (o, v) => {
+  const next = { ...o.record };
+  if (v) next[column] = v;
+  else delete next[column];
+  o.record = Object.keys(next).length ? next : undefined;
+};
 
 /**
  * Apply field changes with provenance. Customer details update every order of
@@ -845,13 +853,26 @@ const CUSTOMER_FIELDS = new Set(["customer.name", "customer.type", "customer.con
  */
 export function applyChanges(db: Database, order: Order, changes: FieldChange[], by: Actor, at: string) {
   for (const c of changes) {
-    const set = FIELD_SETTERS[c.field];
+    const set = FIELD_SETTERS[c.field] ?? (c.field.startsWith("record.") ? recordSetter(c.field.slice(7)) : undefined);
     if (!set) continue;
     const targets = CUSTOMER_FIELDS.has(c.field) ? db.orders.filter((o) => o.customer.id === order.customer.id) : [order];
     for (const t of targets) {
       set(t, c.after);
       t.provenance = { ...t.provenance, [c.field]: { by: by.id, at, source: "manual" } };
       t.updatedAt = at;
+    }
+  }
+  // Price or currency changed: the customs value follows (it is the price in NZD).
+  if (changes.some((c) => c.field === "record.PRICE" || c.field === "record.CURRENCY")) {
+    const price = order.record?.PRICE;
+    if (price && !Number.isNaN(Number(price))) {
+      const before = order.vehicle.valueNzd;
+      const after = valueNzdOf(price, order.record?.CURRENCY ?? "NZD");
+      if (after !== before) {
+        order.vehicle.valueNzd = after;
+        order.provenance = { ...order.provenance, "vehicle.valueNzd": { by: by.id, at, source: "manual" } };
+        audit(db, "system", "Customs value recalculated", `Customs value (NZD): ${before} → ${after} · from price ${order.record?.CURRENCY ?? ""} ${price}`.replace("  ", " "), order.id);
+      }
     }
   }
   if (changes.some((c) => c.field === "vehicle.vin")) {

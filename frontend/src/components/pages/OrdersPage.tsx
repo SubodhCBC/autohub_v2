@@ -23,14 +23,20 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { inPhase, PHASES, type Phase } from "@/domain/orders";
-import { blockingExceptions, stageMeta, statusOf } from "@/domain/workflow";
-import { isActive, unpaidValue, userName, vehicleName, deliveredAt } from "@/domain/selectors";
+import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf, type StatusKey } from "@/domain/workflow";
+import { isActive, isProcurementOrder, unpaidValue, userName, vehicleName, releasedAt } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
-import type { Database, OrderStage } from "@/types/domain";
+import type { Database, Order, OrderStage } from "@/types/domain";
 
-type Filter = "all" | "attention" | "cancelled" | Phase;
+type Filter = "all" | "attention" | Phase;
+
+/** Blocked by an exception, or on hold (payment or clearance). */
+function needsAttention(o: Order, blockedIds: Set<string>) {
+  const k = statusOf(o).key;
+  return blockedIds.has(o.id) || k === "payment_hold" || k === "clearance_hold";
+}
 
 export function OrdersPage() {
   const { db, user } = useWorkspace();
@@ -43,53 +49,58 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
   const live = useRecentlyChanged();
   const now = useNow();
-  const stageParam = params.get("stage") as OrderStage | null;
+  // Ignore stage links from an older build (unknown stage ids).
+  const rawStage = params.get("stage") as OrderStage | null;
+  const stageParam = rawStage && rawStage in STAGE_INDEX ? rawStage : null;
+  const [status, setStatus] = useState<StatusKey | "">("");
 
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState(params.get("q") ?? "");
   const [port, setPort] = useState("");
 
+  // Orders lists procurement orders only (released); Admin keeps the full register.
+  // Work in progress lives in the role work queues.
+  const procurementOnly = user.role !== "admin";
+  const orders = useMemo(() => (procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders), [db, procurementOnly]);
+
   const blockedIds = useMemo(
     () => new Set(db.exceptions.filter((e) => e.status === "open" && e.blocking).map((e) => e.orderId)),
     [db],
   );
-  const ports = useMemo(() => [...new Set(db.orders.map((o) => o.voyage.destinationPort))].sort(), [db]);
+  const ports = useMemo(() => [...new Set(orders.map((o) => o.voyage.destinationPort))].sort(), [orders]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return [...db.orders]
+    return [...orders]
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((o) => (stageParam ? o.stage === stageParam : true))
       .filter((o) =>
-        filter === "all" ? true : filter === "attention" ? !o.cancelled && (blockedIds.has(o.id) || o.paymentStatus === "held") : filter === "cancelled" ? !!o.cancelled : inPhase(o, filter),
+        filter === "all" ? true : filter === "attention" ? needsAttention(o, blockedIds) : inPhase(o, filter),
       )
+      .filter((o) => !status || statusOf(o).key === status)
       .filter((o) => !port || o.voyage.destinationPort === port)
       .filter(
         (o) =>
           !term ||
           [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.voyage.vessel, o.invoice?.invoiceNo].some((v) => v?.toLowerCase().includes(term)),
       );
-  }, [db, filter, q, port, stageParam, blockedIds]);
+  }, [orders, filter, q, port, status, stageParam, blockedIds]);
   const paged = usePaged(rows);
 
-  const count = (f: Filter) =>
-    f === "all"
-      ? db.orders.length
-      : f === "attention"
-        ? db.orders.filter((o) => !o.cancelled && (blockedIds.has(o.id) || o.paymentStatus === "held")).length
-        : f === "cancelled"
-          ? db.orders.filter((o) => !!o.cancelled).length
-          : db.orders.filter((o) => inPhase(o, f)).length;
+  const count = (f: Filter) => (f === "all" ? orders.length : f === "attention" ? orders.filter((o) => needsAttention(o, blockedIds)).length : orders.filter((o) => inPhase(o, f)).length);
 
-  const active = db.orders.filter(isActive);
+  const active = orders.filter(isActive);
   const atSea = active.filter((o) => !o.voyage.arrivedAt).length;
-  const delivered7 = db.orders.filter((o) => {
-    const at = deliveredAt(o);
-    return !!at && now - Date.parse(at) < 7 * 86_400_000;
-  }).length;
+  const releasedWithin = (days: number) =>
+    orders.filter((o) => {
+      const at = releasedAt(o);
+      return !!at && now - Date.parse(at) < days * 86_400_000;
+    }).length;
+  const released7 = releasedWithin(7);
+  const procuredValue = orders.reduce((s, o) => s + (o.invoice?.total ?? 0), 0);
   const canCapture = can(user.role, "orders.capture");
   // Day one: nothing captured yet.
-  const firstRun = db.orders.length === 0;
+  const firstRun = orders.length === 0;
 
   function exportCsv() {
     downloadCsv("autohub-orders.csv", [
@@ -123,28 +134,24 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <StatCard label="Active orders" value={active.length} icon={<ClipboardList />} tone="neutral" />
-        <StatCard label="Vehicles at sea" value={atSea} icon={<Ship />} tone="neutral" />
-        <StatCard label="Unpaid value" value={moneyCompact(unpaidValue(db))} icon={<FileWarning />} tone="brand" />
-        <StatCard label="Delivered · 7 days" value={delivered7} icon={<Truck />} tone="sage" />
+        {procurementOnly ? (
+          <>
+            <StatCard label="Procurement orders" value={orders.length} icon={<ClipboardList />} tone="neutral" />
+            <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
+            <StatCard label="Released · 30 days" value={releasedWithin(30)} icon={<Truck />} tone="neutral" />
+            <StatCard label="Procured value" value={moneyCompact(procuredValue)} icon={<FileWarning />} tone="brand" />
+          </>
+        ) : (
+          <>
+            <StatCard label="Active orders" value={active.length} icon={<ClipboardList />} tone="neutral" />
+            <StatCard label="Vehicles at sea" value={atSea} icon={<Ship />} tone="neutral" />
+            <StatCard label="Unpaid value" value={moneyCompact(unpaidValue(db))} icon={<FileWarning />} tone="brand" />
+            <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
+          </>
+        )}
       </div>
 
       <TableCard
-        tabs={
-<StatusTabs
-            value={filter}
-            onChange={(v) => {
-              setFilter(v);
-              paged.setPage(1);
-            }}
-            items={[
-              { value: "all", label: "All", count: count("all") },
-              { value: "attention", label: "Needs attention", count: count("attention") },
-              ...PHASES.map((p) => ({ value: p.id, label: p.label, count: count(p.id) })),
-              { value: "cancelled", label: "Cancelled", count: count("cancelled") },
-            ]}
-          />
-        }
         toolbar={
           <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
@@ -159,6 +166,31 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
               )}
             </div>
             <div className="flex flex-col gap-2 sm:flex-row lg:ml-auto">
+              {/* Released orders have no further steps, so the step filter only makes sense on the full register. */}
+              {!procurementOnly && (
+                <StatusTabs
+                  value={filter}
+                  onChange={(v) => {
+                    setFilter(v);
+                    paged.setPage(1);
+                  }}
+                  items={[
+                    { value: "all" as Filter, label: "All steps", count: count("all") },
+                    { value: "attention" as Filter, label: "Needs attention", count: count("attention") },
+                    ...PHASES.map((p) => ({ value: p.id as Filter, label: p.label, count: count(p.id) })),
+                  ]}
+                />
+              )}
+              {!procurementOnly && <Select
+                aria-label="Status"
+                className="h-9 rounded-full text-[13px] sm:w-48"
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value as StatusKey | "");
+                  paged.setPage(1);
+                }}
+                options={[{ label: "All statuses", value: "" }, ...STATUS_ORDER.map((k) => ({ label: STATUS[k].label, value: k }))]}
+              />}
               <Select
                 aria-label="Destination port"
                 className="h-9 rounded-full text-[13px] sm:w-40"
@@ -183,7 +215,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
         {firstRun ? (
-          <EmptyState icon={<CarFront />} title="No orders yet" description="Orders you create or upload show up here." />
+          <EmptyState icon={<CarFront />} title={procurementOnly ? "No procurement orders yet" : "No orders yet"} description={procurementOnly ? "An order shows up here once its vehicle is released." : "Orders you create or upload show up here."} />
         ) : paged.items.length === 0 ? (
           <EmptyState icon={<CarFront />} title="No orders found" description="Try a different filter or search term." />
         ) : (

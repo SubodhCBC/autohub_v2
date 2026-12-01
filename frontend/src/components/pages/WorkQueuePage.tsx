@@ -2,27 +2,29 @@
 
 import { can } from "@/domain/permissions";
 import { useRecentlyChanged } from "@/store/live";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { ArrowRight, CarFront, CircleCheck, Inbox, Info, Plus } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowRight, CarFront, CircleCheck, Inbox, Plus } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
-import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
-import { OrderProgress } from "@/components/domain/OrderProgress";
+import { StatusBadge } from "@/components/domain/badges";
+import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { NoAccess } from "./NoAccess";
-import { queueFor } from "@/domain/queue";
-import { blockingExceptions } from "@/domain/workflow";
-import { vehicleName } from "@/domain/selectors";
+import { queueFor, type QueueGroup } from "@/domain/queue";
+import { blockingExceptions, STATUS, statusOf } from "@/domain/workflow";
+import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
+import { Avatar } from "@/components/ui/Avatar";
 import { money, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
-import type { Database } from "@/types/domain";
+import type { Database, Order } from "@/types/domain";
 
 export function WorkQueuePage() {
   const { db, user } = useWorkspace();
@@ -31,29 +33,51 @@ export function WorkQueuePage() {
   return <QueueView db={db} user={user} />;
 }
 
+/**
+ * My work queue — one page per group (sidebar › My work queue › Price & PO,
+ * Awaiting payment…). /queue on its own opens the first group with work.
+ * Counts come from the same `queueFor` the sidebar uses, so the page's "All"
+ * always matches the sidebar number, and both move live with every status change.
+ */
 function QueueView({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
-  const live = useRecentlyChanged();
   const groups = useMemo(() => queueFor(db, user.role), [db, user.role]);
-  const firstWithWork = groups.find((g) => g.orders.length)?.id ?? groups[0]?.id ?? "";
-  const [tab, setTab] = useState(firstWithWork);
-  const [q, setQ] = useState("");
+  const groupId = useSearchParams().get("group");
+  const group = groups.find((g) => g.id === groupId);
+  const fallback = (groups.find((g) => g.actionable.length) ?? groups[0])?.id;
+  useEffect(() => {
+    if (!group && fallback) router.replace(`/queue?group=${fallback}`);
+  }, [group, fallback, router]);
+  if (!group) return null;
+  // Remount per group so filters and paging start fresh.
+  return <GroupTable key={group.id} db={db} user={user} group={group} />;
+}
 
-  const group = groups.find((g) => g.id === tab) ?? groups[0];
+function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; group: QueueGroup }) {
+  const router = usePortalRouter();
+  const live = useRecentlyChanged();
+  const [q, setQ] = useState("");
+  const mine = (o: Order) => STATUS[statusOf(o).key].owner === user.role;
+
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return (group?.orders ?? [])
-      .filter((o) => !term || [o.id, o.customer.name, o.vehicle.vin, vehicleName(o)].some((v) => v.toLowerCase().includes(term)))
-      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-  }, [group, q]);
+    const isMine = (o: Order) => STATUS[statusOf(o).key].owner === user.role;
+    return g.orders
+      .filter((o) => !term || [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.billing?.po?.number ?? "", o.invoice?.invoiceNo ?? ""].some((v) => v.toLowerCase().includes(term)))
+      // Your turn first, then in flow order, oldest waiting first.
+      .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || g.statuses.indexOf(statusOf(a).key) - g.statuses.indexOf(statusOf(b).key) || a.updatedAt.localeCompare(b.updatedAt));
+  }, [g, q, user.role]);
   const paged = usePaged(rows);
-  // Day one: no order has been captured, so every queue is empty.
   const firstRun = db.orders.length === 0;
+  // Price & PO: everything is the employee's own draft/pricing work, so instead of
+  // Status and Value (not priced yet) it shows who created the order.
+  const isPoQueue = g.id === "po";
+  const showValue = !isPoQueue;
 
   return (
     <>
       <PageIntro
-        title="My work queue"
+        title={g.label}
         actions={
           <>
             <DatasetSwitch />
@@ -67,35 +91,32 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
       />
 
       <TableCard
-        tabs={
-<StatusTabs
-            value={tab}
+        // No status pills here: the sidebar groups already split the queue.
+        toolbar={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {/* One plain label instead of filter pills — the sidebar groups already split the queue. */}
+            <p className="inline-flex items-center gap-2 px-1 text-[13px] font-semibold text-ink-900">
+              All entries
+              <span className="min-w-5 rounded-full bg-brand-50 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">
+                {rows.length}
+              </span>
+            </p>
+          <TableSearch
+            value={q}
             onChange={(v) => {
-              setTab(v);
+              setQ(v);
               paged.setPage(1);
             }}
-            items={groups.map((g) => ({ value: g.id, label: g.label, count: g.orders.length }))}
+            placeholder="Search order, chassis, customer, PO, invoice…"
           />
+          </div>
         }
-        toolbar={
-          <>
-            <TableSearch value={q} onChange={setQ} placeholder="Search order, chassis, customer…" />
-          </>
-        }
-        footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
+        footer={firstRun || rows.length === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
-        {group?.hint && (
-          <p className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/40 px-6 py-2.5 text-[12.5px] text-ink-500">
-            <Info className="size-3.5 shrink-0 text-ink-400" />
-            <span>
-              <span className="font-medium text-ink-700">{group.label}</span> · {group.hint}
-            </span>
-          </p>
-        )}
         {firstRun ? (
           <EmptyState icon={<Inbox />} title="Your queue is empty" description="New orders show up here." />
-        ) : paged.items.length === 0 ? (
-          <EmptyState icon={<CircleCheck />} title="All clear" description="Nothing waiting in this queue." />
+        ) : rows.length === 0 ? (
+          <EmptyState icon={<CircleCheck />} title="All clear" description={q ? "Nothing matches your search." : g.hint} />
         ) : (
           <Table>
             <THead>
@@ -103,18 +124,18 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
                 <TH>Order</TH>
                 <TH>Vehicle</TH>
                 <TH>Customer</TH>
-                <TH>Stage</TH>
-                <TH>Payment</TH>
-                <TH align="right">Value</TH>
+                {isPoQueue ? <TH>Created by</TH> : <TH>Status</TH>}
+                {showValue && <TH align="right">Value</TH>}
                 <TH align="right" />
               </tr>
             </THead>
             <TBody>
               {paged.items.map((o) => {
                 const blocked = blockingExceptions(db, o.id).length > 0;
+                const yours = mine(o);
                 const total = o.invoice?.total ?? o.charges.reduce((s, c) => s + c.amount, 0);
                 return (
-                  <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className="group">
+                  <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className={cn("group", !yours && "opacity-75")}>
                     <TD className="whitespace-nowrap">
                       <p className="font-medium tracking-[-0.005em] text-ink-800 group-hover:text-brand-700">{o.id}</p>
                       <p className="text-caption">waiting {relative(o.updatedAt).replace(" ago", "")}</p>
@@ -134,26 +155,42 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
                       <p className="truncate text-ink-700">{o.customer.name}</p>
                       <p className="text-caption truncate">{o.customer.region}</p>
                     </TD>
+                    {isPoQueue ? (
+                      <TD>
+                        <div className="flex items-center gap-2.5 whitespace-nowrap">
+                          <Avatar name={userName(db, o.ownerId)} size="sm" />
+                          <div>
+                            <p className="font-medium text-ink-800">{userName(db, o.ownerId)}</p>
+                            <p className="font-mono text-[11px] tracking-tight text-ink-400">{employeeIdOf(db, o.ownerId) || "—"}</p>
+                          </div>
+                        </div>
+                      </TD>
+                    ) : (
                     <TD>
                       <div className="space-y-1.5">
                         <StatusBadge order={o} />
                         <OrderProgress order={o} blocked={blocked} />
+                        <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
+                          {blocked ? "Blocked by an exception" : yours ? "Your step" : ownerText(o)}
+                        </p>
                       </div>
                     </TD>
-                    <TD>
-                      <PaymentBadge status={o.paymentStatus} />
-                      {blocked && <p className="mt-1 text-[11.5px] font-medium text-red-600">Blocked</p>}
-                    </TD>
-                    <TD align="right" className="text-ink-800">
-                      {total ? money(total) : "—"}
-                    </TD>
+                    )}
+                    {showValue && (
+                      <TD align="right" className="text-ink-800">
+                        {total ? money(total) : "—"}
+                        {o.stage === "awaiting_payment" && o.invoice?.invoiceNo && o.invoice.balance > 0.005 && o.invoice.balance < total - 0.005 && (
+                          <p className="text-caption text-amber-700">{money(o.invoice.balance)} due</p>
+                        )}
+                      </TD>
+                    )}
                     <TD align="right">
                       <Link
                         href={`/queue/${o.id}`}
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700"
                       >
-                        Open <ArrowRight className="size-3.5" />
+                        {yours ? "Open" : "View"} <ArrowRight className="size-3.5" />
                       </Link>
                     </TD>
                   </TR>

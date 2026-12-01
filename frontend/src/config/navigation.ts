@@ -47,7 +47,8 @@ export const NAVIGATION: NavSection[] = [
   {
     title: "Operations",
     items: [
-      { label: "Orders", href: "/orders", icon: ClipboardList, roles: ALL },
+      // The checker works from Approvals (All · Pending · Approved), like the other roles' work queue.
+      { label: "Orders", href: "/orders", icon: ClipboardList, roles: ["admin", "employee", "finance"] },
       { label: "Exceptions", href: "/exceptions", icon: TriangleAlert, roles: ALL, badge: "exceptions" },
       { label: "Approvals", href: "/approvals", icon: BadgeCheck, roles: ["admin"], badge: "approvals" },
     ],
@@ -55,13 +56,14 @@ export const NAVIGATION: NavSection[] = [
   {
     title: "Finance",
     items: [
-      { label: "Invoices & payments", href: "/finance", icon: ReceiptText, roles: ["admin", "finance"] },
+      // Finance works from My work queue (Generate invoice · Awaiting payment · Clear payment).
+      { label: "Invoices & payments", href: "/finance", icon: ReceiptText, roles: ["admin"] },
     ],
   },
   {
     title: "Governance",
     items: [
-      { label: "Audit trail", href: "/audit", icon: ScrollText, roles: ["admin", "finance", "checker"] },
+      { label: "Audit trail", href: "/audit", icon: ScrollText, roles: ALL },
     ],
   },
   {

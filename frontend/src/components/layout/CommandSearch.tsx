@@ -85,7 +85,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
 
   const suggestions = useMemo(() => {
     if (!db) return [];
-    const o = db.orders.find((x) => x.stage === "release_review") ?? db.orders[db.orders.length - 1];
+    const o = db.orders.find((x) => x.stage === "clearance") ?? db.orders[db.orders.length - 1];
     const blocked = db.exceptions.find((e) => e.status === "open" && e.blocking);
     return [o?.id, "Toyota Aqua", db.orders[db.orders.length - 3]?.customer.name, blocked ? "biosecurity" : "Tauranga"].filter(Boolean) as string[];
   }, [db]);

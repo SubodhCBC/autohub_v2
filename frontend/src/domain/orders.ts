@@ -4,18 +4,18 @@
  */
 import type { Role } from "@/types/auth";
 import type { Customer, Database, Evidence, FieldChange, Order, OrderException, Provenance } from "@/types/domain";
-import { ACTIONS, applyChanges, audit, billingOf, canRun, describeChanges, inStock, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
+import { ACTIONS, applyChanges, audit, canRun, describeChanges, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
 import { columnOf, CORE_KEYS, normDate, ORDER_FIELDS, type OrderFieldSection } from "./orderFields";
 
 /* ------------------------------------------------------------- Phases */
 
-export type Phase = "order" | "price" | "quote" | "payment" | "release" | "delivery";
+export type Phase = "order" | "price" | "payment" | "clearance" | "release";
 
-/** List filters = the 6 status steps (Order · Price · Quote · Payment · Release · Delivery). */
+/** List filters = the 5 status steps (Order · Price · Payment · Clearance · Release). */
 export const PHASES: { id: Phase; label: string; step: number }[] = STATUS_STEPS.map((label, step) => ({ id: label.toLowerCase() as Phase, label, step }));
 
-export const inPhase = (o: Order, phase: Phase) => !o.cancelled && statusOf(o).step === PHASES.find((p) => p.id === phase)!.step;
+export const inPhase = (o: Order, phase: Phase) => statusOf(o).step === PHASES.find((p) => p.id === phase)!.step;
 
 
 /* --------------------------------------------------------- Validation */
@@ -49,7 +49,7 @@ export type NewOrderInput = {
   record?: Record<string, string>;
   /** Manual form (default) or a governed CSV import. */
   source?: Order["source"];
-  /** Ask a checker to confirm physical stock straight away. */
+  /** Ask a checker to confirm the vehicle is physically in stock. */
   requestStockCheck?: boolean;
 };
 
@@ -85,7 +85,7 @@ export function provenanceOf(o: Order, field: string): Provenance {
   return o.provenance?.[field] ?? { by: o.ownerId, at: o.createdAt, source: o.source };
 }
 
-/** Create a captured order. Problems become exceptions — nothing is merged silently. */
+/** Create a draft order. Problems become exceptions — nothing is merged silently. */
 export function createOrder(db: Database, actor: Actor, input: NewOrderInput): { db: Database; id: string } {
   assertCan(actor.role, "orders.capture");
   const draft = structuredClone(db);
@@ -100,7 +100,7 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     updatedAt: now,
     source: input.source ?? "manual",
     ownerId: actor.id,
-    stage: "captured",
+    stage: "draft",
     customer: input.customer,
     vehicle: { ...input.vehicle, vin: input.vehicle.vin.trim().toUpperCase() },
     voyage: input.voyage,
@@ -111,8 +111,6 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     sourceRef: input.sourceRef?.trim() || undefined,
     notes: input.notes?.trim() || undefined,
     record: input.record,
-    // Every new order goes straight to Finance for billing verification.
-    billing: { status: "pending_verification" },
     evidence: input.documents,
     provenance: Object.fromEntries(PROVENANCE_FIELDS.map((f) => [f, { by: actor.id, at: now, source: input.source ?? ("manual" as const) }])),
   };
@@ -124,11 +122,12 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} for ${order.customer.name}${order.sourceRef ? ` · ref ${order.sourceRef}` : ""}`,
     id,
   );
-  notify(draft, id, "Finance team", "in_app", `${id} submitted — verify billing details`);
-  if (input.requestStockCheck && !order.voyage.arrivedAt) {
-    draft.approvals.unshift({ id: `apr_${crypto.randomUUID().slice(0, 8)}`, orderId: id, kind: "stock_check", requestedBy: actor.id, requestedAt: now, status: "pending" });
+
+  if (input.requestStockCheck) {
     order.stock = { status: "requested", requestedBy: actor.id, requestedAt: now };
-    audit(draft, actor, "Request stock check", "Raised at capture — vehicle not showing as landed", id);
+    draft.approvals.unshift({ id: `apr_${crypto.randomUUID().slice(0, 8)}`, orderId: id, kind: "stock_check", requestedBy: actor.id, requestedAt: now, status: "pending" });
+    audit(draft, actor, "Stock check requested", "Raised at Create order — a checker confirms the vehicle is in stock", id);
+    notify(draft, id, "Checker team", "in_app", `${id} — stock check requested`);
   }
 
   const raise = (ex: Pick<OrderException, "type" | "reason" | "severity" | "blocking">) => {
@@ -171,41 +170,24 @@ export type AvailableAction = { id: ActionId; label: string; blocked: string | n
 const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "raise_exception", "edit_charges", "attach_evidence", "approve_change", "reject_change"];
 
 export function actionsFor(db: Database, actor: Actor, order: Order): AvailableAction[] {
-  const funding = pendingApproval(db, order.id, "exception_override");
   return (Object.keys(ACTIONS) as ActionId[])
     .filter((id) => !INLINE_ACTIONS.includes(id))
-    .filter((id) => !(id === "issue_delivery" && order.delivery?.instructedAt))
-    .filter((id) => !(id === "confirm_delivery" && !order.delivery?.instructedAt))
-    .filter((id) => !(id === "request_funding_exception" && (order.paymentStatus === "cleared" || funding)))
-    .filter((id) => !((id === "approve_funding_exception" || id === "reject_funding_exception") && !funding))
-    .filter((id) => !(id === "verify_billing" && (billingOf(order).status !== "pending_verification" || order.stage === "delivered")))
-    .filter((id) => !((id === "generate_po" || id === "create_quote") && !["verified", "po_declined"].includes(billingOf(order).status)))
-    // The PO is raised from the quote — offer "Send PO" once a quote exists.
-    .filter((id) => !(id === "generate_po" && !billingOf(order).quote))
-    .filter((id) => !(id === "clear_for_dispatch" && (billingOf(order).status !== "po_approved" || (order.paymentStatus !== "cleared" && !order.fundingException))))
-    // Waiting on Finance / the customer, not something this role can do yet:
-    .filter((id) => !(id === "request_invoice" && !["po_approved", "cleared_for_dispatch"].includes(billingOf(order).status)))
-    .filter((id) => !(id === "request_release" && billingOf(order).status !== "cleared_for_dispatch"))
-    .filter((id) => !((id === "generate_po" || id === "create_quote") && ["captured", "validated", "charges_review"].includes(order.stage)))
-    .filter((id) => !(id === "request_stock_check" && (inStock(order) || order.stage === "delivered" || !!pendingApproval(db, order.id, "stock_check"))))
-    .filter((id) => !((id === "confirm_stock_matched" || id === "confirm_stock_unmatched") && !pendingApproval(db, order.id, "stock_check")))
+    // Details are confirmed by Generate PO in Price & PO, so there's no separate button.
+    .filter((id) => id !== "validate")
     .filter((id) => {
       const rule = ACTIONS[id];
       return rule.roles.includes(actor.role) && (!rule.from || rule.from.includes(order.stage));
     })
-    .filter((id) => !(id === "hold_payment" && order.paymentStatus === "held"))
     // Main steps stay hidden until it's this role's turn — the page shows "Waiting on …" instead.
     .filter((id) => !(isStatusAction(id) && statusGate(order, id)))
-    // With a quote in place, "Send PO" is the main step and revising moves to the More menu.
-    .sort((a, b) => (billingOf(order).quote ? Number(a === "create_quote") - Number(b === "create_quote") : 0))
-    .map((id) => ({ id, label: id === "create_quote" && billingOf(order).quote ? "Revise quote" : ACTIONS[id].label, blocked: canRun(db, actor, id, order) }));
+    .filter((id) => !((id === "confirm_stock_found" || id === "confirm_stock_not_found") && !pendingApproval(db, order.id, "stock_check")))
+    .map((id) => ({ id, label: ACTIONS[id].label, blocked: canRun(db, actor, id, order) }));
 }
 
 /** Who acts next and what they do — straight from the one order status. */
 export function nextStep(o: Order): { role: Role; text: string } {
   const st = statusOf(o);
-  // The customer answers the PO outside the app; Finance follows it up.
-  const role: Role = st.owner === "customer" || st.owner === "none" ? "finance" : st.owner;
+  const role: Role = st.owner === "none" ? "employee" : st.owner;
   return { role, text: st.todo };
 }
 
@@ -318,7 +300,7 @@ export function editOrder(db: Database, actor: Actor, orderId: string, values: R
   const draft = structuredClone(db);
   const order = draft.orders.find((o) => o.id === orderId);
   if (!order) throw new WorkflowError("Order not found.");
-  if (order.stage === "delivered") throw new WorkflowError("Delivered orders can't be edited.");
+  if (order.stage === "released") throw new WorkflowError("Released orders can't be edited.");
   const errors = validateEdits(draft, order, values);
   if (Object.keys(errors).length) throw new WorkflowError("Check the highlighted fields.");
 

@@ -7,17 +7,16 @@ import { statusOf, STATUS_STEPS } from "@/domain/workflow";
 import { ROLE_LABELS } from "@/types/auth";
 import type { Order } from "@/types/domain";
 
-const isDone = (o: Order) => o.stage === "delivered";
+const isDone = (o: Order) => o.stage === "released";
 
-/** "With Finance", "With the customer"… for the current step. */
+/** "With Finance", "With Checker"… for the current step. */
 export function ownerText(o: Order) {
   const st = statusOf(o);
   if (st.owner === "none") return "Done";
-  if (st.owner === "customer") return "With the customer";
   return `With ${ROLE_LABELS[st.owner]}`;
 }
 
-/** Compact 6-segment bar for table rows. */
+/** Compact 5-segment bar for table rows. */
 export function OrderProgress({ order, blocked }: { order: Order; blocked?: boolean }) {
   const st = statusOf(order);
   const done = isDone(order);
@@ -37,7 +36,7 @@ export function OrderProgress({ order, blocked }: { order: Order; blocked?: bool
 }
 
 /**
- * The 6-step progress for the order detail: Order · Price · Quote · Payment · Release · Delivery.
+ * The 5-step progress for the order detail: Order · Price · Payment · Clearance · Release.
  * With `onSelect` the steps are tabs: reached steps open their details; later steps stay locked.
  */
 export function OrderStepper({ order, blocked, selected, onSelect }: { order: Order; blocked?: boolean; selected?: number; onSelect?: (step: number) => void }) {

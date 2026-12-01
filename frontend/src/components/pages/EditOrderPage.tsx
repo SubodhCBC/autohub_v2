@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Building2, CarFront, Check, ClipboardList, FileSearch, PencilLine, Ship, ShieldCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
@@ -35,10 +35,10 @@ export function EditOrderPage() {
   if (!db || !user) return null;
   const order = db.orders.find((o) => o.id === id);
   if (!order || !can(user.role, "orders.edit")) return <NoAccess />;
-  if (order.stage === "delivered") {
+  if (order.stage === "released") {
     return (
       <div className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>
-        <p className="text-[14px] text-ink-700">Delivered orders can&apos;t be edited.</p>
+        <p className="text-[14px] text-ink-700">Released orders can&apos;t be edited.</p>
         <Link href={`/orders/${order.id}`} className="mt-3 inline-flex text-[13px] font-medium text-brand-600">
           Back to {order.id}
         </Link>
@@ -67,6 +67,8 @@ const fieldsIn = (s: (typeof SECTIONS)[number]) => EDITABLE_FIELDS.filter((f) =>
 
 function EditForm({ db, user, order }: { db: Database; user: SessionUser; order: Order }) {
   const router = usePortalRouter();
+  // Opened from a queue step (e.g. Clearance on hold): go back there, where Resubmit is.
+  const backHref = useSearchParams().get("back") === "queue" ? `/queue/${order.id}` : `/orders/${order.id}`;
   // Only the fields the user has typed in; everything else shows the live order.
   // (Next.js keeps page state between visits, so leaving clears this draft.)
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -116,7 +118,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
     setTouched(new Set());
     setSubmitted(false);
     setSaving(false);
-    router.push(`/orders/${order.id}`);
+    router.push(backHref);
   }
 
   function save() {
@@ -188,7 +190,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
-      <BackLink href={`/orders/${order.id}`}>{order.id}</BackLink>
+      <BackLink href={backHref}>{order.id}</BackLink>
       <div className="mb-6">
         <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Edit order</h2>
       </div>

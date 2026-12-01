@@ -12,7 +12,6 @@ import {
   CircleDollarSign,
   ClipboardList,
   Clock,
-  FileClock,
   FileUp,
   Inbox,
   Plus,
@@ -29,20 +28,20 @@ import { ReceivablesAgeing } from "./ReceivablesAgeing";
 import { CardTitle } from "./CardTitle";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { FirstRunState } from "@/components/ui/FirstRunState";
-import { StatusBadge } from "@/components/domain/badges";
-import { queueCount, queueFor } from "@/domain/queue";
+import { APPROVAL_LABEL, StatusBadge } from "@/components/domain/badges";
+import { approvalGroups, queueCount, queueFor } from "@/domain/queue";
 import { useRecentlyChanged } from "@/store/live";
-import { deliveredAt, userName, vehicleName } from "@/domain/selectors";
+import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
 import { useNow } from "@/hooks/useWorkspace";
 import { greeting, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database } from "@/types/domain";
 
-/** Dashboard for Employee, Finance and Maker-Checker — built on the shared queues. */
+/** Dashboard for Employee, Finance and Checker — built on the shared queues. */
 export function RoleDashboard({ user, db }: { user: SessionUser; db: Database }) {
   const now = useNow();
   const groups = queueFor(db, user.role);
-  const queueHref = user.role === "checker" ? "/approvals" : "/queue";
+  const queueHref = user.role === "checker" ? "/approvals?group=pending" : "/queue";
   const firstName = user.name.split(" ")[0];
   const today = new Date().toLocaleDateString("en-NZ", {
     weekday: "long",
@@ -51,102 +50,60 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
   });
   // Maker-Checker also shows Queue at a glance in that column, so fewer events keep both columns level.
   const teamEvents = db.audit.slice(0, 8);
-  const waiting = queueCount(db, user.role);
+  const isChecker = user.role === "checker";
+  // Checker: the same Approvals groups as the sidebar (All · Pending · Approved).
+  const approvals = approvalGroups(db);
+  const pendingApprovals = approvals.find((g) => g.id === "pending")?.approvals ?? [];
+  // One row per order with a request waiting for the checker, oldest first (same order as Approvals › Pending).
+  const checkerFocus = [...new Map(pendingApprovals.map((a) => [a.orderId, a])).values()]
+    .map((a) => ({ a, o: db.orders.find((x) => x.id === a.orderId) }))
+    .filter((x): x is { a: (typeof pendingApprovals)[number]; o: NonNullable<typeof x.o> } => !!x.o);
+  const waiting = isChecker ? checkerFocus.length : queueCount(db, user.role);
   const live = useRecentlyChanged();
   // Day one: nothing has been captured yet.
   const firstRun = db.orders.length === 0;
   const days7 = (iso?: string) => !!iso && now - Date.parse(iso) < 7 * 86_400_000;
   const count = (id: string) => groups.find((g) => g.id === id)?.orders.length ?? 0;
   // Exceptions live on their own page; the tile counts the orders with one this role owns.
-  const withExceptions = new Set(db.exceptions.filter((e) => e.status === "open" && e.ownerRole === user.role).map((e) => e.orderId)).size;
+  // Same number as the sidebar's Exceptions badge (open exceptions your team owns).
+  const withExceptions = myOpenExceptions(db, user.role).length;
   const sum = (ids: string[]) => db.orders.filter((o) => ids.includes(o.id)).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
 
   const kpis =
     user.role === "employee"
       ? [
-          {
-            label: "New orders",
-            value: count("validate"),
-            icon: <ClipboardList />,
-            tone: "neutral" as const,
-          },
-          {
-            label: "Orders with exceptions",
-            value: withExceptions,
-            icon: <TriangleAlert />,
-            tone: "brand" as const,
-          },
-          {
-            label: "Ready for release",
-            value: count("release"),
-            icon: <BadgeCheck />,
-            tone: "brand" as const,
-          },
-          {
-            label: "Delivered · 7 days",
-            value: db.orders.filter((o) => days7(deliveredAt(o))).length,
-            icon: <Truck />,
-            tone: "sage" as const,
-          },
+          { label: "Price & PO", value: groups.find((g) => g.id === "po")?.actionable.length ?? 0, icon: <ClipboardList />, tone: "neutral" as const },
+          { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
+          { label: "Ready for release", value: count("ready"), icon: <BadgeCheck />, tone: "brand" as const },
+          { label: "Released · 7 days", value: db.orders.filter((o) => days7(releasedAt(o))).length, icon: <Truck />, tone: "sage" as const },
         ]
       : user.role === "finance"
         ? [
-            {
-              label: "To quote",
-              value: count("verify"),
-              icon: <ReceiptText />,
-              tone: "neutral" as const,
-            },
-            {
-              label: "With customer",
-              value: count("po"),
-              icon: <FileClock />,
-              tone: "neutral" as const,
-            },
+            { label: "Generate invoice", value: count("invoice"), icon: <ReceiptText />, tone: "neutral" as const, href: "/queue?group=invoice" },
             {
               label: "Awaiting payment",
               value: moneyCompact(sum(groups.find((g) => g.id === "payment")?.orders.map((o) => o.id) ?? [])),
               icon: <CircleDollarSign />,
               tone: "amber" as const,
+              href: "/queue?group=payment",
             },
-            {
-              label: "Payment received",
-              value: count("dispatch"),
-              icon: <BadgeCheck />,
-              tone: "sage" as const,
-            },
+            { label: "Clear payment", value: count("clear"), icon: <BadgeCheck />, tone: "brand" as const, href: "/queue?group=clear" },
+            { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ]
         : [
-            {
-              label: "Release approval",
-              value: count("release"),
-              icon: <BadgeCheck />,
-              tone: "brand" as const,
-            },
-            {
-              label: "Price approval",
-              value: count("charges"),
-              icon: <ReceiptText />,
-              tone: "neutral" as const,
-            },
-            {
-              label: "My decisions · 7 days",
-              value: db.approvals.filter((a) => a.decidedBy === user.id && days7(a.decidedAt)).length,
-              icon: <Activity />,
-              tone: "sage" as const,
-            },
-            {
-              label: "Orders with exceptions",
-              value: withExceptions,
-              icon: <TriangleAlert />,
-              tone: "brand" as const,
-            },
+            { label: "Pending approvals", value: pendingApprovals.length, icon: <Clock />, tone: "brand" as const, href: "/approvals?group=pending" },
+            { label: "Release clearance", value: pendingApprovals.filter((a) => a.kind === "release").length, icon: <BadgeCheck />, tone: "neutral" as const, href: "/approvals?group=pending" },
+            { label: "Approved · 7 days", value: (approvals.find((g) => g.id === "approved")?.approvals ?? []).filter((a) => days7(a.decidedAt)).length, icon: <Activity />, tone: "sage" as const, href: "/approvals?group=approved" },
+            { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ];
 
-  // One row per order (an order can sit in more than one group), most actionable groups first.
+  // One row per order whose turn is this role's, in queue order.
   const seen = new Set<string>();
-  const focus = groups
-    .flatMap((g) => g.orders.slice(0, 3).map((o) => ({ o, g })))
+  const focus = (
+    isChecker
+      ? checkerFocus.map(({ a, o }) => ({ o, key: a.id, note: APPROVAL_LABEL[a.kind], at: a.requestedAt }))
+      : groups.flatMap((g) => g.actionable.slice(0, 3).map((o) => ({ o, key: `${g.id}-${o.id}`, note: undefined as string | undefined, at: o.updatedAt })))
+  )
     .filter(({ o }) => !seen.has(o.id) && !!seen.add(o.id))
     .slice(0, 8);
 
@@ -154,7 +111,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">
+          <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">
             {greeting()}, {firstName}
           </h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-ink-500">
@@ -168,7 +125,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />
                   <span className="relative inline-flex size-1.5 rounded-full bg-brand-600" />
                 </span>
-                {waiting} {waiting === 1 ? "order" : "orders"} in your queue
+                {waiting} {waiting === 1 ? "order needs" : "orders need"} you
               </Link>
             )}
           </div>
@@ -188,7 +145,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {kpis.map((k) => (
-          <StatCard key={k.label} label={k.label} value={k.value} icon={k.icon} tone={k.tone} href={queueHref} />
+          <StatCard key={k.label} label={k.label} value={k.value} icon={k.icon} tone={k.tone} href={k.label === "Open exceptions" ? "/exceptions" : "href" in k && k.href ? k.href : queueHref} />
         ))}
       </div>
 
@@ -232,12 +189,12 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             </div>
           ) : (
             <ul className="divide-y divide-line border-t border-line">
-              {focus.map(({ o, g }) => {
-                const old = now - Date.parse(o.updatedAt) > 86_400_000;
+              {focus.map(({ o, key, note, at }) => {
+                const old = now - Date.parse(at) > 86_400_000;
                 return (
-                  <li key={`${g.id}-${o.id}`}>
+                  <li key={key}>
                     <Link
-                      href={user.role === "checker" ? `/approvals/${o.id}` : `/queue/${o.id}`}
+                      href={isChecker ? `/approvals/${o.id}` : `/queue/${o.id}`}
                       className={cn(
                         "group flex items-center gap-3 px-5 py-2.5 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70",
                         live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]",
@@ -247,6 +204,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                         <span className="block truncate text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</span>
                         <span className="block truncate text-[12px] text-ink-500">
                           {o.id} · {o.customer.name}
+                          {note ? ` · ${note}` : ""}
                         </span>
                       </span>
                       <span className="hidden sm:inline-flex">
@@ -259,7 +217,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                         )}
                       >
                         <Clock className="size-3" />
-                        {relative(o.updatedAt).replace(" ago", "")}
+                        {relative(at).replace(" ago", "")}
                       </span>
                       <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
                     </Link>

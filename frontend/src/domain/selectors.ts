@@ -3,16 +3,31 @@
  * these, so all roles see the same numbers.
  */
 import type { Database, Order, OrderStage } from "@/types/domain";
+import type { Role } from "@/types/auth";
 import { STAGES, blockingExceptions } from "./workflow";
 
 const DAY = 86_400_000;
 
-export const isActive = (o: Order) => o.stage !== "delivered" && !o.cancelled;
+export const isActive = (o: Order) => o.stage !== "released";
+/**
+ * Procurement order = an order whose vehicle has been released (the flow is
+ * complete). Everything still in progress lives in the role work queues.
+ */
+export const isProcurementOrder = (o: Order) => o.stage === "released";
 export const vehicleName = (o: Order) => `${o.vehicle.year} ${o.vehicle.make} ${o.vehicle.model}`;
 /** "Mark Davidson (Mark Davidson)" → "Mark Davidson" (older records repeated the name). */
 const customerName = (s: string) => s.replace(/^(.+) \((\1)\)$/, "$1");
 export const userName = (db: Database, id: string) =>
   id === "system" ? "System" : id.startsWith("customer:") ? customerName(id.slice(9)) : (db.users.find((u) => u.id === id)?.name ?? "Unknown");
+
+/** Staff number for a user ("EMP-1001"); "System" / customer actors have none. */
+export const employeeIdOf = (db: Database, id: string) => db.users.find((u) => u.id === id)?.employeeId ?? "";
+
+/** Next free staff number: one above the highest EMP-#### in use (starts at EMP-1001). */
+export function nextEmployeeId(db: Database) {
+  const max = Math.max(1000, ...db.users.map((u) => Number(/^EMP-(\d+)$/.exec(u.employeeId ?? "")?.[1] ?? 0)));
+  return `EMP-${max + 1}`;
+}
 
 export function adminKpis(db: Database, now = Date.now()) {
   const active = db.orders.filter(isActive);
@@ -31,23 +46,23 @@ export function adminKpis(db: Database, now = Date.now()) {
   const openEx = db.exceptions.filter((e) => e.status === "open");
   const blocking = openEx.filter((e) => e.blocking).length;
 
-  const delivered30 = db.orders.filter((o) => {
-    const at = deliveredAt(o);
+  const released30 = db.orders.filter((o) => {
+    const at = releasedAt(o);
     return !!at && now - Date.parse(at) < 30 * DAY;
   });
-  const delivered7 = delivered30.filter((o) => now - Date.parse(deliveredAt(o)!) < 7 * DAY).length;
+  const released7 = released30.filter((o) => now - Date.parse(releasedAt(o)!) < 7 * DAY).length;
 
   return {
     active: { value: active.length, note: `+${capturedWeek} this week` },
     atSea: { value: atSea.length, note: `${arrivingWeek} due in 7 days` },
-    awaiting: { value: awaitingTotal, note: `${awaiting.length} invoices · ${held} held` },
-    approvals: { value: pending.length, note: `${releases} releases · ${pending.length - releases} overrides` },
+    awaiting: { value: awaitingTotal, note: `${awaiting.length} POs · ${held} on hold` },
+    approvals: { value: pending.length, note: `${releases} clearances · ${pending.length - releases} order changes` },
     exceptions: { value: openEx.length, note: `${blocking} blocking` },
-    delivered: { value: delivered30.length, note: `${delivered7} this week` },
+    released: { value: released30.length, note: `${released7} this week` },
   };
 }
 
-/** Booked vs delivered per week for the last `weeks` weeks (oldest first). */
+/** Booked vs released per week for the last `weeks` weeks (oldest first). */
 export function weeklyThroughput(db: Database, weeks = 8, now = Date.now()) {
   const start = now - weeks * 7 * DAY;
   const rows = Array.from({ length: weeks }, (_, i) => {
@@ -58,17 +73,17 @@ export function weeklyThroughput(db: Database, weeks = 8, now = Date.now()) {
       from,
       to: from + 7 * DAY,
       booked: 0,
-      delivered: 0,
+      released: 0,
     };
   });
   for (const o of db.orders) {
     const c = Date.parse(o.createdAt);
     const r = rows.find((w) => c >= w.from && c < w.to);
     if (r) r.booked++;
-    const d = deliveredAt(o);
+    const d = releasedAt(o);
     const dAt = d ? Date.parse(d) : NaN;
     const rd = rows.find((w) => dAt >= w.from && dAt < w.to);
-    if (rd) rd.delivered++;
+    if (rd) rd.released++;
   }
   return rows;
 }
@@ -77,15 +92,16 @@ export function weeklyThroughput(db: Database, weeks = 8, now = Date.now()) {
 export function pipeline(db: Database) {
   const counts = new Map<OrderStage, number>();
   for (const o of db.orders.filter(isActive)) counts.set(o.stage, (counts.get(o.stage) ?? 0) + 1);
-  return STAGES.filter((s) => s.id !== "delivered").map((s) => ({ ...s, count: counts.get(s.id) ?? 0 }));
+  return STAGES.filter((s) => s.id !== "released").map((s) => ({ ...s, count: counts.get(s.id) ?? 0 }));
 }
 
-/** Money position of invoiced, not-yet-delivered orders. */
+/** Money position of active orders with a PO (not released yet). */
 export function paymentPosition(db: Database) {
-  const open = db.orders.filter((o) => o.invoice?.invoiceNo && isActive(o));
+  const open = db.orders.filter((o) => o.invoice && isActive(o));
   const sum = (f: (o: Order) => boolean) => open.filter(f).reduce((s, o) => s + (o.invoice?.total ?? 0), 0);
-  const cleared = sum((o) => o.paymentStatus === "cleared");
-  const awaiting = sum((o) => o.paymentStatus === "awaiting");
+  // Paid in full counts as paid even before Finance clears it.
+  const cleared = sum((o) => o.paymentStatus === "cleared" || o.paymentStatus === "received");
+  const awaiting = sum((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced");
   const held = sum((o) => o.paymentStatus === "held");
   const total = cleared + awaiting + held;
   return { cleared, awaiting, held, total, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
@@ -106,28 +122,46 @@ export function incomingVoyages(db: Database) {
   return [...map.values()].sort((a, b) => a.eta.localeCompare(b.eta)).map((v) => ({ ...v, ports: [...v.ports] }));
 }
 
+/**
+ * Open exceptions this role owns — Admin oversees every team. The sidebar
+ * badge and the Exceptions page's first tab both use this, so they always match.
+ */
+export function myOpenExceptions(db: Database, role: Role) {
+  return db.exceptions.filter((e) => e.status === "open" && (role === "admin" || e.ownerRole === role || (role === "checker" && checkerTracks(db, e))));
+}
+
+/**
+ * The checker never owns an exception (Employee or Finance fix them), so its list
+ * holds the ones it follows: raised by a checker, or on an order with a request
+ * waiting for the checker (they decide whether clearance can be approved).
+ */
+function checkerTracks(db: Database, e: Database["exceptions"][number]) {
+  return db.users.find((u) => u.id === e.raisedBy)?.role === "checker" || db.approvals.some((a) => a.orderId === e.orderId && a.status === "pending");
+}
+
 export function openExceptions(db: Database) {
   return db.exceptions
     .filter((e) => e.status === "open")
     .sort((a, b) => Number(b.blocking) - Number(a.blocking) || b.createdAt.localeCompare(a.createdAt));
 }
 
-/** Orders whose release is currently blocked (unpaid or blocking exception). */
+/** Orders whose release is currently blocked (clearance on hold, or a blocking exception). */
 export function blockedReleases(db: Database) {
   return db.orders.filter(
-    (o) => (o.stage === "paid" || o.stage === "release_review") && (blockingExceptions(db, o.id).length > 0 || o.paymentStatus !== "cleared"),
+    (o) => o.stage === "clearance_hold" || ((o.stage === "payment_cleared" || o.stage === "clearance") && blockingExceptions(db, o.id).length > 0),
   );
 }
 
-/** When the vehicle was delivered (older records only have the instruction time). */
-export function deliveredAt(o: Order): string | undefined {
-  return o.stage === "delivered" ? (o.delivery?.deliveredAt ?? o.delivery?.instructedAt) : undefined;
+/** When the vehicle was released. */
+export function releasedAt(o: Order): string | undefined {
+  return o.stage === "released" ? (o.releasedAt ?? o.updatedAt) : undefined;
 }
 
 /**
- * Unpaid = invoiced and not cleared (awaiting or on hold). One definition for
- * every page, so the dashboard, Orders, Finance and Reconciliation agree.
+ * Unpaid = PO with Finance and not cleared (awaiting or on hold). One definition
+ * for every page, so the dashboard, Orders, Finance and Reconciliation agree.
  */
-export const isUnpaid = (o: Order) => !o.cancelled && (o.paymentStatus === "awaiting" || o.paymentStatus === "held");
+/** With Finance and not paid in full yet (invoice to raise, payment owed, or on hold). */
+export const isUnpaid = (o: Order) => o.stage === "awaiting_payment" && o.paymentStatus !== "received";
 export const unpaidOrders = (db: Database) => db.orders.filter(isUnpaid);
 export const unpaidValue = (db: Database) => unpaidOrders(db).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);

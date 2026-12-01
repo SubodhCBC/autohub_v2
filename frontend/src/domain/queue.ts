@@ -1,58 +1,119 @@
 /**
- * Role work queues — what each role needs to act on next. Used by the Work Queue
- * page, role dashboards and the sidebar badge, so every view agrees.
+ * Role work queues — what each role needs to act on next, and what it is
+ * waiting on. Used by the Work Queue page, role dashboards and the sidebar
+ * badge, so every view agrees.
+ *
+ * Groups follow the one order status (`statusOf`), so an order moves between
+ * groups — in every open tab and browser — the moment its status changes.
+ * Within a group, an order needs this role when the status owner is this role;
+ * otherwise it is "waiting on others" and isn't counted in the badge.
  */
 import type { Role } from "@/types/auth";
-import type { Database, Order } from "@/types/domain";
-import { statusOf, type StatusKey } from "./workflow";
+import type { Approval, Database, Order } from "@/types/domain";
+import { blockingExceptions, STATUS, statusOf, type StatusKey } from "./workflow";
 
-export type QueueGroup = { id: string; label: string; hint: string; orders: Order[] };
+export type QueueGroup = {
+  id: string;
+  label: string;
+  hint: string;
+  /** Statuses shown in this group, in flow order. */
+  statuses: StatusKey[];
+  orders: Order[];
+  /** Orders in this group whose turn is this role's. */
+  actionable: Order[];
+};
+
+type GroupDef = {
+  id: string;
+  label: string;
+  hint: string;
+  statuses: StatusKey[];
+  /** Leave out orders with an open blocking exception — they wait on the Exceptions page instead. */
+  cleanOnly?: boolean;
+};
+
+const GROUPS: Partial<Record<Role, GroupDef[]>> = {
+  employee: [
+    // Orders created in the app get their PO at creation; this holds the ones that still need one
+    // (bulk-imported orders to price, or orders stopped by a blocking exception).
+    { id: "po", label: "Price & PO", hint: "Orders ready for their PO — set the price breakdown and generate the PO", statuses: ["draft", "pricing"], cleanOnly: true },
+    { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice, payment and clearance", statuses: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"] },
+    { id: "ready", label: "Ready for release", hint: "Payment cleared — request the release", statuses: ["payment_cleared"] },
+    { id: "clearance", label: "Release clearance", hint: "Checker verifies the vehicle. Fix and resubmit anything on hold; release once cleared", statuses: ["under_clearance", "clearance_hold", "cleared"] },
+  ],
+  finance: [
+    { id: "invoice", label: "Generate invoice", hint: "PO received from the employee — generate the invoice and send it to the customer", statuses: ["invoice_pending"] },
+    { id: "payment", label: "Awaiting payment", hint: "Invoice sent — check and record the customer's payment. Resume anything on hold once it's sorted out", statuses: ["awaiting_payment", "payment_hold"] },
+    { id: "clear", label: "Clear payment", hint: "Paid in full — verify the payment and clear it. The ledger is updated and the employee requests the release", statuses: ["payment_received"] },
+  ],
+  checker: [{ id: "clearance", label: "Release clearance", hint: "Verify the vehicle details — approve, put on hold with a reason, or raise an exception", statuses: ["under_clearance"] }],
+};
 
 export function queueFor(db: Database, role: Role): QueueGroup[] {
-  // Queues follow the one order status, so an order only shows for the role whose turn it is.
-  // Exceptions aren't a queue group — they have their own page (and sidebar badge).
-  const is = (...keys: StatusKey[]) => db.orders.filter((o) => keys.includes(statusOf(o).key));
-  const pending = (kind: "exception_override" | "order_change" | "stock_check" | "cancellation") => {
-    const ids = new Set(db.approvals.filter((a) => a.status === "pending" && a.kind === kind).map((a) => a.orderId));
-    return db.orders.filter((o) => ids.has(o.id));
-  };
-
-  if (role === "employee") {
-    return [
-      { id: "validate", label: "New order", hint: "Check the order details and confirm them", orders: is("new") },
-      { id: "price", label: "Set price", hint: "Set the price and submit it", orders: is("pricing") },
-      { id: "invoice", label: "Send for invoice", hint: "Customer approved the PO — send it for invoicing", orders: is("send_invoice") },
-      { id: "release", label: "Ready for release", hint: "Finance confirmed payment — ask for release", orders: is("release_request") },
-      { id: "stock", label: "Stock checks", hint: "The checker's answer on vehicles not in stock", orders: db.orders.filter((o) => o.stage !== "delivered" && !o.cancelled && !!o.stock) },
-      { id: "deliver", label: "Delivery", hint: "Book the delivery", orders: is("delivery") },
-      { id: "confirm", label: "Out for delivery", hint: "Mark it delivered when it arrives", orders: is("out_for_delivery") },
-    ];
+  const byStatus = new Map<StatusKey, Order[]>();
+  for (const o of db.orders) {
+    const k = statusOf(o).key;
+    byStatus.set(k, [...(byStatus.get(k) ?? []), o]);
   }
-  if (role === "finance") {
-    return [
-      { id: "verify", label: "Quote", hint: "Check billing, create the quote and send the PO", orders: is("quote") },
-      { id: "po", label: "With customer", hint: "PO sent — waiting for the customer to approve", orders: is("customer_approval") },
-      { id: "invoice", label: "Invoicing", hint: "Create the invoice from the approved PO", orders: is("invoicing") },
-      { id: "payment", label: "Awaiting payment", hint: "Record payments, or put them on hold", orders: is("payment", "payment_hold") },
-      { id: "dispatch", label: "Payment received", hint: "Paid — mark it ready for release", orders: is("payment_received") },
-    ];
-  }
-  if (role === "checker") {
-    return [
-      { id: "release", label: "Release approval", hint: "Approve before a vehicle leaves", orders: is("release_approval") },
-      { id: "charges", label: "Price approval", hint: "Prices outside the price list", orders: is("price_approval") },
-      { id: "stock", label: "Stock checks", hint: "Confirm the vehicle is in stock — found or not found", orders: pending("stock_check") },
-      { id: "funding", label: "Release before payment", hint: "Release before payment — needs a reason", orders: pending("exception_override") },
-      { id: "changes", label: "Order changes", hint: "Important changes waiting for a second person", orders: pending("order_change") },
-      { id: "cancellations", label: "Cancellations", hint: "Invoiced orders the employee asked to cancel", orders: pending("cancellation") },
-    ];
-  }
-  return [];
+  return (GROUPS[role] ?? []).map((g) => {
+    const orders = g.statuses.flatMap((s) => byStatus.get(s) ?? []).filter((o) => !g.cleanOnly || blockingExceptions(db, o.id).length === 0);
+    return { ...g, orders, actionable: orders.filter((o) => STATUS[statusOf(o).key].owner === role) };
+  });
 }
 
-/** Distinct orders needing action. */
+/** Distinct orders waiting on this role (the sidebar badge). Order changes count for the checker. */
 export function queueCount(db: Database, role: Role) {
   const ids = new Set<string>();
-  for (const g of queueFor(db, role)) g.orders.forEach((o) => ids.add(o.id));
+  for (const g of queueFor(db, role)) g.actionable.forEach((o) => ids.add(o.id));
+  if (role === "checker") db.approvals.filter((a) => a.status === "pending" && (a.kind === "order_change" || a.kind === "stock_check")).forEach((a) => ids.add(a.orderId));
   return ids.size;
+}
+
+/* Approvals (Checker) ------------------------------------------------------
+ * The checker's counterpart of the work queue: sidebar › Approvals › All,
+ * Pending, Approved. Like the queue groups, these are derived from the shared
+ * database, so a request moves from Pending to Approved — in every open tab and
+ * browser — the moment it is decided, and new requests appear as they are raised.
+ */
+export type ApprovalGroupId = "all" | "pending" | "approved";
+
+export type ApprovalGroup = {
+  id: ApprovalGroupId;
+  /** Sidebar label. */
+  label: string;
+  /** Page title. */
+  title: string;
+  hint: string;
+  approvals: Approval[];
+  /** Requests in this group still waiting for a decision. */
+  pending: number;
+};
+
+const APPROVAL_GROUPS: { id: ApprovalGroupId; label: string; title: string; hint: string; match: (a: Approval) => boolean }[] = [
+  { id: "all", label: "All", title: "All approvals", hint: "Every request — release clearance, order changes and stock checks", match: () => true },
+  { id: "pending", label: "Pending", title: "Pending approvals", hint: "Waiting for your decision — open a request to approve it, put it on hold with a reason, or raise an exception", match: (a) => a.status === "pending" },
+  { id: "approved", label: "Approved", title: "Approved", hint: "Signed off — cleared vehicles go back to the employee for release", match: (a) => a.status === "approved" },
+];
+
+export function approvalGroups(db: Database): ApprovalGroup[] {
+  // Waiting first (oldest first, like the queue); decided ones newest decision first.
+  const sorted = [...db.approvals].sort((a, b) => {
+    const pa = a.status === "pending", pb = b.status === "pending";
+    if (pa !== pb) return pa ? -1 : 1;
+    return pa ? a.requestedAt.localeCompare(b.requestedAt) : (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt);
+  });
+  return APPROVAL_GROUPS.map(({ match, ...g }) => {
+    const approvals = sorted.filter(match);
+    return { ...g, approvals, pending: approvals.filter((a) => a.status === "pending").length };
+  });
+}
+
+/** The group an order opened from Approvals belongs to now: Pending while a request is open, else its latest decision. */
+export function approvalGroupOf(db: Database, orderId: string): ApprovalGroup | undefined {
+  const groups = approvalGroups(db);
+  const mine = db.approvals.filter((a) => a.orderId === orderId);
+  if (!mine.length) return undefined;
+  if (mine.some((a) => a.status === "pending")) return groups.find((g) => g.id === "pending");
+  const latest = [...mine].sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
+  return groups.find((g) => g.id === (latest.status === "approved" ? "approved" : "all"));
 }

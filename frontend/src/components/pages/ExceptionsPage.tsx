@@ -12,7 +12,6 @@ import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
@@ -21,12 +20,11 @@ import { Modal } from "@/components/ui/Modal";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
-import { vehicleName } from "@/domain/selectors";
+import { vehicleName, myOpenExceptions } from "@/domain/selectors";
 import { age, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, ExceptionType, OrderException } from "@/types/domain";
 
-type Filter = "open" | "blocking" | "resolved" | "all";
 type Run = ReturnType<typeof useWorkspace>["run"];
 
 export function ExceptionsPage() {
@@ -37,7 +35,8 @@ export function ExceptionsPage() {
 
 function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; run: Run }) {
   const live = useRecentlyChanged();
-  const [filter, setFilter] = useState<Filter>("open");
+  // Teams see their own open exceptions (the sidebar badge); Admin sees every open one.
+  const teamView = user.role !== "admin";
   const [type, setType] = useState<ExceptionType | "">("");
   const [q, setQ] = useState("");
   const [resolving, setResolving] = useState<OrderException | null>(null);
@@ -47,19 +46,19 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   const [raising, setRaising] = useState(false);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const view = useSearchParams().get("view");
-  const open = db.exceptions.filter((e) => e.status === "open");
+  // The KPI cards count the same list as the sidebar badge and the table: your team's open
+  // exceptions (every open one for Admin), so all three numbers always agree and move together.
+  const mine = myOpenExceptions(db, user.role);
   const now = useNow();
-  const avgAgeH = open.length
-    ? Math.round(open.reduce((s, e) => s + (now - Date.parse(e.createdAt)), 0) / open.length / 3_600_000)
+  const avgAgeH = mine.length
+    ? Math.round(mine.reduce((s, e) => s + (now - Date.parse(e.createdAt)), 0) / mine.length / 3_600_000)
     : 0;
   const resolved7 = db.exceptions.filter((e) => e.resolvedAt && now - Date.parse(e.resolvedAt) < 7 * 86_400_000).length;
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return db.exceptions
-      .filter((e) =>
-        filter === "open" ? e.status === "open" : filter === "blocking" ? e.status === "open" && e.blocking : filter === "resolved" ? e.status === "resolved" : true,
-      )
+    // Same list the sidebar badge counts: your team's open exceptions (every open one for Admin).
+    return myOpenExceptions(db, user.role)
       .filter((e) => !type || e.type === type)
       .filter((e) => {
         if (!term) return true;
@@ -67,11 +66,13 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
         return [e.reason, e.orderId, o?.customer.name, o?.vehicle.vin, o && vehicleName(o)].some((v) => v?.toLowerCase().includes(term));
       })
       .sort((a, b) => Number(b.blocking && b.status === "open") - Number(a.blocking && a.status === "open") || b.createdAt.localeCompare(a.createdAt));
-  }, [db, filter, type, q]);
+  }, [db, type, q, user.role]);
   const paged = usePaged(rows);
   // Nothing has ever been raised (e.g. a brand-new workspace).
   const firstRun = db.exceptions.length === 0;
 
+  // The checker works on orders from Approvals (its decisions live there).
+  const orderHref = (id: string) => (user.role === "checker" ? `/approvals/${id}` : `/orders/${id}`);
   const canResolve = (e: OrderException) => e.status === "open" && user.role === e.ownerRole;
 
   function confirmResolve() {
@@ -98,32 +99,26 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
           </>
         }
       />
-      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} />}
+      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} actorId={user.id} />}
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Orders affected" value={new Set(open.map((e) => e.orderId)).size} icon={<TriangleAlert />} tone="amber" />
-        <StatCard label="Oldest open" value={open.length ? age(Math.max(...open.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="brand" />
-        <StatCard label="Average age" value={open.length ? `${avgAgeH}h` : "—"} icon={<Clock />} tone="neutral" />
+        <StatCard label={user.role === "checker" ? "Open · on my approvals" : teamView ? "Open · my team" : "Open exceptions"} value={mine.length} icon={<TriangleAlert />} tone="amber" />
+        <StatCard label="Oldest open" value={mine.length ? age(Math.max(...mine.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="brand" />
+        <StatCard label="Average age" value={mine.length ? `${avgAgeH}h` : "—"} icon={<Clock />} tone="neutral" />
         <StatCard label="Resolved · 7 days" value={resolved7} icon={<CircleCheck />} tone="sage" />
       </div>
 
       <ImportRowsPanel db={db} user={user} highlight={view === "imports"} />
 
       <TableCard
+        // No filter pills: one list, counted the same as the sidebar's Exceptions badge.
         tabs={
-<StatusTabs
-            value={filter}
-            onChange={(v) => {
-              setFilter(v);
-              paged.setPage(1);
-            }}
-            items={[
-              { value: "open", label: "Open", count: open.length },
-              { value: "blocking", label: "Blocking", count: open.filter((e) => e.blocking).length },
-              { value: "resolved", label: "Resolved", count: db.exceptions.length - open.length },
-              { value: "all", label: "All", count: db.exceptions.length },
-            ]}
-          />
+          <p className="inline-flex items-center gap-2 px-1 text-[13px] font-semibold text-ink-900">
+            All entries
+            <span className="min-w-5 rounded-full bg-brand-50 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">
+              {rows.length}
+            </span>
+          </p>
         }
         toolbar={
           <>
@@ -182,7 +177,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       </div>
                     </TD>
                     <TD>
-                      <Link href={`/orders/${e.orderId}`} className="font-medium text-ink-800 hover:text-brand-600">
+                      <Link href={orderHref(e.orderId)} className="font-medium text-ink-800 hover:text-brand-600">
                         {e.orderId}
                       </Link>
                       <p className="text-caption">{o ? vehicleName(o) : ""}</p>
@@ -206,7 +201,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                           Resolve
                         </Button>
                       ) : (
-                        <Link href={`/orders/${e.orderId}`} className="text-[13px] font-medium text-brand-600 hover:text-brand-700">
+                        <Link href={orderHref(e.orderId)} className="text-[13px] font-medium text-brand-600 hover:text-brand-700">
                           View order
                         </Link>
                       )}

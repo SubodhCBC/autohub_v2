@@ -35,23 +35,23 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
 const ALERTS: Record<Role, { id: string; label: string; hint: string }[]> = {
   admin: [
     { id: "blocking", label: "Blocking exceptions", hint: "An exception stops a vehicle from being released." },
-    { id: "approvals", label: "Approvals waiting", hint: "A Maker-Checker request is still open after a day." },
+    { id: "approvals", label: "Approvals waiting", hint: "A checker request is still open after a day." },
     { id: "integrations", label: "Integration changes", hint: "An integration is switched between disabled, sandbox and live." },
     { id: "users", label: "User activity", hint: "An invited user activates their account." },
   ],
   employee: [
     { id: "queue", label: "New work in my queue", hint: "An order lands in one of your queue groups." },
     { id: "exceptions", label: "Exceptions assigned to me", hint: "An exception is raised with Employee as the owner." },
-    { id: "release", label: "Release decisions", hint: "A checker approves or sends back a release." },
+    { id: "cleared", label: "Payment cleared", hint: "Finance clears a payment — the order is ready for release." },
+    { id: "release", label: "Clearance decisions", hint: "The checker approves a release or puts it on hold." },
   ],
   finance: [
-    { id: "invoice", label: "Invoice instructions", hint: "An order is sent to Finance for invoicing." },
-    { id: "po", label: "Customer PO decisions", hint: "A customer approves or declines a purchase order." },
+    { id: "po", label: "POs received", hint: "An employee generates a PO for payment." },
     { id: "payments", label: "Payments on hold", hint: "A payment is put on hold or fails to clear." },
   ],
   checker: [
-    { id: "release", label: "Release approvals", hint: "An order is waiting for your release sign-off." },
-    { id: "price", label: "Price approvals", hint: "A price outside the list needs your approval." },
+    { id: "release", label: "Release clearance", hint: "An order is waiting for your clearance." },
+    { id: "changes", label: "Order changes", hint: "A high-risk order change needs your sign-off." },
   ],
 };
 const WEEKLY = { id: "weekly", label: "Weekly summary", hint: "A Monday-morning digest of your portal’s activity." };

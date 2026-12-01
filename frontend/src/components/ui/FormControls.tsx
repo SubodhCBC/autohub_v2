@@ -20,7 +20,7 @@ const buttonVariants = {
     "bg-brand-800 text-white shadow-sm shadow-brand-800/20 hover:bg-brand-700 active:bg-brand-900 focus-visible:shadow-focus",
   /** White surface — same border and elevation as cards. */
   secondary:
-    "border border-slate-200 bg-white text-ink-900 shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_6px_20px_rgba(0,0,0,0.06)] focus-visible:shadow-focus",
+    "border border-slate-200 bg-white text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 hover:bg-slate-50/60 hover:shadow-[0_2px_8px_-2px_rgb(16_24_40/0.10)] focus-visible:shadow-focus",
   ghost: "text-ink-700 hover:bg-slate-100 hover:text-ink-900 focus-visible:shadow-focus",
   soft: "bg-brand-50 text-brand-700 hover:bg-brand-100 focus-visible:shadow-focus",
   success:

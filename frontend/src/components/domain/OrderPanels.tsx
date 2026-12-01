@@ -2,21 +2,20 @@
 
 import { RoleBadge } from "./badges";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BellRing, Eye, FileCheck2, FileText, Lock, MoreHorizontal, GitPullRequestArrow, HandCoins, Mail, MessageSquare, Paperclip, PencilLine, Truck } from "lucide-react";
+import { ArrowRight, BellRing, Eye, FileCheck2, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, Truck } from "lucide-react";
 import { EvidenceViewer } from "./EvidenceViewer";
 import { BillingDocModal, billingDocs } from "./BillingDocs";
 import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, Input, Select } from "@/components/ui/FormControls";
-import { toast } from "@/components/ui/Toast";
+import { Button, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
 import { FilePickButton, toEvidence } from "./EvidenceSlot";
 import type { AvailableAction } from "@/domain/orders";
-import { ACTIONS, BILLING_LABEL, billingOf, EVIDENCE_LABEL, pendingApproval, type ActionId } from "@/domain/workflow";
+import { ACTIONS, EVIDENCE_LABEL, pendingApproval, type ActionId } from "@/domain/workflow";
 import { can } from "@/domain/permissions";
 import { userName } from "@/domain/selectors";
 import type { useWorkspace } from "@/hooks/useWorkspace";
-import { dateTime, money, relative } from "@/lib/format";
+import { dateTime, money, moneyExact, relative } from "@/lib/format";
 import type { Role, SessionUser } from "@/types/auth";
 import type { Database, Evidence, Order } from "@/types/domain";
 
@@ -59,24 +58,26 @@ export function PendingChangeBanner({ db, order, user, onDecide, readOnly }: { d
   );
 }
 
-/** Funding exception requested or approved (release before payment clears). */
-export function FundingBanner({ db, order }: { db: Database; order: Order }) {
-  const req = pendingApproval(db, order.id, "exception_override");
-  if (order.fundingException) {
-    const f = order.fundingException;
-    return (
-      <Banner tone="sage" icon={<HandCoins />} title="Release before payment approved" meta={`Approved by ${userName(db, f.approvedBy)} · ${relative(f.approvedAt)}`}>
-        <p className="mt-1 text-[13px] text-ink-600">
-          The vehicle can be released before payment. Reason: <span className="text-ink-800">{f.reason}</span>
-        </p>
-      </Banner>
-    );
-  }
-  if (!req) return null;
+/** The checker's clearance hold: why, by whom, and what the employee does next. */
+export function ClearanceHoldBanner({ db, order }: { db: Database; order: Order }) {
+  const h = order.clearanceHold;
+  if (order.stage !== "clearance_hold" || !h) return null;
   return (
-    <Banner tone="amber" icon={<HandCoins />} title="Release before payment requested" meta={`By ${userName(db, req.requestedBy)} · ${relative(req.requestedAt)}`}>
-      <p className="mt-1 text-[13px] text-ink-600">{req.requestNote}</p>
-      <p className="mt-1 text-caption">The Maker-Checker decides from the order header or the Approvals page.</p>
+    <Banner tone="amber" icon={<PauseCircle />} title="Clearance on hold" meta={`Put on hold by ${userName(db, h.by)} · ${relative(h.at)}`}>
+      <p className="mt-1 text-[13px] text-ink-800">{h.reason}</p>
+      <p className="mt-1 text-caption">Edit the order to fix it, resolve any open exception, then resubmit for clearance.</p>
+    </Banner>
+  );
+}
+
+/** Payment on hold with Finance: the reason given (from the audit trail). */
+export function PaymentHoldBanner({ db, order }: { db: Database; order: Order }) {
+  if (order.stage !== "awaiting_payment" || order.paymentStatus !== "held") return null;
+  const ev = db.audit.find((e) => e.orderId === order.id && e.action === ACTIONS.hold_payment.label);
+  return (
+    <Banner tone="amber" icon={<PauseCircle />} title="Payment on hold" meta={ev ? `Put on hold by ${userName(db, ev.actorId)} · ${relative(ev.at)}` : "With Finance"}>
+      {ev?.detail && <p className="mt-1 text-[13px] text-ink-800">{ev.detail}</p>}
+      <p className="mt-1 text-caption">Finance sorts it out and resumes the payment. Nothing else moves until then.</p>
     </Banner>
   );
 }
@@ -140,7 +141,7 @@ export function EvidenceList({ db, order, user, run, readOnly }: { db: Database;
         </ul>
       )}
       {canView && <EvidenceViewer db={db} evidence={viewing} onClose={() => setViewing(null)} />}
-      {canAttach && order.stage !== "delivered" && (
+      {canAttach && order.stage !== "released" && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
           <Select className="sm:w-56" value={kind} onChange={(e) => setKind(e.target.value as Evidence["kind"])} options={KINDS} aria-label="Document type" />
           <FilePickButton
@@ -168,6 +169,7 @@ export function PaymentsList({ db, order }: { db: Database; order: Order }) {
           <li key={i} className="flex items-baseline justify-between gap-4 py-2.5 text-[13px]">
             <span className="min-w-0 truncate text-ink-600">
               <span className="font-mono text-[12px] text-ink-700">{p.reference}</span> · {userName(db, p.by)} · {dateTime(p.at)}
+              {p.note && <span className="block truncate text-caption">{p.note}</span>}
             </span>
             <span className="shrink-0 text-ink-800 tabular-nums">{money(p.amount)}</span>
           </li>
@@ -178,25 +180,47 @@ export function PaymentsList({ db, order }: { db: Database; order: Order }) {
 }
 
 /** Amount + reference form for recording a payment. */
-export function PaymentFields({ balance, amount, reference, onAmount, onReference }: { balance: number; amount: string; reference: string; onAmount: (v: string) => void; onReference: (v: string) => void }) {
+export function PaymentFields({
+  balance,
+  amount,
+  reference,
+  onAmount,
+  onReference,
+  note,
+  onNote,
+}: {
+  balance: number;
+  amount: string;
+  reference: string;
+  onAmount: (v: string) => void;
+  onReference: (v: string) => void;
+  /** Optional note kept with the payment and in the audit trail. */
+  note?: string;
+  onNote?: (v: string) => void;
+}) {
   const n = Number(amount);
   const over = n > balance + 0.005;
   return (
     <div className="space-y-4">
-      <Field label="Amount received (NZD)" required error={over ? `More than the outstanding ${money(balance)}` : undefined} hint={!over ? `Outstanding ${money(balance)} — a smaller amount is recorded as a part payment` : undefined}>
+      <Field label="Amount received (NZD)" required error={over ? `More than the outstanding ${moneyExact(balance)}` : undefined} hint={!over ? `Outstanding ${moneyExact(balance)} — a smaller amount is recorded as a part payment` : undefined}>
         <Input inputMode="decimal" value={amount} invalid={over} onChange={(e) => onAmount(e.target.value.replace(/[^\d.]/g, ""))} className="tabular-nums" />
       </Field>
       <Field label="Payment reference" required hint="Bank or remittance reference — recorded with your name and the time.">
         <Input value={reference} onChange={(e) => onReference(e.target.value)} placeholder="e.g. ANZ-TT-554210" />
       </Field>
+      {onNote && (
+        <Field label="Note (optional)" hint="Kept with the payment and in the audit trail.">
+          <Textarea rows={3} value={note ?? ""} onChange={(e) => onNote(e.target.value)} placeholder="e.g. Paid by the dealer's parent company; remittance emailed separately" />
+        </Field>
+      )}
     </div>
   );
 }
 
-/* --------------------------------------------------------------- Delivery */
+/* ---------------------------------------------------------------- Release */
 
-/** Delivery instruction, confirmation and stakeholder notifications. */
-export function DeliveryPanel({ db, order }: { db: Database; order: Order }) {
+/** Release details and stakeholder notifications. */
+export function ReleasePanel({ db, order }: { db: Database; order: Order }) {
   const notices = (db.notices ?? []).filter((n) => n.orderId === order.id);
   const d = order.delivery;
   return (
@@ -204,14 +228,13 @@ export function DeliveryPanel({ db, order }: { db: Database; order: Order }) {
       <dl className="divide-y divide-slate-100">
         <Row label="Transporter" value={d?.transporter || "—"} />
         <Row label="Delivery address" value={d?.address || "—"} />
-        <Row label="Instruction issued" value={d?.instructedAt ? dateTime(d.instructedAt) : <span className="text-ink-400">Not yet</span>} />
-        <Row label="Delivered" value={d?.deliveredAt ? dateTime(d.deliveredAt) : order.stage === "delivered" ? "Yes" : <span className="text-ink-400">Not yet</span>} />
+        <Row label="Released" value={order.releasedAt ? dateTime(order.releasedAt) : order.stage === "released" ? "Yes" : <span className="text-ink-400">Not yet</span>} />
       </dl>
       <p className="text-overline mt-5 mb-1 flex items-center gap-1.5">
         <BellRing className="size-3" /> Notifications
       </p>
       {notices.length === 0 ? (
-        <p className="text-caption">Stakeholders are notified when the delivery instruction is issued and again on delivery.</p>
+        <p className="text-caption">The team and the customer are notified at each hand-off and when the vehicle is released.</p>
       ) : (
         <ul className="divide-y divide-slate-100">
           {notices.map((n) => (
@@ -241,83 +264,33 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-export const DeliveryIcon = Truck;
+export const ReleaseIcon = Truck;
 
 /* ---------------------------------------------------------------- Billing */
 
-const BILLING_STEPS = ["Billing checked", "Quote made", "PO sent", "PO approved", "Ready for release"];
-const DOC_LABEL: Record<BillingDocKind, string> = { quote: "Quote", po: "PO", invoice: "Invoice" };
+const DOC_LABEL: Record<BillingDocKind, string> = { po: "PO", invoice: "Invoice" };
 
-/** Finance billing track: verification, quote, PO, customer approval, dispatch clearance. */
-export function BillingPanel({ db, order, user }: { db: Database; order: Order; user: SessionUser }) {
-  const b = billingOf(order);
+/** The PO the employee generated, what Finance has received, and the invoice once payment clears. */
+export function PoPanel({ db, order }: { db: Database; order: Order }) {
+  const po = order.billing?.po;
+  const inv = order.invoice;
   const [doc, setDoc] = useState<BillingDocKind | null>(null);
   const docs = billingDocs(order);
-  // Steps done: older records without a quote count it as done once a PO exists.
-  const quoted = !!b.quote || !!b.po || ["po_sent", "po_approved", "po_declined", "cleared_for_dispatch"].includes(b.status);
-  const done = [
-    b.status !== "pending_verification",
-    quoted,
-    ["po_sent", "po_approved", "po_declined", "cleared_for_dispatch"].includes(b.status),
-    ["po_approved", "cleared_for_dispatch"].includes(b.status),
-    b.status === "cleared_for_dispatch",
-  ];
-  const link = b.po ? `${typeof window === "undefined" ? "" : window.location.origin}/po/${b.po.token}` : "";
+  if (!po) {
+    return <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">The PO shows here once the employee generates it from the price breakdown.</p>;
+  }
+  const paid = (inv?.payments ?? []).reduce((t, p) => t + p.amount, 0);
   return (
     <div>
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {BILLING_STEPS.map((label, i) => {
-          const isDone = done[i];
-          return (
-            <li
-              key={label}
-              className={cn(
-                "rounded-xl px-3 py-2 text-[12.5px] ring-1 ring-inset",
-                isDone ? "bg-sage-50 text-sage-700 ring-sage-200" : "bg-slate-50 text-ink-400 ring-slate-200/80",
-              )}
-            >
-              {label}
-            </li>
-          );
-        })}
-      </ol>
-      <dl className="mt-4 divide-y divide-slate-100">
-        {/* The step chips above show progress; only a declined PO needs calling out. */}
-        {b.status === "po_declined" && <Row label="Billing status" value={<Badge variant="danger">{BILLING_LABEL[b.status]}</Badge>} />}
-        {b.verifiedAt && <Row label="Billing checked" value={`${userName(db, b.verifiedBy!)} · ${dateTime(b.verifiedAt)}`} />}
-        {b.quote && (
-          <Row
-            label="Quote"
-            value={
-              <span>
-                <span className="font-mono text-[12.5px]">{b.quote.number}</span> · {money(b.quote.breakdown.total)} · {userName(db, b.quote.createdBy)}
-              </span>
-            }
-          />
-        )}
-        {b.quote && (
-          <Row
-            label="Vehicle price"
-            value={money(b.quote.breakdown.lines.filter((l) => l.kind === "vehicle").reduce((s, l) => s + l.amount, 0))}
-          />
-        )}
-        {b.po && <Row label="Purchase order" value={<span className="font-mono text-[12.5px]">{b.po.number}</span>} />}
-        {b.po && <Row label="PO amount (incl. GST)" value={money(b.po.amount)} />}
-        {b.po && <Row label="Sent to customer" value={`${order.customer.email} · ${dateTime(b.po.sentAt)}`} />}
-        {b.po?.decision && (
-          <Row label={b.po.decision === "approved" ? "Approved by customer" : "Declined by customer"} value={`${b.po.decidedByName} · ${dateTime(b.po.decidedAt!)}`} />
-        )}
-        {b.po?.declineReason && <Row label="Decline reason" value={b.po.declineReason} />}
-        {b.clearedAt && <Row label="Ready for release" value={`${userName(db, b.clearedBy!)} · ${dateTime(b.clearedAt)}`} />}
+      <dl className="divide-y divide-slate-100">
+        <Row label="Purchase order" value={<span className="font-mono text-[12.5px]">{po.number}</span>} />
+        <Row label="PO amount (incl. GST)" value={moneyExact(po.amount)} />
+        <Row label="Generated" value={`${userName(db, po.generatedBy)} · ${dateTime(po.generatedAt)}`} />
+        {inv && <Row label="Received" value={moneyExact(paid)} />}
+        {inv && <Row label="Balance" value={<span className={inv.balance > 0 ? "text-amber-700" : "text-sage-700"}>{moneyExact(inv.balance)}</span>} />}
+        <Row label="Invoice" value={inv?.invoiceNo ? <span className="font-mono text-[12.5px]">{inv.invoiceNo}</span> : <span className="text-ink-400">Generated by Finance from the PO</span>} />
+        <Row label="Ledger" value={order.reconciled ? <span className="text-sage-700">Updated</span> : <span className="text-ink-400">Updated when the payment clears</span>} />
       </dl>
-      {b.status === "po_sent" && user.role === "finance" && (
-        <div className="mt-4 flex flex-col gap-2 rounded-xl bg-slate-50/80 p-3 ring-1 ring-slate-100 ring-inset sm:flex-row sm:items-center">
-          <p className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-500">{link}</p>
-          <Button size="sm" variant="secondary" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Customer approval link copied", order.customer.email))}>
-            Copy approval link
-          </Button>
-        </div>
-      )}
       {docs.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <span className="text-caption mr-1">Documents</span>
@@ -333,39 +306,42 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
   );
 }
 
-/** Stock confirmation status, shown to the employee for the next dispatch step. */
-export function StockBadge({ order }: { order: Order }) {
-  if (order.voyage.arrivedAt && order.stock?.status !== "unmatched") return <Badge variant="success">In stock</Badge>;
-  if (!order.stock) return <Badge variant="neutral">Not in stock</Badge>;
-  if (order.stock.status === "requested") return <Badge variant="warning" dot pulse>Stock check pending</Badge>;
-  return order.stock.status === "matched" ? <Badge variant="success">Stock found</Badge> : <Badge variant="danger">Stock not found</Badge>;
-}
-
 /* --------------------------------------------------------------- Actions */
 
 /** Decision pairs: the "no" option sits beside the "yes" button. */
 const PAIR: Partial<Record<ActionId, ActionId>> = {
-  approve_release: "reject_release",
-  approve_cancellation: "reject_cancellation",
-  approve_charges: "reject_charges",
-  approve_funding_exception: "reject_funding_exception",
+  approve_release: "hold_release",
   approve_change: "reject_change",
-  confirm_stock_matched: "confirm_stock_unmatched",
+  record_payment: "hold_payment",
+  clear_payment: "hold_payment",
+  confirm_stock_found: "confirm_stock_not_found",
 };
 /** Never the main button — offered as the "no" option or in the More menu. */
-const SECONDARY_ONLY: ActionId[] = ["cancel_order", "request_cancellation", "reject_cancellation", "reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment", "request_funding_exception", "request_stock_check"];
-const DANGER: ActionId[] = ["cancel_order", "request_cancellation", "reject_cancellation", "reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment"];
-const NO_LABEL: Partial<Record<ActionId, string>> = { confirm_stock_unmatched: "Not found" };
+const SECONDARY_ONLY: ActionId[] = ["hold_release", "reject_change", "hold_payment", "confirm_stock_not_found"];
+const DANGER: ActionId[] = ["hold_release", "reject_change", "hold_payment", "confirm_stock_not_found"];
+const NO_LABEL: Partial<Record<ActionId, string>> = { hold_release: "Put on hold", hold_payment: "Put on hold", reject_change: "Return", confirm_stock_not_found: "Not found" };
 /** Hint for a role's own step when the order's main next step belongs to someone else (parallel work). */
 const ACTION_HINT: Partial<Record<ActionId, string>> = {
-  verify_billing: "Check the customer, vehicle and freight details for billing.",
-  create_quote: "Quote the customer with the vehicle price breakdown.",
-  generate_po: "Send the PO to the customer to approve.",
-  request_stock_check: "Ask a checker to confirm the vehicle is in stock.",
-  confirm_stock_matched: "Confirm whether the vehicle is in stock.",
   approve_change: "Approve or return the requested order change.",
-  approve_funding_exception: "Approve or decline release before payment.",
+  confirm_stock_found: "Confirm whether the vehicle is in stock.",
 };
+
+/** Stock check on the order: requested (with the checker), found, or not found. */
+export function StockCheckBanner({ db, order }: { db: Database; order: Order }) {
+  const s = order.stock;
+  if (!s) return null;
+  if (s.status === "requested")
+    return (
+      <Banner tone="amber" icon={<PackageSearch />} title="Stock check requested" meta={`By ${userName(db, s.requestedBy)} · ${relative(s.requestedAt)}`}>
+        <p className="mt-1 text-[13px] text-ink-600">Waiting for the Checker to confirm the vehicle is in stock.</p>
+      </Banner>
+    );
+  return (
+    <Banner tone={s.status === "found" ? "sage" : "amber"} icon={<PackageSearch />} title={s.status === "found" ? "Stock found" : "Stock not found"} meta={`Checked by ${userName(db, s.checkedBy!)} · ${relative(s.checkedAt!)}`}>
+      {s.note && <p className="mt-1 text-[13px] text-ink-700">{s.note}</p>}
+    </Banner>
+  );
+}
 
 type MenuItem = { key: string; label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode };
 
@@ -393,7 +369,7 @@ export function OrderActions({
   canEditDetails: boolean;
   onStart: (a: AvailableAction) => void;
   onEdit: () => void;
-  /** Shown instead of the waiting card when the order needs nothing more (e.g. delivered). */
+  /** Shown instead of the waiting card when the order needs nothing more (e.g. released). */
   done?: ReactNode;
   /** The step card already says what to do; skip the hint line under the buttons. */
   hideHint?: boolean;
@@ -401,9 +377,11 @@ export function OrderActions({
   extraMenu?: MenuItem[];
 }) {
   const primary = actions.find((a) => !a.blocked && !SECONDARY_ONLY.includes(a.id));
-  const pairId = primary ? PAIR[primary.id] : undefined;
-  const pair = pairId ? actions.find((a) => a.id === pairId && !a.blocked) : undefined;
   const blocked = !primary ? actions.find((a) => a.blocked && !SECONDARY_ONLY.includes(a.id)) : undefined;
+  // The "no" option stays available even when the main step is blocked (e.g. put on hold).
+  const main = primary ?? blocked;
+  const pairId = main ? PAIR[main.id] : undefined;
+  const pair = pairId ? actions.find((a) => a.id === pairId && !a.blocked) : undefined;
   const menu: MenuItem[] = [
     ...actions
       .filter((a) => a !== primary && a !== pair && a !== blocked && !a.blocked)
@@ -420,7 +398,7 @@ export function OrderActions({
           {menu.length > 0 && <MoreMenu items={menu} />}
           {pair && (
             <Button variant="secondary" onClick={() => onStart(pair)}>
-              {NO_LABEL[pair.id] ?? pair.label.split(" ")[0]}
+              {NO_LABEL[pair.id] ?? pair.label}
             </Button>
           )}
           {primary ? (

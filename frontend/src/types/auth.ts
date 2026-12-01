@@ -7,7 +7,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
   employee: "Employee",
   finance: "Finance",
-  checker: "Maker-Checker",
+  checker: "Checker",
 };
 
 export type SessionUser = {

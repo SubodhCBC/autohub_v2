@@ -48,7 +48,7 @@ export function Pagination({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 border-t border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5",
+        "flex flex-col gap-3 border-t border-line bg-slate-50/40 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6",
         className,
       )}
     >
@@ -87,7 +87,7 @@ export function Pagination({
               aria-current={item === page ? "page" : undefined}
               className={cn(
                 "inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-[13px] font-medium tabular-nums transition-colors",
-                item === page ? "bg-brand-600 text-white shadow-sm" : "text-ink-700 hover:bg-slate-100",
+                item === page ? "bg-brand-800 text-white shadow-sm shadow-brand-800/25" : "text-ink-700 hover:bg-white hover:shadow-[0_1px_2px_rgb(16_24_40/0.06)] hover:ring-1 hover:ring-slate-200",
               )}
             >
               {item}

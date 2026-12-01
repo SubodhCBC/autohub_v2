@@ -1,8 +1,26 @@
 "use client";
 
 import { can, type Permission } from "@/domain/permissions";
-import { useMemo, useState } from "react";
-import { Check, Copy, Link2, MailCheck, Minus, Pencil, RotateCcw, ShieldCheck, UserPlus } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  BadgeCheck,
+  Briefcase,
+  Check,
+  Copy,
+  Link2,
+  Mail,
+  MailCheck,
+  MapPin,
+  Minus,
+  Pencil,
+  Phone,
+  RotateCcw,
+  ShieldCheck,
+  User,
+  UserPlus,
+  Wallet,
+} from "lucide-react";
+import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, Panel, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatusTabs } from "@/components/ui/StatusTabs";
@@ -10,12 +28,13 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, Input, Select } from "@/components/ui/FormControls";
+import { Button, Field, FormSection, Input, Select } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { RoleBadge, UserStatusBadge } from "@/components/domain/badges";
 import { NoAccess } from "./NoAccess";
 import { ACTIONS } from "@/domain/workflow";
+import { nextEmployeeId } from "@/domain/selectors";
 import { update } from "@/store/db";
 import { relative } from "@/lib/format";
 import { ROLES, ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
@@ -23,6 +42,29 @@ import type { Database, StaffUser } from "@/types/domain";
 
 /** Admins invite operational roles; admin accounts are provisioned separately. */
 const INVITABLE: Role[] = ["employee", "finance", "checker"];
+
+const ROLE_CARDS: Record<string, { icon: ReactNode; blurb: string }> = {
+  employee: { icon: <Briefcase />, blurb: "Captures orders and works the queue" },
+  finance: { icon: <Wallet />, blurb: "Invoices, payments and clearance" },
+  checker: { icon: <BadgeCheck />, blurb: "Reviews and approves releases" },
+};
+
+const EMPTY_INVITE = {
+  name: "",
+  email: "",
+  phone: "",
+  role: "employee" as Role,
+  title: "",
+  street: "",
+  suburb: "",
+  city: "",
+  region: "",
+  postcode: "",
+  country: "New Zealand",
+};
+
+const EMAIL_RE = /^\S+@\S+\.\S+$/;
+const PHONE_RE = /^\+?[\d\s()-]{7,20}$/;
 
 /** Areas shown in the access table — read straight from domain/permissions. */
 const AREA_ROWS: [string, Permission][] = [
@@ -46,7 +88,16 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   const [filter, setFilter] = useState<Role | "all">("all");
   const [q, setQ] = useState("");
   const [inviting, setInviting] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", role: "employee" as Role, title: "" });
+  const [form, setForm] = useState(EMPTY_INVITE);
+  const setField = (k: keyof typeof EMPTY_INVITE) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const inviteValid =
+    !!form.name.trim() &&
+    EMAIL_RE.test(form.email.trim()) &&
+    PHONE_RE.test(form.phone.trim()) &&
+    !!form.street.trim() &&
+    !!form.city.trim() &&
+    !!form.postcode.trim() &&
+    !!form.country.trim();
   const [invited, setInvited] = useState<StaffUser | null>(null);
   const [editing, setEditing] = useState<StaffUser | null>(null);
   const [edit, setEdit] = useState({ name: "", title: "", role: "employee" as Role });
@@ -58,7 +109,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
     const term = q.trim().toLowerCase();
     return db.users
       .filter((u) => filter === "all" || u.role === filter)
-      .filter((u) => !term || [u.name, u.email, u.title].some((v) => v.toLowerCase().includes(term)));
+      .filter((u) => !term || [u.name, u.email, u.title, u.employeeId ?? ""].some((v) => v.toLowerCase().includes(term)));
   }, [db, filter, q]);
   const paged = usePaged(rows);
 
@@ -70,10 +121,20 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
     }
     const newUser: StaffUser = {
       id: `usr_${crypto.randomUUID().slice(0, 8)}`,
+      employeeId: nextEmployeeId(db),
       name: form.name.trim(),
       email,
       role: form.role,
       title: form.title.trim() || ROLE_LABELS[form.role],
+      phone: form.phone.trim(),
+      address: {
+        street: form.street.trim(),
+        suburb: form.suburb.trim() || undefined,
+        city: form.city.trim(),
+        region: form.region.trim() || undefined,
+        postcode: form.postcode.trim(),
+        country: form.country.trim(),
+      },
       status: "invited",
       mfa: false,
       inviteToken: crypto.randomUUID().replace(/-/g, ""),
@@ -82,7 +143,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
     };
     update(actor, "User invited", `${newUser.name} · ${ROLE_LABELS[newUser.role]}`, (d) => d.users.push(newUser), "users.manage");
     setInviting(false);
-    setForm({ name: "", email: "", role: "employee", title: "" });
+    setForm(EMPTY_INVITE);
     setInvited(newUser);
   }
 
@@ -154,8 +215,8 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         }
       />
 
-      <div className="grid gap-5 2xl:grid-cols-3">
-        <div className="2xl:col-span-2">
+      <div className="space-y-6">
+        <div>
           <TableCard
             tabs={
 <StatusTabs
@@ -198,7 +259,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                               {u.name} {u.id === me.id && <span className="text-caption">(you)</span>}
                             </p>
                             <p className="text-caption truncate">
-                              {u.title} · {u.email}
+                              <span className="font-mono text-[11.5px] text-ink-600">{u.employeeId}</span> · {u.title} · {u.email}
                             </p>
                           </div>
                         </div>
@@ -217,7 +278,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                             <Button size="sm" variant="secondary" leftIcon={<Link2 />} onClick={() => copyLink(u)}>
                               Copy link
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => revoke(u)}>
+                            <Button size="sm" variant="secondary" className="text-red-600 hover:text-red-700" onClick={() => revoke(u)}>
                               Revoke
                             </Button>
                           </div>
@@ -230,7 +291,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                             <Button size="sm" variant="secondary" leftIcon={<Pencil />} onClick={() => openEdit(u)}>
                               Edit
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setStatus(u, "suspended")}>
+                            <Button size="sm" variant="secondary" className="text-red-600 hover:text-red-700" onClick={() => setStatus(u, "suspended")}>
                               Suspend
                             </Button>
                           </div>
@@ -244,73 +305,25 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
           </TableCard>
         </div>
 
-        {/* Permission matrix */}
-        <Panel title="Permissions">
-          <div className="scrollbar-thin -mx-4 overflow-x-auto sm:-mx-5">
-            <table className="w-full min-w-[420px] text-[13px]">
-              <thead>
-                <tr className="border-y border-line bg-slate-50/70">
-                  <th className="text-overline px-4 py-2.5 text-left sm:px-5">Action</th>
-                  {(["employee", "finance", "checker"] as Role[]).map((r) => (
-                    <th key={r} className="text-overline px-2 py-2.5 text-center">
-                      {ROLE_LABELS[r]}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {Object.entries(ACTIONS)
-                  .filter(([id]) => !id.startsWith("reject_") && id !== "hold_payment")
-                  .map(([id, rule]) => (
-                    <tr key={id}>
-                      <td className="px-4 py-2.5 text-ink-700 sm:px-5">{rule.label}</td>
-                      {(["employee", "finance", "checker"] as Role[]).map((r) => (
-                        <td key={r} className="px-2 py-2.5 text-center">
-                          {rule.roles.includes(r) ? (
-                            <Check className="mx-auto size-4 text-sage-600" aria-label="Allowed" />
-                          ) : (
-                            <Minus className="mx-auto size-4 text-slate-300" aria-label="Not allowed" />
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
+        {/* Permission matrix — workflow actions and area access side by side */}
+        <Panel title="Permissions" flush>
+          <div className="grid divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+            <PermissionMatrix
+              heading="Workflow actions"
+              firstColumn="Action"
+              roles={["employee", "finance", "checker"]}
+              rows={Object.entries(ACTIONS)
+                .filter(([id]) => !id.startsWith("reject_") && id !== "hold_payment")
+                .map(([id, rule]) => ({ key: id, label: rule.label, allowed: (r: Role) => rule.roles.includes(r) }))}
+            />
+            <PermissionMatrix
+              heading="Area access"
+              firstColumn="Area"
+              roles={["admin", "employee", "finance", "checker"]}
+              rows={AREA_ROWS.map(([label, permission]) => ({ key: permission, label, allowed: (r: Role) => can(r, permission) }))}
+            />
           </div>
-          <p className="text-caption mt-4">Admins configure the workspace but don&apos;t take workflow actions or approvals.</p>
-
-          <h4 className="text-overline mt-6 mb-2">Area access</h4>
-          <div className="scrollbar-thin -mx-4 overflow-x-auto sm:-mx-5">
-            <table className="w-full min-w-[420px] text-[13px]">
-              <thead>
-                <tr className="border-y border-line bg-slate-50/70">
-                  <th className="text-overline px-4 py-2.5 text-left sm:px-5">Area</th>
-                  {(["admin", "employee", "finance", "checker"] as Role[]).map((r) => (
-                    <th key={r} className="text-overline px-2 py-2.5 text-center">
-                      {ROLE_LABELS[r]}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {AREA_ROWS.map(([label, permission]) => (
-                  <tr key={permission}>
-                    <td className="px-4 py-2.5 text-ink-700 sm:px-5">{label}</td>
-                    {(["admin", "employee", "finance", "checker"] as Role[]).map((r) => (
-                      <td key={r} className="px-2 py-2.5 text-center">
-                        {can(r, permission) ? (
-                          <Check className="mx-auto size-4 text-sage-600" aria-label="Allowed" />
-                        ) : (
-                          <Minus className="mx-auto size-4 text-slate-300" aria-label="Not allowed" />
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <p className="text-caption border-t border-line bg-slate-50/50 px-5 py-3 sm:px-6">Admins configure the workspace but don&apos;t take workflow actions or approvals.</p>
         </Panel>
       </div>
 
@@ -318,31 +331,91 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         open={inviting}
         onClose={() => setInviting(false)}
         title="Invite a user"
+        description="They'll get a one-time activation link to set a password and enrol MFA."
         icon={<UserPlus />}
+        size="xl"
         footer={
           <>
             <Button variant="secondary" onClick={() => setInviting(false)}>
               Cancel
             </Button>
-            <Button onClick={invite} disabled={!form.name.trim() || !/^\S+@\S+\.\S+$/.test(form.email)}>
+            <Button leftIcon={<MailCheck />} onClick={invite} disabled={!inviteValid}>
               Send invitation
             </Button>
           </>
         }
       >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Full name" required>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Kahu Mitchell" />
-          </Field>
-          <Field label="Work email" required>
-            <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@autohub.test" />
-          </Field>
-          <Field label="Role" required>
-            <Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })} options={INVITABLE.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
-          </Field>
-          <Field label="Job title">
-            <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Logistics Coordinator" />
-          </Field>
+        <div className="space-y-6">
+          <FormSection title="Role">
+            <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3" role="radiogroup" aria-label="Role">
+              {INVITABLE.map((r) => {
+                const active = form.role === r;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setForm((f) => ({ ...f, role: r }))}
+                    className={cn(
+                      "group relative flex items-start gap-3 rounded-xl border p-3.5 text-left transition",
+                      active ? "border-brand-500 bg-brand-50/60 ring-2 ring-brand-500/20" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-9 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[18px]",
+                        active ? "bg-brand-600 text-white" : "bg-slate-100 text-ink-600",
+                      )}
+                    >
+                      {ROLE_CARDS[r]?.icon}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-ink-900">{ROLE_LABELS[r]}</span>
+                      <span className="text-caption mt-0.5 block">{ROLE_CARDS[r]?.blurb}</span>
+                    </span>
+                    {active && <Check className="absolute top-3 right-3 size-4 text-brand-600" aria-hidden />}
+                  </button>
+                );
+              })}
+            </div>
+          </FormSection>
+
+          <FormSection title="Personal & contact">
+            <Field label="Full name" required>
+              <Input leftIcon={<User />} value={form.name} onChange={setField("name")} placeholder="e.g. Kahu Mitchell" autoComplete="name" />
+            </Field>
+            <Field label="Job title">
+              <Input leftIcon={<Briefcase />} value={form.title} onChange={setField("title")} placeholder="e.g. Logistics Coordinator" />
+            </Field>
+            <Field label="Work email" required>
+              <Input leftIcon={<Mail />} type="email" value={form.email} onChange={setField("email")} placeholder="name@autohub.test" autoComplete="email" />
+            </Field>
+            <Field label="Phone" required>
+              <Input leftIcon={<Phone />} type="tel" value={form.phone} onChange={setField("phone")} placeholder="+64 21 555 0142" autoComplete="tel" />
+            </Field>
+          </FormSection>
+
+          <FormSection title="Address" columns={3}>
+            <Field label="Street address" required className="sm:col-span-2 lg:col-span-3">
+              <Input leftIcon={<MapPin />} value={form.street} onChange={setField("street")} placeholder="e.g. 24 Quay Street, Level 3" autoComplete="street-address" />
+            </Field>
+            <Field label="Suburb">
+              <Input value={form.suburb} onChange={setField("suburb")} placeholder="e.g. Auckland CBD" />
+            </Field>
+            <Field label="City" required>
+              <Input value={form.city} onChange={setField("city")} placeholder="e.g. Auckland" autoComplete="address-level2" />
+            </Field>
+            <Field label="Region">
+              <Input value={form.region} onChange={setField("region")} placeholder="e.g. Auckland" autoComplete="address-level1" />
+            </Field>
+            <Field label="Postcode" required>
+              <Input value={form.postcode} onChange={setField("postcode")} placeholder="e.g. 1010" autoComplete="postal-code" inputMode="numeric" />
+            </Field>
+            <Field label="Country" required>
+              <Input value={form.country} onChange={setField("country")} autoComplete="country-name" />
+            </Field>
+          </FormSection>
         </div>
       </Modal>
 
@@ -429,5 +502,71 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         )}
       </Modal>
     </>
+  );
+}
+
+const ROLE_DOT: Record<Role, string> = {
+  admin: "bg-ink-700",
+  employee: "bg-sky-500",
+  finance: "bg-amber-500",
+  checker: "bg-violet-500",
+};
+
+/** One half of the permissions card: a role × capability grid with tick / dash cells. */
+function PermissionMatrix({
+  heading,
+  firstColumn,
+  roles,
+  rows,
+}: {
+  heading: string;
+  firstColumn: string;
+  roles: Role[];
+  rows: { key: string; label: string; allowed: (r: Role) => boolean }[];
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center justify-between px-5 pt-5 pb-3 sm:px-6">
+        <h4 className="text-[13.5px] font-semibold text-ink-900">{heading}</h4>
+        <span className="text-caption">{rows.length} rules</span>
+      </div>
+      <div className="scrollbar-thin overflow-x-auto pb-2">
+        <table className="w-full min-w-[440px] text-[13px]">
+          <thead>
+            <tr className="border-y border-line bg-slate-50/70">
+              <th className="text-overline px-5 py-2.5 text-left text-ink-400 sm:px-6">{firstColumn}</th>
+              {roles.map((r) => (
+                <th key={r} className="px-2 py-2.5 text-center">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.06em] text-ink-500 uppercase">
+                    <span className={cn("size-1.5 rounded-full", ROLE_DOT[r])} aria-hidden />
+                    {ROLE_LABELS[r]}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((row) => (
+              <tr key={row.key} className="transition-colors hover:bg-slate-50/60">
+                <td className="px-5 py-3 font-medium text-ink-700 sm:px-6">{row.label}</td>
+                {roles.map((r) => (
+                  <td key={r} className="px-2 py-3 text-center">
+                    {row.allowed(r) ? (
+                      <span className="mx-auto flex size-6 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-1 ring-sage-100 ring-inset">
+                        <Check className="size-3.5" strokeWidth={2.75} aria-label="Allowed" />
+                      </span>
+                    ) : (
+                      <span className="mx-auto flex size-6 items-center justify-center rounded-full text-slate-300">
+                        <Minus className="size-3.5" aria-label="Not allowed" />
+                      </span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

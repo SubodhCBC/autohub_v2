@@ -1,30 +1,31 @@
 "use client";
 
-import { PaymentFields } from "@/components/domain/OrderPanels";
+import { PaymentReview } from "@/components/domain/PaymentReview";
+import { ActionFlow } from "@/components/domain/ActionFlow";
+import { stepCopy } from "@/components/domain/stepCopy";
 import { NoAccess } from "./NoAccess";
 import { can } from "@/domain/permissions";
-import { ACTIONS, billingOf } from "@/domain/workflow";
+import { ACTIONS, statusOf } from "@/domain/workflow";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
-import { CircleCheck, CircleDollarSign, CirclePause, Download, FileText, ReceiptText } from "lucide-react";
+import { ArrowRight, CircleCheck, CircleDollarSign, CirclePause, Download, ReceiptText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
-import { Modal } from "@/components/ui/Modal";
+import { Button, buttonClasses, Field, Textarea } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PaymentBadge } from "@/components/domain/badges";
+import { StatusBadge } from "@/components/domain/badges";
 import { vehicleName } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
-import { money, moneyCompact, relative } from "@/lib/format";
+import { money, moneyCompact, moneyExact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
-type Filter = "to_invoice" | "awaiting" | "held" | "cleared";
+type Filter = "awaiting" | "held" | "cleared";
 type Run = ReturnType<typeof useWorkspace>["run"];
 
 const total = (o: Order) => o.invoice?.total ?? o.charges.reduce((s, c) => s + c.amount, 0);
@@ -38,27 +39,28 @@ export function FinancePage() {
 
 function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: Run }) {
   const live = useRecentlyChanged();
-  const [filter, setFilter] = useState<Filter>("to_invoice");
+  const [filter, setFilter] = useState<Filter>("awaiting");
   const [q, setQ] = useState("");
-  const [posting, setPosting] = useState<Order | null>(null);
-  const [invoiceNo, setInvoiceNo] = useState("");
   const [holding, setHolding] = useState<Order | null>(null);
   const [paying, setPaying] = useState<Order | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payRef, setPayRef] = useState("");
+  const [payNote, setPayNote] = useState("");
   const [holdReason, setHoldReason] = useState("");
+  const [resuming, setResuming] = useState<Order | null>(null);
 
-  // Invoice and payment steps are workflow actions — the same table the order page uses.
-  const isFinance = ACTIONS.post_invoice.roles.includes(user.role);
+  // Payment steps are workflow actions — the same table the order page uses.
+  const isFinance = ACTIONS.record_payment.roles.includes(user.role);
   const groups: Record<Filter, Order[]> = {
-    to_invoice: db.orders.filter((o) => o.stage === "invoice_requested"),
-    awaiting: db.orders.filter((o) => o.paymentStatus === "awaiting"),
+    // With Finance and not on hold: invoice to raise, payment to record, or payment to clear.
+    awaiting: db.orders.filter((o) => o.stage === "awaiting_payment" && o.paymentStatus !== "held"),
     held: db.orders.filter((o) => o.paymentStatus === "held"),
     cleared: db.orders.filter((o) => o.paymentStatus === "cleared"),
   };
   const sum = (list: Order[]) => list.reduce((s, o) => s + (o.invoice?.balance ?? total(o)), 0);
   const now = useNow();
-  const cleared30 = groups.cleared.filter((o) => now - Date.parse(o.updatedAt) < 30 * 86_400_000);
+  const paidAt = (o: Order) => o.invoice?.payments?.at(-1)?.at ?? o.updatedAt;
+  const cleared30 = groups.cleared.filter((o) => now - Date.parse(paidAt(o)) < 30 * 86_400_000);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -66,43 +68,29 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
       .filter((o) =>
         !term
           ? true
-          : [o.id, o.customer.name, o.invoice?.invoiceNo, o.invoice?.instructionId, vehicleName(o)].some((v) => v?.toLowerCase().includes(term)),
+          : [o.id, o.customer.name, o.invoice?.invoiceNo, o.billing?.po?.number, vehicleName(o)].some((v) => v?.toLowerCase().includes(term)),
       )
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, filter, q]);
   const paged = usePaged(rows);
 
-  function openPost(o: Order) {
-    setPosting(o);
-    setInvoiceNo(`INV-${Number(o.id.slice(3)) + 40000}`);
-  }
-
-  function confirmPost() {
-    if (posting && run("post_invoice", posting.id, { invoiceNo: invoiceNo.trim() }, "Invoice recorded")) setPosting(null);
-  }
-
   function openPay(o: Order) {
     setPaying(o);
     setPayAmount(String(o.invoice?.balance ?? ""));
     setPayRef("");
+    setPayNote("");
   }
 
-  function confirmPay() {
-    if (paying && run("record_payment", paying.id, { amount: Number(payAmount), reference: payRef.trim() }, "Payment recorded")) setPaying(null);
-  }
-
-  function confirmHold() {
-    if (holding && run("hold_payment", holding.id, { reason: holdReason.trim() }, "Payment on hold")) {
-      setHolding(null);
-      setHoldReason("");
-    }
-  }
+  // Each step runs review → confirm → done (ActionFlow); the success screen replaces the toast.
+  const confirmPay = () => !!paying && run("record_payment", paying.id, { amount: Number(payAmount), reference: payRef.trim(), reason: payNote.trim() || undefined });
+  const confirmHold = () => !!holding && run("hold_payment", holding.id, { reason: holdReason.trim() });
+  const confirmResume = () => !!resuming && run("resume_payment", resuming.id);
 
   function exportCsv() {
     downloadCsv(`autohub-invoices-${filter}.csv`, [
-      ["Order", "Instruction", "Ledger invoice", "Customer", "Vehicle", "Total (NZD)", "Balance (NZD)", "Payment status"],
-      ...rows.map((o) => [o.id, o.invoice?.instructionId, o.invoice?.invoiceNo, o.customer.name, vehicleName(o), total(o), o.invoice?.balance ?? total(o), o.paymentStatus]),
+      ["Order", "PO", "Invoice", "Customer", "Vehicle", "Total (NZD)", "Balance (NZD)", "Status"],
+      ...rows.map((o) => [o.id, o.billing?.po?.number, o.invoice?.invoiceNo, o.customer.name, vehicleName(o), total(o), o.invoice?.balance ?? total(o), o.paymentStatus]),
     ]);
   }
 
@@ -118,7 +106,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="To invoice" value={moneyCompact(sum(groups.to_invoice))} icon={<FileText />} tone="neutral" />
+        <StatCard label="Awaiting payment" value={groups.awaiting.length} icon={<ReceiptText />} tone="neutral" />
         <StatCard label="Unpaid" value={moneyCompact(sum(groups.awaiting))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="brand" />
         <StatCard label="Paid · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
@@ -133,27 +121,26 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
               paged.setPage(1);
             }}
             items={[
-              { value: "to_invoice", label: "To invoice", count: groups.to_invoice.length },
-              { value: "awaiting", label: "Unpaid", count: groups.awaiting.length },
-              { value: "held", label: "On hold", count: groups.held.length },
-              { value: "cleared", label: "Paid", count: groups.cleared.length },
+              { value: "awaiting", label: "Awaiting payment", count: groups.awaiting.length },
+              { value: "held", label: "Payment on hold", count: groups.held.length },
+              { value: "cleared", label: "Payment cleared", count: groups.cleared.length },
             ]}
           />
         }
         toolbar={
           <>
-            <TableSearch value={q} onChange={setQ} placeholder="Search invoice, customer, order…" />
+            <TableSearch value={q} onChange={setQ} placeholder="Search PO, invoice, customer, order…" />
           </>
         }
-        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="invoices" />}
+        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="POs" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ReceiptText />} title="Nothing to show" description="No invoices in this view." />
+          <EmptyState icon={<ReceiptText />} title="Nothing to show" description="No POs in this view." />
         ) : (
           <Table>
             <THead>
               <tr>
-                <TH>Invoice</TH>
+                <TH>PO / invoice</TH>
                 <TH>Customer</TH>
                 <TH>Order</TH>
                 <TH align="right">Total</TH>
@@ -166,8 +153,8 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
               {paged.items.map((o) => (
                 <TR key={o.id} highlight={live.has(o.id)}>
                   <TD>
-                    <p className="font-medium text-ink-800">{o.invoice?.invoiceNo ?? "Not yet posted"}</p>
-                    <p className="text-caption">{o.invoice?.instructionId}</p>
+                    <p className="font-medium text-ink-800">{o.billing?.po?.number ?? o.invoice?.instructionId}</p>
+                    <p className="text-caption">{o.invoice?.invoiceNo ?? "Invoice not generated yet"}</p>
                   </TD>
                   <TD>
                     <p className="text-ink-700">{o.customer.name}</p>
@@ -180,30 +167,28 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                     <p className="text-caption">{vehicleName(o)}</p>
                   </TD>
                   <TD align="right" className="font-medium text-ink-800">
-                    {money(total(o))}
+                    {moneyExact(total(o))}
                   </TD>
-                  <TD align="right">{money(o.invoice?.balance ?? total(o))}</TD>
-                  <TD><PaymentBadge status={o.paymentStatus} /></TD>
+                  <TD align="right">{moneyExact(o.invoice?.balance ?? total(o))}</TD>
+                  <TD><StatusBadge order={o} /></TD>
                   <TD align="right">
-                    {isFinance && o.stage === "invoice_requested" ? (
-                      <Button size="sm" onClick={() => openPost(o)}>
-                        Create invoice
+                    {isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
+                      <Link href={`/queue/${o.id}`} className={buttonClasses("primary", "sm")}>
+                        {statusOf(o).key === "invoice_pending" ? ACTIONS.generate_invoice.label : ACTIONS.clear_payment.label} <ArrowRight />
+                      </Link>
+                    ) : isFinance && o.stage === "awaiting_payment" && o.paymentStatus === "held" ? (
+                      <Button size="sm" onClick={() => setResuming(o)}>
+                        {ACTIONS.resume_payment.label}
                       </Button>
-                    ) : isFinance && o.stage === "invoiced" ? (
+                    ) : isFinance && o.stage === "awaiting_payment" ? (
                       <div className="flex justify-end gap-2">
-                        {o.paymentStatus !== "held" && (
-                          <Button size="sm" variant="secondary" onClick={() => setHolding(o)}>
-                            Put on hold
-                          </Button>
-                        )}
+                        <Button size="sm" variant="secondary" onClick={() => setHolding(o)}>
+                          Put on hold
+                        </Button>
                         <Button size="sm" variant="success" onClick={() => openPay(o)}>
                           Record payment
                         </Button>
                       </div>
-                    ) : isFinance && o.stage === "paid" && billingOf(o).status === "po_approved" ? (
-                      <Button size="sm" onClick={() => run("clear_for_dispatch", o.id, undefined, "Ready for release — the team is notified")}>
-                        {ACTIONS.clear_for_dispatch.label}
-                      </Button>
                     ) : (
                       <span className="text-caption">{relative(o.updatedAt)}</span>
                     )}
@@ -215,73 +200,54 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
         )}
       </TableCard>
 
-      <Modal
-        open={!!posting}
-        onClose={() => setPosting(null)}
-        title="Record ledger invoice"
-        description={posting ? `${posting.invoice?.instructionId} · ${posting.customer.name} · ${money(total(posting))}` : undefined}
-        icon={<ReceiptText />}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPosting(null)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmPost} disabled={!invoiceNo.trim()}>
-              Create invoice
-            </Button>
-          </>
-        }
-      >
-        <Field label="Interim ledger invoice number" required hint="Entered after the invoice is posted in the interim ledger. Used for daily reconciliation.">
-          <Input value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} />
-        </Field>
-      </Modal>
-
-      <Modal
+      <ActionFlow
         open={!!paying}
         onClose={() => setPaying(null)}
         title="Record payment"
-        description={paying ? `${paying.invoice?.invoiceNo ?? paying.id} · ${paying.customer.name}` : undefined}
+        size="xl"
+        description={paying ? `${paying.billing?.po?.number ?? paying.id} · ${paying.customer.name}` : undefined}
         icon={<ReceiptText />}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPaying(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="success"
-              onClick={confirmPay}
-              disabled={!(Number(payAmount) > 0) || Number(payAmount) > (paying?.invoice?.balance ?? 0) + 0.005 || !payRef.trim()}
-            >
-              Record payment
-            </Button>
-          </>
-        }
+        reviewLabel="Record payment"
+        reviewVariant="success"
+        reviewDisabled={!(Number(payAmount) > 0) || Number(payAmount) > (paying?.invoice?.balance ?? 0) + 0.005 || !payRef.trim()}
+        copy={paying ? stepCopy("record_payment", paying, { amount: Number(payAmount) || 0, reference: payRef }) : null}
+        onConfirm={confirmPay}
       >
-        {paying && <PaymentFields balance={paying.invoice?.balance ?? 0} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} />}
-      </Modal>
+        {paying && <PaymentReview db={db} order={paying} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} note={payNote} onNote={setPayNote} />}
+      </ActionFlow>
 
-      <Modal
+      <ActionFlow
+        open={!!resuming}
+        onClose={() => setResuming(null)}
+        title="Resume payment"
+        description={resuming ? `${resuming.billing?.po?.number ?? resuming.id} · ${resuming.customer.name} · ${money(resuming.invoice?.balance ?? total(resuming))} outstanding` : undefined}
+        icon={<ReceiptText />}
+        reviewLabel="Resume payment"
+        copy={resuming ? stepCopy("resume_payment", resuming) : null}
+        onConfirm={confirmResume}
+      >
+        <p className="text-[13.5px] text-ink-700">The hold is lifted and the PO is back in Awaiting payment, ready to record the payment.</p>
+      </ActionFlow>
+
+      <ActionFlow
         open={!!holding}
-        onClose={() => setHolding(null)}
-        title="Place payment on hold"
+        onClose={() => {
+          setHolding(null);
+          setHoldReason("");
+        }}
+        title="Put payment on hold"
         description={holding ? `${holding.id} · ${holding.customer.name} · ${money(holding.invoice?.balance ?? total(holding))}` : undefined}
         icon={<ReceiptText />}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setHolding(null)}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={confirmHold} disabled={!holdReason.trim()}>
-              Place on hold
-            </Button>
-          </>
-        }
+        reviewLabel="Put on hold"
+        reviewVariant="danger"
+        reviewDisabled={!holdReason.trim()}
+        copy={holding ? stepCopy("hold_payment", holding, { reason: holdReason }) : null}
+        onConfirm={confirmHold}
       >
-        <Field label="Reason" required hint="Recorded in the audit trail with your name and the time. A held payment blocks release.">
+        <Field label="Reason" required hint="Recorded in the audit trail with your name and the time. Resume the payment once it is sorted out.">
           <Textarea value={holdReason} onChange={(e) => setHoldReason(e.target.value)} placeholder="e.g. Payment received short" />
         </Field>
-      </Modal>
+      </ActionFlow>
     </>
   );
 }

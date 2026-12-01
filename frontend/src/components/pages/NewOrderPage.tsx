@@ -14,11 +14,12 @@ import { Button, buttonClasses, Checkbox, Field, Input, Select, Textarea } from 
 import { toast } from "@/components/ui/Toast";
 import { EvidenceSlot, toEvidence } from "@/components/domain/EvidenceSlot";
 import { NoAccess } from "./NoAccess";
-import { BulkUpload, CsvDropZone, UploadResult, useCsvUpload } from "./ImportOrdersPage";
+import { BulkUpload, CsvDropZone, RecentUploads, UploadProblemCard, useCsvUpload } from "./ImportOrdersPage";
 import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
 import { buildOrderInput, fieldErrors, isRequired, isYes, matchCustomer, ORDER_FIELDS, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
-import { captureOrder } from "@/store/db";
+import { captureOrderToPoQueue, captureOrderWithException } from "@/store/db";
+import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { sampleOrder } from "@/mocks/sampleOrder";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Evidence } from "@/types/domain";
@@ -95,11 +96,10 @@ function CreateOrder({ db, user, initialMode }: { db: Database; user: SessionUse
 
 /**
  * Choice screen: Create order (opens the form) beside Bulk upload, whose card
- * takes the CSV directly. Upload results show under the cards.
+ * takes the CSV directly. A processed file opens its result page; a refused one shows why here.
  */
 function ChoiceScreen({ db, user, onManual }: { db: Database; user: SessionUser; onManual: () => void }) {
-  const { batchId, busy, upload } = useCsvUpload(user);
-  const batch = batchId ? db.imports?.find((x) => x.id === batchId) : undefined;
+  const { busy, upload, problem, clearProblem } = useCsvUpload(user);
   const importOpen = db.settings.integrations.file_import !== "disabled";
 
   return (
@@ -125,7 +125,8 @@ function ChoiceScreen({ db, user, onManual }: { db: Database; user: SessionUser;
           <CsvDropZone open={importOpen} busy={busy} onPick={upload} className="h-full" />
         </ChoiceCard>
       </div>
-      {batch && <UploadResult db={db} user={user} batch={batch} />}
+      {problem && <UploadProblemCard problem={problem} onClose={clearProblem} />}
+      <RecentUploads db={db} />
     </div>
   );
 }
@@ -166,7 +167,7 @@ const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
 const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), currency: "¥", origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND", stock_check: "no" };
 
-type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stockCheck: boolean };
+type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string };
 
 /** Shown after Create order: what was created, where it went, and what to do next. */
 function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: () => void; onNew: () => void }) {
@@ -194,7 +195,7 @@ function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: 
             ["Vehicle", c.vehicle],
             ["Chassis / VIN", c.vin],
             ["Customer", c.customer],
-            ["Next step", c.stockCheck ? "Confirm the details in your queue · stock check sent to the Maker-Checker" : "Confirm the details in your queue"],
+            ["Next step", c.stopped ? "In Price & PO — fix the exception first, then price it and generate the PO" : "In Price & PO — set the price breakdown and generate the PO"],
           ].map(([label, value]) => (
             <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
               <dt className="shrink-0 text-ink-400">{label}</dt>
@@ -215,7 +216,7 @@ function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: 
           Create another order
         </Button>
         <Button size="lg" rightIcon={<ArrowRight />} onClick={onView}>
-          Open in my queue
+          Open in Price & PO
         </Button>
       </footer>
     </motion.section>
@@ -224,17 +225,20 @@ function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: 
 
 function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
+  const { run } = useWorkspace();
+  const [raising, setRaising] = useState(false);
   const vessels = useMemo(() => [...new Set(db.orders.map((o) => o.voyage.vessel))].sort(), [db]);
   const [data, setData] = useState<Record<string, string>>({ ...DEFAULTS, vessel: vessels[0] ?? "" });
   const [files, setFiles] = useState<{ export_certificate: Evidence | null; biosecurity: Evidence | null }>({ export_certificate: null, biosecurity: null });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
-  /** Current step: 0–4 are the sections (CSV order), 5 is Review. */
+  /** Current step: the sections (CSV order), then Review. Pricing and the PO happen in Price & PO. */
   const [step, setStep] = useState(0);
   const [reached, setReached] = useState(0);
   const [touched, setTouched] = useState<Set<OrderFieldSection>>(new Set());
-  const REVIEW = SECTIONS.length;
+  const PRICE = SECTIONS.length;
+  const REVIEW = PRICE;
 
   const v = (k: string) => (data[k] ?? "").trim();
   const set = (k: string, value: string) => setData((d) => ({ ...d, [k]: value }));
@@ -303,15 +307,16 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     setSaving(true);
     const actor = { id: user.id, role: user.role };
     const docs = [files.export_certificate, files.biosecurity].filter((d): d is Evidence => !!d);
-    const id = captureOrder(actor, buildOrderInput(db, data, actor, "manual", docs));
+    // The order goes to Price & PO, where the price breakdown is set and the PO generated.
+    const r = captureOrderToPoQueue(actor, buildOrderInput(db, data, actor, "manual", docs));
     // Stay here and confirm, instead of jumping to the order page.
     setCreated({
-      id,
+      id: r.id,
       vehicle: `${v("year")} ${v("make")} ${v("model")}`,
       vin: v("vin").toUpperCase(),
       customer: v("customer_name"),
       exceptions: willRaise,
-      stockCheck: isYes(data.stock_check),
+      stopped: r.stopped,
     });
     setSaving(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -426,9 +431,12 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
 
   if (created) return <CreatedCard created={created} onView={() => router.push(`/queue/${created.id}`)} onNew={startNew} />;
 
-  const steps = [...SECTIONS.map((sec) => ({ label: SECTION_LABEL[sec], icon: SECTION_ICON[sec] })), { label: "Review", icon: <ClipboardCheck /> }];
-  const isBad = (i: number) => i < REVIEW && (submitted || touched.has(SECTIONS[i])) && sectionErrors(SECTIONS[i]) > 0;
-  const isDone = (i: number) => i !== step && i <= reached && i < REVIEW && !sectionErrors(SECTIONS[i]);
+  const steps = [
+    ...SECTIONS.map((sec) => ({ label: SECTION_LABEL[sec], icon: SECTION_ICON[sec] })),
+    { label: "Review", icon: <ClipboardCheck /> },
+  ];
+  const isBad = (i: number) => i < PRICE && (submitted || touched.has(SECTIONS[i])) && sectionErrors(SECTIONS[i]) > 0;
+  const isDone = (i: number) => i !== step && i <= reached && i < PRICE && !sectionErrors(SECTIONS[i]);
   const pct = (step / (steps.length - 1)) * 100;
 
   return (
@@ -516,7 +524,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
           </Button>
         </header>
 
-        {step < REVIEW ? (
+        {step < PRICE ? (
           <div className={cn("grid gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7", SECTIONS[step] !== "evidence" && "xl:grid-cols-3")}>{fieldsOf(SECTIONS[step])}</div>
         ) : (
           <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
@@ -574,6 +582,10 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             Back
           </Button>
           <div className="flex items-center gap-3">
+            {/* Found an error or something missing? Save the order with an exception instead. */}
+            <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
+              Raise exception
+            </Button>
             {step < REVIEW && <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>}
             {step < REVIEW ? (
               <Button size="lg" rightIcon={<ArrowRight />} onClick={next}>
@@ -587,6 +599,29 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
           </div>
         </footer>
       </motion.section>
+
+      <RaiseExceptionModal
+        db={db}
+        open={raising}
+        onClose={() => setRaising(false)}
+        run={run}
+        actorId={user.id}
+        subject={`New order${v("vin") ? ` · ${v("vin").toUpperCase()}` : ""}${v("customer_name") ? ` · ${v("customer_name")}` : ""} — saved with what's filled in so far`}
+        onRaise={(ex) => {
+          const actor = { id: user.id, role: user.role };
+          const docs = [files.export_certificate, files.biosecurity].filter((d): d is Evidence => !!d);
+          try {
+            const id = captureOrderWithException(actor, buildOrderInput(db, data, actor, "manual", docs), ex);
+            toast.success("Order saved with an exception", `${id} · sent to ${ex.ownerRole === "employee" ? "Employee" : ex.ownerRole === "finance" ? "Finance" : "Checker"}`);
+            startNew();
+            router.push("/exceptions");
+            return true;
+          } catch (e) {
+            toast.error("Couldn't save the order", e instanceof Error ? e.message : String(e));
+            return false;
+          }
+        }}
+      />
     </div>
   );
 }

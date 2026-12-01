@@ -10,7 +10,7 @@ import { LiveIndicator } from "./LiveSync";
 
 /** Square icon control — menu toggle and notifications. */
 const iconControl =
-  "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-[0_2px_8px_rgba(0,0,0,0.03)] transition-all duration-300 ease-spring hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 active:scale-95 focus-visible:ring-2 focus-visible:ring-brand-600/30 focus-visible:outline-none";
+  "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200/80 bg-white text-ink-600 shadow-[0_1px_2px_rgb(16_24_40/0.05)] transition-all duration-300 ease-spring hover:border-slate-300 hover:text-ink-900 hover:shadow-[0_4px_12px_-4px_rgb(16_24_40/0.15)] active:scale-95 focus-visible:shadow-focus focus-visible:outline-none";
 
 export function TopBar() {
   const { toggleCollapsed, setMobileOpen } = useSidebar();
@@ -34,7 +34,9 @@ export function TopBar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center gap-3 border-b border-line bg-white/95 px-4 shadow-[0_1px_2px_rgb(17_19_24/0.03),0_10px_24px_-18px_rgb(17_19_24/0.18)] backdrop-blur-xl sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center gap-3 border-b border-slate-200/70 bg-white/75 px-4 shadow-[0_8px_24px_-20px_rgb(11_22_40/0.35)] backdrop-blur-xl backdrop-saturate-150 sm:px-6 lg:px-8">
+      {/* Brand hairline fading out from the sidebar edge */}
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-[-1px] h-px bg-gradient-to-r from-brand-500/70 via-brand-300/30 to-transparent" />
       <button
         onClick={toggleMenu}
         aria-label="Toggle navigation"
@@ -46,21 +48,22 @@ export function TopBar() {
       <button
         onClick={() => setSearchOpen(true)}
         aria-label="Search (Ctrl K)"
-        className="group relative flex h-10 w-full max-w-[200px] cursor-text items-center rounded-xl border border-slate-200 bg-slate-50 pr-2 pl-3.5 text-left hover:bg-white transition-all duration-300 ease-spring select-none hover:border-slate-300 hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] focus-visible:ring-2 focus-visible:ring-brand-600/30 focus-visible:outline-none xs:max-w-[240px] sm:max-w-[340px] md:max-w-[420px] lg:max-w-[480px]"
+        className="group relative flex h-10 w-full max-w-[200px] cursor-text items-center rounded-xl border border-slate-200/80 bg-slate-50/80 pr-1.5 pl-3.5 text-left shadow-[inset_0_1px_2px_rgb(16_24_40/0.04)] transition-all duration-300 ease-spring select-none hover:border-slate-300 hover:bg-white hover:shadow-[0_6px_18px_-8px_rgb(16_24_40/0.18)] focus-visible:shadow-focus focus-visible:outline-none xs:max-w-[240px] sm:max-w-[340px] md:max-w-[420px] lg:max-w-[480px]"
       >
-        <Search className="size-[18px] shrink-0 text-slate-400 transition-colors duration-300 group-hover:text-brand-600" />
-        <span className="min-w-0 flex-1 truncate px-3 text-sm text-slate-400">Search…</span>
-        <span className="hidden items-center gap-1 rounded-md bg-brand-50 px-2 py-1 text-[10px] font-bold tracking-[0.06em] text-brand-700 sm:flex">
+        <Search className="size-[18px] shrink-0 text-ink-400 transition-colors duration-300 group-hover:text-brand-600" />
+        <span className="min-w-0 flex-1 truncate px-3 text-[13.5px] text-ink-400">Search orders, chassis, customers…</span>
+        <span className="hidden items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-bold tracking-[0.08em] text-ink-400 sm:flex">
           <Globe className="size-3" />
           GLOBAL
         </span>
-        <kbd className="ml-1.5 hidden rounded-md border border-line bg-slate-50 px-1.5 py-1 font-sans text-[10px] font-semibold text-ink-500 sm:block">
+        <kbd className="ml-1 hidden items-center rounded-lg border border-slate-200 bg-white px-2 py-1 font-sans text-[10.5px] font-semibold text-ink-500 shadow-[0_1px_0_rgb(16_24_40/0.08)] sm:flex">
           Ctrl K
         </kbd>
       </button>
 
       <div className="ml-auto flex items-center gap-3">
         <LiveIndicator className="hidden sm:inline-flex" />
+        <span aria-hidden className="hidden h-6 w-px bg-slate-200 sm:block" />
         <NotificationsMenu className={cn(iconControl, "rounded-full")} />
       </div>
 

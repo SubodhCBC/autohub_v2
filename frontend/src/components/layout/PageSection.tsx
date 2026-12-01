@@ -1,5 +1,7 @@
+"use client";
+
 import { cardPadding, cardSurface } from "@/lib/surfaces";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 /** Intro row under the header: heading and actions. */
@@ -13,22 +15,26 @@ export function PageIntro({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between", className)}>
+    <div className={cn("mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
       <div className="min-w-0">
-        <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.03em] text-ink-900">{title}</h2>
+        <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">{title}</h2>
+        <span className="mt-2 block h-[3px] w-10 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" aria-hidden />
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-/** White card that hosts a toolbar + table + pagination footer. */
+/**
+ * White card that hosts a filter bar + table + pagination footer. Every table
+ * page uses it, so they share one header: status filters (segmented) on the
+ * left, search and tools on the right, on a soft tinted bar.
+ */
 export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNode; toolbar?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <section className={cardSurface}>
-      {/* One bar: status filters on the left, search and tools on the right */}
       {(tabs || toolbar) && (
-        <div className="flex flex-col gap-2.5 border-b border-line px-3 py-2.5 sm:px-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="relative flex flex-col gap-3 border-b border-line bg-gradient-to-b from-slate-50/80 to-white px-5 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           {tabs && <div className="min-w-0 flex-1">{tabs}</div>}
           {toolbar && <div className={cn("flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center lg:justify-end", !tabs && "lg:w-full lg:justify-between")}>{toolbar}</div>}
         </div>
@@ -39,32 +45,38 @@ export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNod
   );
 }
 
-/** Panel card with a title row. */
+/**
+ * Panel card: a tinted title bar (with a small brand accent) above the body.
+ * `flush` drops the body padding for edge-to-edge content such as tables.
+ */
 export function Panel({
   title,
   action,
+  flush,
   className,
   children,
 }: {
   title: ReactNode;
   action?: ReactNode;
+  flush?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <section className={cn(cardSurface, cardPadding, className)}>
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="text-section-title">{title}</h3>
+    <section className={cn(cardSurface, "flex flex-col", className)}>
+      <div className="flex min-h-14 items-center justify-between gap-4 border-b border-line bg-gradient-to-b from-slate-50/80 to-white px-5 py-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="h-4 w-1 shrink-0 rounded-full bg-gradient-to-b from-brand-400 to-brand-600" aria-hidden />
+          <h3 className="text-section-title truncate">{title}</h3>
         </div>
         {action}
       </div>
-      {children}
+      <div className={cn("flex-1", !flush && cardPadding)}>{children}</div>
     </section>
   );
 }
 
-/** Search box for table toolbars. */
+/** Search box for table toolbars: press "/" to jump into it, × to clear. */
 export function TableSearch({
   value,
   onChange,
@@ -74,8 +86,20 @@ export function TableSearch({
   onChange: (v: string) => void;
   placeholder: string;
 }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      e.preventDefault();
+      ref.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <label className="relative block w-full lg:w-64">
+    <label className="group/search relative block w-full lg:w-72">
       <span className="sr-only">{placeholder}</span>
       <svg
         className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400"
@@ -90,12 +114,33 @@ export function TableSearch({
         <path d="m20 20-3.5-3.5" />
       </svg>
       <input
+        ref={ref}
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && (value ? onChange("") : e.currentTarget.blur())}
         placeholder={placeholder}
-        className="h-9 w-full rounded-full border border-line bg-white pr-3 pl-9 text-[13px] text-ink-900 transition-[border-color,box-shadow] placeholder:text-slate-400 hover:border-line-strong focus:border-brand-500 focus:shadow-focus focus:outline-none"
+        className="h-9 w-full rounded-full border border-line bg-white pr-10 pl-9 text-[13px] text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] placeholder:text-slate-400 hover:border-line-strong focus:border-brand-500 focus:shadow-focus focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
+      {value ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            onChange("");
+            ref.current?.focus();
+          }}
+          className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-ink-700"
+        >
+          <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      ) : (
+        <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[10.5px] leading-[18px] font-medium text-slate-400 group-focus-within/search:hidden sm:block">
+          /
+        </kbd>
+      )}
     </label>
   );
 }

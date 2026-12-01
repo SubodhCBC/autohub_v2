@@ -5,36 +5,43 @@
  * The NestJS service will implement the same table server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Approval, AuditEvent, Billing, Database, Evidence, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
-import { breakdownOf, QUOTE_VALID_DAYS, quoteLines, quoteProblem, type QuoteInput } from "./pricing";
+import type { Approval, AuditEvent, Database, Evidence, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
+import { chargesOnlyBreakdown, DEFAULT_TERMS, invoiceDueAt } from "./pricing";
 import { valueNzdOf } from "./orderFields";
 
 /**
- * Autohub status glossary. Every screen shows ONE plain order status
- * (`statusOf`), which says whose turn it is. It's built from the stage, billing
- * and payment fields, so every role sees the same thing at the same moment.
+ * Autohub status glossary. Every screen shows ONE order status (`statusOf`),
+ * which says whose turn it is. It's derived from the stored stage and payment
+ * fields only, so every role and every open tab sees the same name at the same
+ * moment (changes sync live through the shared store).
  *
- * Status:  New order → Set price → (Price approval) → Quote → With customer → Send for invoice
- *          → Invoicing → Awaiting payment → Payment received → Ready for release
- *          → Release approval → Delivery → Out for delivery → Delivered → Completed
- * Steps:   Order · Price · Quote · Payment · Release · Delivery   (STATUS_STEPS, the progress bar)
- * Payment: Not invoiced · Unpaid · Paid · On hold          (components/domain/badges)
- * Stock:   In stock · Not in stock · Stock check pending · Stock found · Stock not found  (OrderPanels › StockBadge)
+ *   Draft → Pricing → Invoice pending → Awaiting payment (⇄ Payment on hold)
+ *   → Payment received → Payment cleared
+ *   → Under clearance (⇄ Clearance on hold) → Cleared for release → Released
+ *
+ *   Employee: Draft, Pricing (Generate PO), Payment cleared (Request release),
+ *             Clearance on hold (fix + Resubmit), Cleared for release (Release vehicle)
+ *   Finance:  Invoice pending (Generate invoice — raised from the PO and sent to
+ *             the customer), Awaiting payment (Record payment), Payment received
+ *             (Clear payment — updates the ledger and hands over to the employee),
+ *             Payment on hold (Resume)
+ *   Checker:  Under clearance (Approve clearance / Put on hold / Raise exception)
+ *
+ * Steps (progress bar): Order · Price · Payment · Clearance · Release
+ * Payment badge:        Not billed · Unpaid · Paid · On hold   (components/domain/badges)
  *
  * A role's main buttons only unlock when the status is theirs (`STATUS_GATE`
  * in canRun), so nobody can act before the role in front of them has finished.
  */
 export const STAGES: { id: OrderStage; label: string; short: string; owner: Role }[] = [
-  { id: "captured", label: "New order", short: "New order", owner: "employee" },
-  { id: "validated", label: "Set price", short: "Set price", owner: "employee" },
-  { id: "charges_review", label: "Price approval", short: "Price approval", owner: "checker" },
-  { id: "priced", label: "Quote", short: "Quote", owner: "finance" },
-  { id: "invoice_requested", label: "Invoicing", short: "Invoicing", owner: "finance" },
-  { id: "invoiced", label: "Awaiting payment", short: "Awaiting payment", owner: "finance" },
-  { id: "paid", label: "Payment received", short: "Payment received", owner: "finance" },
-  { id: "release_review", label: "Release approval", short: "Release approval", owner: "checker" },
-  { id: "released", label: "Delivery", short: "Delivery", owner: "employee" },
-  { id: "delivered", label: "Delivered", short: "Delivered", owner: "employee" },
+  { id: "draft", label: "Draft", short: "Draft", owner: "employee" },
+  { id: "pricing", label: "Pricing", short: "Pricing", owner: "employee" },
+  { id: "awaiting_payment", label: "Awaiting payment", short: "Awaiting payment", owner: "finance" },
+  { id: "payment_cleared", label: "Payment cleared", short: "Payment cleared", owner: "employee" },
+  { id: "clearance", label: "Under clearance", short: "Under clearance", owner: "checker" },
+  { id: "clearance_hold", label: "Clearance on hold", short: "Clearance on hold", owner: "employee" },
+  { id: "cleared", label: "Cleared for release", short: "Cleared", owner: "employee" },
+  { id: "released", label: "Released", short: "Released", owner: "employee" },
 ];
 
 export const STAGE_INDEX = Object.fromEntries(STAGES.map((s, i) => [s.id, i])) as Record<OrderStage, number>;
@@ -42,77 +49,51 @@ export const stageMeta = (id: OrderStage) => STAGES[STAGE_INDEX[id]];
 
 export type ActionId =
   | "validate"
-  | "submit_charges"
-  | "approve_charges"
-  | "reject_charges"
-  | "request_invoice"
-  | "post_invoice"
+  | "edit_charges"
+  | "generate_po"
+  | "generate_invoice"
   | "record_payment"
+  | "clear_payment"
   | "hold_payment"
+  | "resume_payment"
   | "request_release"
   | "approve_release"
-  | "reject_release"
-  | "issue_delivery"
-  | "confirm_delivery"
-  | "request_funding_exception"
-  | "approve_funding_exception"
-  | "reject_funding_exception"
+  | "hold_release"
+  | "resubmit_release"
+  | "release_vehicle"
   | "approve_change"
   | "reject_change"
+  | "confirm_stock_found"
+  | "confirm_stock_not_found"
   | "attach_evidence"
-  | "verify_billing"
-  | "create_quote"
-  | "generate_po"
-  | "clear_for_dispatch"
-  | "request_stock_check"
-  | "confirm_stock_matched"
-  | "confirm_stock_unmatched"
   | "resolve_exception"
-  | "raise_exception"
-  | "edit_charges"
-  | "cancel_order"
-  | "request_cancellation"
-  | "approve_cancellation"
-  | "reject_cancellation";
+  | "raise_exception";
 
 type ActionRule = { roles: Role[]; from?: OrderStage[]; label: string };
 
 /** Who may do what, and from which stage. */
 export const ACTIONS: Record<ActionId, ActionRule> = {
-  validate: { roles: ["employee"], from: ["captured"], label: "Confirm details" },
-  submit_charges: { roles: ["employee"], from: ["validated"], label: "Submit price" },
-  approve_charges: { roles: ["checker"], from: ["charges_review"], label: "Approve price" },
-  reject_charges: { roles: ["checker"], from: ["charges_review"], label: "Return price" },
-  request_invoice: { roles: ["employee"], from: ["priced"], label: "Send for invoice" },
-  post_invoice: { roles: ["finance"], from: ["invoice_requested"], label: "Create invoice" },
-  record_payment: { roles: ["finance"], from: ["invoiced"], label: "Record payment" },
-  hold_payment: { roles: ["finance"], from: ["invoiced"], label: "Put payment on hold" },
-  request_release: { roles: ["employee"], from: ["paid"], label: "Ask for release" },
-  approve_release: { roles: ["checker"], from: ["release_review"], label: "Approve release" },
-  reject_release: { roles: ["checker"], from: ["release_review"], label: "Return release" },
-  issue_delivery: { roles: ["employee"], from: ["released"], label: "Book delivery" },
-  confirm_delivery: { roles: ["employee"], from: ["released"], label: "Mark delivered" },
-  request_funding_exception: { roles: ["employee"], from: ["invoiced"], label: "Ask to release before payment" },
-  approve_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Approve release before payment" },
-  reject_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Return release before payment" },
+  validate: { roles: ["employee"], from: ["draft"], label: "Confirm details" },
+  // Price & PO works on Draft and Pricing alike: generating the PO also confirms the details.
+  edit_charges: { roles: ["employee"], from: ["draft", "pricing"], label: "Edit price breakdown" },
+  generate_po: { roles: ["employee"], from: ["draft", "pricing"], label: "Generate PO" },
+  generate_invoice: { roles: ["finance"], from: ["awaiting_payment"], label: "Generate invoice" },
+  record_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Record payment" },
+  clear_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Clear payment" },
+  hold_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Put payment on hold" },
+  resume_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Resume payment" },
+  request_release: { roles: ["employee"], from: ["payment_cleared"], label: "Request release" },
+  approve_release: { roles: ["checker"], from: ["clearance"], label: "Approve clearance" },
+  hold_release: { roles: ["checker"], from: ["clearance"], label: "Put on hold" },
+  resubmit_release: { roles: ["employee"], from: ["clearance_hold"], label: "Resubmit for clearance" },
+  release_vehicle: { roles: ["employee"], from: ["cleared"], label: "Release vehicle" },
   approve_change: { roles: ["checker"], label: "Approve change" },
   reject_change: { roles: ["checker"], label: "Return change" },
+  confirm_stock_found: { roles: ["checker"], label: "Stock found" },
+  confirm_stock_not_found: { roles: ["checker"], label: "Stock not found" },
   attach_evidence: { roles: ["employee", "finance"], label: "Document added" },
-  verify_billing: { roles: ["finance"], label: "Check billing" },
-  create_quote: { roles: ["finance"], label: "Create quote" },
-  generate_po: { roles: ["finance"], label: "Send PO to customer" },
-  clear_for_dispatch: { roles: ["finance"], label: "Mark ready for release" },
-  request_stock_check: { roles: ["employee"], label: "Ask for stock check" },
-  confirm_stock_matched: { roles: ["checker"], label: "Stock found" },
-  confirm_stock_unmatched: { roles: ["checker"], label: "Stock not found" },
   resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve" },
   raise_exception: { roles: ["employee", "finance", "checker"], label: "Raise exception" },
-  edit_charges: { roles: ["employee"], from: ["validated"], label: "Edit charges" },
-  // Before an invoice exists the employee cancels directly; after it, the Maker-Checker decides.
-  cancel_order: { roles: ["employee"], from: ["captured", "validated", "charges_review", "priced", "invoice_requested"], label: "Cancel order" },
-  request_cancellation: { roles: ["employee"], from: ["invoiced", "paid", "release_review", "released"], label: "Ask to cancel" },
-  approve_cancellation: { roles: ["checker"], label: "Approve cancellation" },
-  reject_cancellation: { roles: ["checker"], label: "Return cancellation" },
 };
 
 export type Actor = { id: string; role: Role };
@@ -138,7 +119,7 @@ export function isOverride(code: string, amount: number, thresholdPct: number) {
   return amount > rule.max * (1 + t) || amount < rule.min * (1 - t);
 }
 
-/** Re-flag overrides against the current threshold (Admin › Business rules). */
+/** Mark amounts outside the price list (shown as "Off price list"; no approval step). */
 export function flagOverrides(charges: Order["charges"], thresholdPct: number): Order["charges"] {
   return charges.map((c) => ({ code: c.code, label: c.label, amount: c.amount, ...(isOverride(c.code, c.amount, thresholdPct) ? { overridden: true } : {}) }));
 }
@@ -156,72 +137,25 @@ export function blockingExceptions(db: Database, orderId: string) {
 }
 
 /** Actions that must carry a written reason (kept in the audit trail). */
-const NEEDS_REASON: ActionId[] = [
-  "reject_charges",
-  "reject_release",
-  "hold_payment",
-  "resolve_exception",
-  "raise_exception",
-  "request_funding_exception",
-  "reject_funding_exception",
-  "reject_change",
-  "confirm_stock_unmatched",
-];
-
-/* ------------------------------------------------------------ Billing & stock */
-
-/** Stages before charges are approved — a PO can't be raised yet. */
-const PRE_PRICING: OrderStage[] = ["captured", "validated", "charges_review"];
-
-/**
- * Billing status. Records created before the billing track existed get one from
- * their stage, so seeded and older orders keep moving.
- */
-export function billingOf(o: Order): Billing {
-  if (o.billing) return o.billing;
-  const i = STAGE_INDEX[o.stage];
-  if (i < STAGE_INDEX.invoice_requested) return { status: "pending_verification" };
-  if (o.paymentStatus === "cleared" && i >= STAGE_INDEX.paid) return { status: "cleared_for_dispatch" };
-  return { status: "po_approved" };
-}
-
-export const BILLING_LABEL: Record<Billing["status"], string> = {
-  pending_verification: "Billing not checked",
-  verified: "Billing checked",
-  po_sent: "PO with customer",
-  po_approved: "PO approved",
-  po_declined: "PO declined",
-  cleared_for_dispatch: "Cleared by Finance",
-};
-
-/** In stock: landed at the NZ port, or confirmed by a checker. */
-export function inStock(o: Order) {
-  return !!o.voyage.arrivedAt || o.stock?.status === "matched";
-}
+const NEEDS_REASON: ActionId[] = ["hold_payment", "hold_release", "resolve_exception", "raise_exception", "reject_change", "confirm_stock_not_found"];
 
 /* ------------------------------------------------------------ Order status */
 
 export type StatusKey =
-  | "new"
+  | "draft"
   | "pricing"
-  | "price_approval"
-  | "quote"
-  | "customer_approval"
-  | "send_invoice"
-  | "invoicing"
-  | "payment"
+  | "invoice_pending"
+  | "awaiting_payment"
   | "payment_hold"
   | "payment_received"
-  | "release_request"
-  | "release_approval"
-  | "delivery"
-  | "out_for_delivery"
-  | "delivered"
-  | "completed"
-  | "cancelled";
+  | "payment_cleared"
+  | "under_clearance"
+  | "clearance_hold"
+  | "cleared"
+  | "released";
 
-/** Who has the order now. "customer" = waiting on the customer's PO answer. */
-export type StatusOwner = Role | "customer" | "none";
+/** Who has the order now. */
+export type StatusOwner = Role | "none";
 
 export type OrderStatus = {
   key: StatusKey;
@@ -230,84 +164,82 @@ export type OrderStatus = {
   owner: StatusOwner;
   /** What the owner has to do, in one sentence. */
   todo: string;
-  /** Index into STATUS_STEPS (the 6-step progress bar). */
+  /** Index into STATUS_STEPS (the progress bar). */
   step: number;
   tone: "neutral" | "info" | "warning" | "violet" | "brand" | "success" | "danger";
 };
 
-/** The 6 big steps every order goes through. */
-export const STATUS_STEPS = ["Order", "Price", "Quote", "Payment", "Release", "Delivery"] as const;
+/** The 5 big steps every order goes through. */
+export const STATUS_STEPS = ["Order", "Price", "Payment", "Clearance", "Release"] as const;
 
-const S = (key: StatusKey, label: string, owner: StatusOwner, todo: string, step: number, tone: OrderStatus["tone"]): OrderStatus => ({ key, label, owner, todo, step, tone });
+type StatusDef = Omit<OrderStatus, "key">;
+
+/** Every status with its one name — badges, queues, filters and dashboards all read this. */
+export const STATUS: Record<StatusKey, StatusDef> = {
+  draft: { label: "Draft", owner: "employee", todo: "Set the price breakdown, then generate the PO.", step: 0, tone: "neutral" },
+  pricing: { label: "Pricing", owner: "employee", todo: "Set the price breakdown, then generate the PO.", step: 1, tone: "info" },
+  invoice_pending: { label: "Invoice pending", owner: "finance", todo: "Generate the invoice from the PO and send it to the customer.", step: 2, tone: "info" },
+  awaiting_payment: { label: "Awaiting payment", owner: "finance", todo: "Check and record the customer's payment.", step: 2, tone: "warning" },
+  payment_hold: { label: "Payment on hold", owner: "finance", todo: "Sort out the payment, then resume it.", step: 2, tone: "danger" },
+  payment_received: { label: "Payment received", owner: "finance", todo: "Verify the payment and clear it.", step: 2, tone: "violet" },
+  payment_cleared: { label: "Payment cleared", owner: "employee", todo: "Payment is cleared — request the release.", step: 3, tone: "success" },
+  under_clearance: { label: "Under clearance", owner: "checker", todo: "Verify the vehicle details — approve, put on hold or raise an exception.", step: 3, tone: "violet" },
+  clearance_hold: { label: "Clearance on hold", owner: "employee", todo: "Fix what the checker flagged, then resubmit for clearance.", step: 3, tone: "danger" },
+  cleared: { label: "Cleared for release", owner: "employee", todo: "Release the vehicle.", step: 4, tone: "success" },
+  released: { label: "Released", owner: "none", todo: "Vehicle released.", step: 4, tone: "success" },
+};
+
+/** Status keys in lifecycle order (for filters and pipelines). */
+export const STATUS_ORDER = Object.keys(STATUS) as StatusKey[];
+
+const STAGE_STATUS: Record<OrderStage, StatusKey> = {
+  draft: "draft",
+  pricing: "pricing",
+  awaiting_payment: "awaiting_payment",
+  payment_cleared: "payment_cleared",
+  clearance: "under_clearance",
+  clearance_hold: "clearance_hold",
+  cleared: "cleared",
+  released: "released",
+};
 
 /** The one status of an order, as every role sees it. */
 export function statusOf(o: Order): OrderStatus {
-  // A cancelled order keeps the step it reached, so its history still reads correctly.
-  if (o.cancelled) return S("cancelled", "Cancelled", "none", `Cancelled — ${o.cancelled.reason}`, statusOf({ ...o, cancelled: undefined }).step, "neutral");
-  const b = billingOf(o);
-  switch (o.stage) {
-    case "captured":
-      return S("new", "New order", "employee", "Check the order details and confirm them.", 0, "neutral");
-    case "validated":
-      return S("pricing", "Set price", "employee", "Set the price and submit it.", 1, "info");
-    case "charges_review":
-      return S("price_approval", "Price approval", "checker", "The price is outside the price list — approve it or send it back.", 1, "violet");
-    case "priced":
-      if (b.status === "po_sent") return S("customer_approval", "With customer", "customer", "Waiting for the customer to approve the PO.", 2, "info");
-      if (b.status === "po_approved" || b.status === "cleared_for_dispatch") return S("send_invoice", "Send for invoice", "employee", "Customer approved the PO — send the order for invoicing.", 3, "warning");
-      if (b.status === "po_declined") return S("quote", "Quote", "finance", "The customer declined the PO — revise the quote if needed and send it again.", 2, "danger");
-      return S("quote", "Quote", "finance", b.status === "pending_verification" ? "Check billing, then create the quote and send the PO." : b.quote ? "Send the PO to the customer." : "Create the quote with the vehicle price.", 2, "info");
-    case "invoice_requested":
-      return S("invoicing", "Invoicing", "finance", "Create the invoice from the approved PO.", 3, "warning");
-    case "invoiced":
-      return o.paymentStatus === "held"
-        ? S("payment_hold", "Payment on hold", "finance", "Sort out the payment, then record it.", 3, "danger")
-        : S("payment", "Awaiting payment", "finance", "Record the customer's payment when it arrives.", 3, "warning");
-    case "paid":
-      return b.status === "cleared_for_dispatch"
-        ? S("release_request", "Ready for release", "employee", "Ask the Maker-Checker to release the vehicle.", 4, "brand")
-        : S("payment_received", "Payment received", "finance", "Mark the order ready for release.", 3, "success");
-    case "release_review":
-      return S("release_approval", "Release approval", "checker", "Approve the release or send it back.", 4, "violet");
-    case "released":
-      return o.delivery?.instructedAt
-        ? S("out_for_delivery", "Out for delivery", "employee", "Mark it delivered when it arrives.", 5, "brand")
-        : S("delivery", "Delivery", "employee", "Book the delivery.", 5, "brand");
-    case "delivered":
-      return S("completed", "Completed", "none", "All done.", 5, "success");
-  }
+  const key: StatusKey = o.stage === "awaiting_payment" ? financeStatus(o) : STAGE_STATUS[o.stage];
+  const def = STATUS[key];
+  // The checker's reason is shown on the order's hold banner, so the step line stays short.
+  return { key, ...def };
+}
+
+/** Where an order with Finance stands: invoice to raise, payment to record, or payment to clear. */
+function financeStatus(o: Order): StatusKey {
+  if (o.paymentStatus === "held") return "payment_hold";
+  if (!o.invoice?.invoiceNo) return "invoice_pending";
+  return o.invoice.balance <= 0.005 ? "payment_received" : "awaiting_payment";
 }
 
 /**
  * Main-path actions and the status they belong to. An action is locked until
  * the order reaches that status — i.e. until the role before has finished.
- * (Side tasks — exceptions, documents, stock checks, order changes — aren't gated.)
+ * (Side tasks — exceptions, documents, order changes — aren't gated.)
  */
 const STATUS_GATE: Partial<Record<ActionId, StatusKey[]>> = {
-  validate: ["new"],
-  submit_charges: ["pricing"],
-  edit_charges: ["pricing"],
-  approve_charges: ["price_approval"],
-  reject_charges: ["price_approval"],
-  verify_billing: ["quote"],
-  create_quote: ["quote"],
-  generate_po: ["quote"],
-  request_invoice: ["send_invoice"],
-  post_invoice: ["invoicing"],
-  record_payment: ["payment", "payment_hold"],
-  hold_payment: ["payment"],
-  request_funding_exception: ["payment", "payment_hold"],
-  approve_funding_exception: ["payment", "payment_hold"],
-  reject_funding_exception: ["payment", "payment_hold"],
-  clear_for_dispatch: ["payment_received"],
-  request_release: ["release_request"],
-  approve_release: ["release_approval"],
-  reject_release: ["release_approval"],
-  issue_delivery: ["delivery"],
-  confirm_delivery: ["out_for_delivery"],
+  validate: ["draft"],
+  edit_charges: ["draft", "pricing"],
+  generate_po: ["draft", "pricing"],
+  generate_invoice: ["invoice_pending"],
+  record_payment: ["awaiting_payment"],
+  hold_payment: ["awaiting_payment", "payment_received"],
+  clear_payment: ["payment_received"],
+  resume_payment: ["payment_hold"],
+  request_release: ["payment_cleared"],
+  approve_release: ["under_clearance"],
+  hold_release: ["under_clearance"],
+  resubmit_release: ["clearance_hold"],
+  release_vehicle: ["cleared"],
 };
 
-const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Maker-Checker", customer: "the customer", none: "nobody" };
+const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Checker", none: "nobody" };
 
 /** Why a main-path action is still locked, or null when its turn has come. */
 export function statusGate(o: Order, action: ActionId): string | null {
@@ -330,93 +262,48 @@ export function pendingApproval(db: Database, orderId: string, kind: Approval["k
 /** Can this actor perform the action on this order right now? Returns a reason when not. */
 export function canRun(db: Database, actor: Actor, action: ActionId, order?: Order): string | null {
   const rule = ACTIONS[action];
-  if (order?.cancelled && action !== "resolve_exception") return "This order is cancelled.";
   if (!rule.roles.includes(actor.role)) return "Your role can't perform this action.";
   if (order && rule.from && !rule.from.includes(order.stage)) return "Not available at this stage.";
+  if (order && (action === "record_payment" || action === "hold_payment" || action === "clear_payment") && order.paymentStatus === "held") return "The payment is on hold — resume it first.";
   // Strict hand-off: a step unlocks only once the role before has finished theirs.
   const gate = order ? statusGate(order, action) : null;
   if (gate) return gate;
   // Segregation of duties: whoever raised a request can never decide it, even after a role change.
   const decides: Partial<Record<ActionId, Approval["kind"]>> = {
-    approve_charges: "charge_override",
-    reject_charges: "charge_override",
     approve_release: "release",
-    reject_release: "release",
-    approve_funding_exception: "exception_override",
-    reject_funding_exception: "exception_override",
+    hold_release: "release",
     approve_change: "order_change",
     reject_change: "order_change",
-    confirm_stock_matched: "stock_check",
-    confirm_stock_unmatched: "stock_check",
-    approve_cancellation: "cancellation",
-    reject_cancellation: "cancellation",
+    confirm_stock_found: "stock_check",
+    confirm_stock_not_found: "stock_check",
   };
   const kind = decides[action];
   if (order && kind) {
-    const req = db.approvals.find((a) => a.orderId === order.id && a.kind === kind && a.status === "pending");
-    if (req?.requestedBy === actor.id) return "You raised this request — another approver must decide.";
+    const req = pendingApproval(db, order.id, kind);
+    if (!req) return "There is no open request to decide.";
+    if (req.requestedBy === actor.id) return "You raised this request — another approver must decide.";
   }
-  if (order && action === "approve_release") {
-    if (blockingExceptions(db, order.id).length) return "Fix the blocking exceptions first.";
-    if (order.paymentStatus !== "cleared" && !order.fundingException) return "Unpaid vehicles can't be released unless release before payment is approved.";
-    if (pendingApproval(db, order.id, "order_change")) return "A pending order change must be decided first.";
+  if (!order) return null;
+  const blocked = blockingExceptions(db, order.id).length > 0;
+  if ((action === "validate" || action === "generate_po") && blocked) return "Fix the blocking exceptions first.";
+  if (action === "clear_payment" && blockingExceptions(db, order.id).some((e) => e.ownerRole === "finance")) return "Resolve the blocking payment exception first.";
+  if (action === "generate_po" && order.charges.length === 0) return "Set the price breakdown first.";
+  if (action === "approve_release") {
+    if (blocked) return "Fix the blocking exceptions first — or put the order on hold.";
+    if (order.paymentStatus !== "cleared") return "Payment isn't cleared.";
   }
-  if (order && kind && !pendingApproval(db, order.id, kind)) return "There is no open request to decide.";
-  if (order && action === "request_release" && pendingApproval(db, order.id, "order_change")) return "A pending order change must be decided first.";
-  if (order && (action === "request_release" || action === "approve_release") && billingOf(order).status !== "cleared_for_dispatch") {
-    return "Finance hasn't marked this order ready for release yet.";
+  if ((action === "approve_release" || action === "request_release" || action === "resubmit_release") && pendingApproval(db, order.id, "order_change")) {
+    return "A pending order change must be decided first.";
   }
-  if (order && action === "request_invoice" && !["po_approved", "cleared_for_dispatch"].includes(billingOf(order).status)) {
-    return "The customer must approve the PO first.";
-  }
-  if (order && action === "issue_delivery" && !inStock(order)) {
-    return order.stock?.status === "unmatched" ? "Stock not found — sort this out before delivery." : "Vehicle isn't in stock yet — add the arrival date or ask for a stock check.";
-  }
-  if (order && action === "verify_billing") {
-    if (order.stage === "delivered") return "Delivered orders are already billed.";
-    if (billingOf(order).status !== "pending_verification") return "Billing is already verified.";
-  }
-  if (order && (action === "create_quote" || action === "generate_po")) {
-    const st = billingOf(order).status;
-    if (st !== "verified" && st !== "po_declined") return st === "pending_verification" ? "Check billing first." : "A PO is already with the customer.";
-    if (PRE_PRICING.includes(order.stage)) return `Charges must be approved before a ${action === "create_quote" ? "quote" : "PO"} can be raised.`;
-  }
-  if (order && action === "generate_po" && !billingOf(order).quote) return "Create the quote first — the PO is raised from it.";
-  if (order && action === "clear_for_dispatch") {
-    if (billingOf(order).status !== "po_approved") return "Needs a customer-approved PO.";
-    if (order.paymentStatus !== "cleared" && !order.fundingException) return "Not paid yet, and release before payment isn't approved.";
-  }
-  if (order && action === "request_stock_check") {
-    if (order.stage === "delivered") return "Already delivered.";
-    if (inStock(order)) return "The vehicle is already in stock.";
-    if (pendingApproval(db, order.id, "stock_check")) return "A stock check is already with the Maker-Checker.";
-  }
-  if (order && action === "request_cancellation" && pendingApproval(db, order.id, "cancellation")) return "A cancellation request is already waiting for a decision.";
-  if (order && action === "issue_delivery" && order.delivery?.instructedAt) return "The delivery instruction has already been issued.";
-  if (order && action === "confirm_delivery" && !order.delivery?.instructedAt) return "Issue the delivery instruction first.";
-  if (order && action === "request_funding_exception") {
-    if (order.paymentStatus === "cleared") return "Already paid.";
-    if (pendingApproval(db, order.id, "exception_override")) return "Already waiting for a decision.";
-  }
-  if (order && (action === "request_release" || action === "validate") && blockingExceptions(db, order.id).length) {
-    return "Fix the blocking exceptions first.";
-  }
+  if ((action === "request_release" || action === "resubmit_release") && blocked) return "Fix the blocking exceptions first.";
   return null;
 }
 
 let seq = 0;
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/**
- * Display name for a recorded audit action. Older entries were written with
- * earlier button names; show them with today's names (the record itself is unchanged).
- */
-const LEGACY_ACTION: Record<string, string> = {
-  "Mark as checked": ACTIONS.validate.label,
-  "Send to Finance": ACTIONS.request_invoice.label,
-  "Add invoice number": ACTIONS.post_invoice.label,
-};
-export const actionLabel = (action: string) => LEGACY_ACTION[action] ?? action;
+/** Display name for a recorded audit action (older entries keep their own names). */
+export const actionLabel = (action: string) => action;
 
 export function audit(db: Database, actor: Actor | "system", action: string, detail: string, orderId?: string): AuditEvent {
   const ev: AuditEvent = {
@@ -432,6 +319,11 @@ export function audit(db: Database, actor: Actor | "system", action: string, det
   return ev;
 }
 
+const nzd = (n: number) => `$${n.toLocaleString("en-NZ")}`;
+
+/** Ledger invoice number for an order (the interim-ledger adapter is a mock). */
+export const invoiceNoFor = (orderId: string) => `INV-${Number(orderId.slice(3)) + 40000}`;
+
 /**
  * Apply an action to a draft copy of the database. Throws WorkflowError when the
  * actor isn't allowed. Callers commit the returned draft via the store.
@@ -443,9 +335,10 @@ export function runAction(
   orderId: string,
   payload: {
     reason?: string;
-    invoiceNo?: string;
     exceptionId?: string;
     charges?: Order["charges"];
+    /** generate_invoice: payment terms in days */
+    dueDays?: number;
     /** record_payment */
     amount?: number;
     reference?: string;
@@ -453,8 +346,6 @@ export function runAction(
     evidence?: Evidence;
     /** raise_exception */
     exception?: { type: OrderException["type"]; severity: OrderException["severity"]; blocking: boolean; ownerRole: OrderException["ownerRole"] };
-    /** create_quote */
-    quote?: QuoteInput;
   } = {},
 ): Database {
   const draft = structuredClone(db);
@@ -463,7 +354,6 @@ export function runAction(
   const blocked = canRun(draft, actor, action, order);
   if (blocked) throw new WorkflowError(blocked);
   if (NEEDS_REASON.includes(action) && !payload.reason?.trim()) throw new WorkflowError("A reason is required.");
-  if (action === "post_invoice" && !payload.invoiceNo?.trim()) throw new WorkflowError("Enter the ledger invoice number.");
   if (action === "record_payment") {
     if (!payload.reference?.trim()) throw new WorkflowError("Enter the payment reference.");
     if (!(payload.amount && payload.amount > 0)) throw new WorkflowError("Enter the amount received.");
@@ -471,12 +361,6 @@ export function runAction(
   }
   if (action === "attach_evidence" && !payload.evidence) throw new WorkflowError("Choose a document to attach.");
   if (action === "raise_exception" && !payload.exception) throw new WorkflowError("Choose the exception type.");
-  if (action === "create_quote") {
-    if (!payload.quote) throw new WorkflowError("Enter the quote details.");
-    const problem = quoteProblem(payload.quote);
-    if (problem) throw new WorkflowError(problem);
-    if (breakdownOf(quoteLines(order, payload.quote)).total <= 0) throw new WorkflowError("The quote total must be more than zero.");
-  }
   if (action === "resolve_exception") {
     const ex = draft.exceptions.find((e) => e.id === payload.exceptionId && e.orderId === orderId);
     if (!ex || ex.status !== "open") throw new WorkflowError("This exception is no longer open.");
@@ -490,135 +374,128 @@ export function runAction(
   };
   const decide = (kind: Approval["kind"], status: "approved" | "rejected") => {
     const a = draft.approvals.find((x) => x.orderId === orderId && x.kind === kind && x.status === "pending");
-    if (a) Object.assign(a, { status, decidedBy: actor.id, decidedAt: now, reason: payload.reason });
+    if (a) Object.assign(a, { status, decidedBy: actor.id, decidedAt: now, reason: payload.reason?.trim() || undefined });
   };
-  const request = (kind: Approval["kind"], extra: Partial<Approval> = {}) =>
-    draft.approvals.unshift({ id: uid("apr"), orderId, kind, requestedBy: actor.id, requestedAt: now, status: "pending", ...extra });
+  const requestRelease = () =>
+    draft.approvals.unshift({ id: uid("apr"), orderId, kind: "release", requestedBy: actor.id, requestedAt: now, status: "pending", requestNote: payload.reason?.trim() || undefined });
+  const vehicle = `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`;
+  const customer = `${order.customer.contact} <${order.customer.email}>`;
   let detail: string | undefined;
 
   switch (action) {
     case "validate":
-      move("validated");
+      move("pricing");
       break;
     case "edit_charges": {
       const before = new Map(order.charges.map((c) => [c.code, c.amount]));
       if (payload.charges) order.charges = flagOverrides(payload.charges, draft.settings.overrideThresholdPct);
       const diffs = order.charges
         .filter((c) => before.get(c.code) !== c.amount)
-        .map((c) => `${c.label}: ${before.has(c.code) ? `$${before.get(c.code)}` : "—"} → $${c.amount}${c.overridden ? " (override)" : ""}`);
+        .map((c) => `${c.label}: ${before.has(c.code) ? `$${before.get(c.code)}` : "—"} → $${c.amount}${c.overridden ? " (off price list)" : ""}`);
       detail = diffs.length ? diffs.join(" · ") : payload.reason;
       order.updatedAt = now;
       break;
     }
-    case "submit_charges":
-      if (order.charges.length === 0) order.charges = catalogueCharges();
-      order.charges = flagOverrides(order.charges, draft.settings.overrideThresholdPct);
-      if (order.charges.some((c) => c.overridden)) {
-        move("charges_review");
-        request("charge_override");
-      } else move("priced");
-      break;
-    case "approve_charges": {
-      decide("charge_override", "approved");
-      move("priced");
-      // Approving the price settles the open pricing exception too — one decision, not two.
-      const settled = draft.exceptions.filter((e) => e.orderId === orderId && e.type === "pricing" && e.status === "open");
-      for (const e of settled) Object.assign(e, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: "Price approved" });
-      if (settled.length) detail = `Price approved · ${settled.length} pricing exception${settled.length > 1 ? "s" : ""} resolved`;
+    case "generate_po": {
+      // From Draft, generating the PO confirms the details too (recorded as its own step).
+      if (order.stage === "draft") audit(draft, actor, ACTIONS.validate.label, "Confirmed with Generate PO", orderId);
+      const breakdown = chargesOnlyBreakdown(order);
+      const po = { number: `PO-${order.id.slice(3)}`, amount: breakdown.total, breakdown, generatedAt: now, generatedBy: actor.id };
+      order.billing = { po };
+      // The payable Finance raises the invoice from (the invoice number comes with Generate invoice).
+      order.invoice = { instructionId: `INS-${order.id.slice(3)}`, total: breakdown.total, balance: breakdown.total };
+      order.paymentStatus = "not_invoiced";
+      move("awaiting_payment");
+      notify(draft, orderId, "Finance team", "in_app", `${po.number} received for ${order.id} — generate the invoice`);
+      detail = `${po.number} · ${nzd(po.amount)} incl. GST · ${breakdown.lines.length} lines · sent to Finance`;
       break;
     }
-    case "reject_charges":
-      // Back to the employee to correct the package and resubmit.
-      decide("charge_override", "rejected");
-      move("validated");
-      break;
-    case "request_invoice": {
-      // Invoice the price the customer approved on the PO (older POs: the charges).
-      const total = billingOf(order).po?.breakdown?.total ?? order.charges.reduce((s, c) => s + c.amount, 0);
-      order.invoice = { instructionId: `INS-${order.id.slice(3)}`, total, balance: total };
-      move("invoice_requested");
-      break;
-    }
-    case "post_invoice": {
-      const breakdown = billingOf(order).po?.breakdown;
-      if (order.invoice) {
-        order.invoice.invoiceNo = payload.invoiceNo!.trim();
-        order.invoice.postedAt = now;
-        order.invoice.postedBy = actor.id;
-        if (breakdown) order.invoice.breakdown = structuredClone(breakdown);
-      }
+    case "generate_invoice": {
+      // Raised from the PO, posted to the ledger and emailed to the customer.
+      const amount = order.billing?.po?.amount ?? 0;
+      const inv = order.invoice ?? (order.invoice = { instructionId: `INS-${order.id.slice(3)}`, total: amount, balance: amount });
+      inv.invoiceNo = invoiceNoFor(order.id);
+      inv.postedAt = now;
+      inv.postedBy = actor.id;
+      const days = payload.dueDays && payload.dueDays > 0 ? payload.dueDays : DEFAULT_TERMS;
+      inv.dueAt = invoiceDueAt(now, days);
+      inv.breakdown = structuredClone(order.billing?.po?.breakdown);
       order.paymentStatus = "awaiting";
-      move("invoiced");
-      if (breakdown && order.invoice) {
-        notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Invoice ${order.invoice.invoiceNo} for your ${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`);
-        detail = `Invoice ${order.invoice.invoiceNo} · $${breakdown.total.toLocaleString("en-NZ")} incl. GST · ${breakdown.lines.length} lines · sent to ${order.customer.email}`;
-      }
+      order.updatedAt = now;
+      notify(draft, orderId, customer, "email", `Invoice ${inv.invoiceNo} for your ${vehicle} — ${nzd(inv.total)} due ${inv.dueAt.slice(0, 10)}`);
+      detail = [`Invoice ${inv.invoiceNo} · ${nzd(inv.total)} incl. GST · from ${order.billing?.po?.number ?? "the PO"} · due in ${days} days · sent to the customer`, payload.reason?.trim()].filter(Boolean).join(" · ");
       break;
     }
     case "record_payment": {
       const inv = order.invoice!;
       const amount = Math.round(payload.amount! * 100) / 100;
       const ref = payload.reference!.trim();
-      inv.payments = [...(inv.payments ?? []), { amount, reference: ref, at: now, by: actor.id }];
+      const note = payload.reason?.trim() || undefined;
+      inv.payments = [...(inv.payments ?? []), { amount, reference: ref, ...(note ? { note } : {}), at: now, by: actor.id }];
       inv.balance = Math.max(0, Math.round((inv.balance - amount) * 100) / 100);
+      order.updatedAt = now;
       if (inv.balance === 0) {
-        order.paymentStatus = "cleared";
-        move("paid");
-        detail = `$${amount.toLocaleString("en-NZ")} received · ref ${ref} · balance cleared`;
+        // Paid in full: it waits in Clear payment for Finance to verify and clear it.
+        order.paymentStatus = "received";
+        detail = `${nzd(amount)} received · ref ${ref} · paid in full · ready to clear`;
       } else {
-        order.paymentStatus = "awaiting";
-        order.updatedAt = now;
-        detail = `Part payment $${amount.toLocaleString("en-NZ")} · ref ${ref} · balance $${inv.balance.toLocaleString("en-NZ")}`;
+        detail = `Part payment ${nzd(amount)} · ref ${ref} · balance ${nzd(inv.balance)}`;
       }
+      if (note) detail += ` · ${note}`;
+      break;
+    }
+    case "clear_payment": {
+      // Cleared: update the ledger and tell the employee to request the release.
+      const inv = order.invoice!;
+      order.paymentStatus = "cleared";
+      order.reconciled = true;
+      move("payment_cleared");
+      notify(draft, orderId, customer, "email", `Invoice ${inv.invoiceNo} for your ${vehicle} — paid in full`);
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} payment cleared — request the release`);
+      detail = [`Payment cleared · ${nzd(inv.total)} · funds confirmed in the bank · ledger updated · invoice ${inv.invoiceNo}`, payload.reason?.trim()].filter(Boolean).join(" · ");
       break;
     }
     case "hold_payment":
       order.paymentStatus = "held";
       order.updatedAt = now;
       break;
+    case "resume_payment":
+      // Back where it was: payment still owed, or paid in full and waiting to be cleared.
+      order.paymentStatus = order.invoice?.invoiceNo ? (order.invoice.balance <= 0.005 ? "received" : "awaiting") : "not_invoiced";
+      order.updatedAt = now;
+      break;
     case "request_release":
-      request("release");
-      move("release_review");
+      requestRelease();
+      move("clearance");
+      notify(draft, orderId, "Checker team", "in_app", `${order.id} is waiting for release clearance`);
       break;
     case "approve_release":
       decide("release", "approved");
-      move("released");
+      move("cleared");
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} cleared — release the vehicle`);
       break;
-    case "reject_release":
+    case "hold_release": {
+      const reason = payload.reason!.trim();
       decide("release", "rejected");
-      move("paid");
-      break;
-    case "issue_delivery": {
-      // The instruction is issued and stakeholders are told; delivery itself is confirmed separately.
-      order.delivery = { transporter: order.delivery?.transporter ?? "Transporter", address: order.delivery?.address ?? order.customer.region, ...order.delivery, instructedAt: now };
-      order.updatedAt = now;
-      const v = `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`;
-      notify(draft, orderId, order.delivery.transporter, "email", `Delivery instruction ${order.id}: collect ${v} for ${order.delivery.address}`);
-      notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Your ${v} is released and booked for delivery with ${order.delivery.transporter}`);
-      detail = `To ${order.delivery.transporter} · ${order.delivery.address} · customer notified`;
+      order.clearanceHold = { reason, by: actor.id, at: now };
+      move("clearance_hold");
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} clearance on hold — ${reason}`);
+      detail = `On hold · ${reason}`;
       break;
     }
-    case "confirm_delivery": {
-      if (order.delivery) order.delivery.deliveredAt = now;
-      move("delivered");
-      notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Your ${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} has been delivered`);
+    case "resubmit_release": {
+      const was = order.clearanceHold?.reason;
+      order.clearanceHold = undefined;
+      requestRelease();
+      move("clearance");
+      notify(draft, orderId, "Checker team", "in_app", `${order.id} resubmitted for release clearance`);
+      detail = [was && `Was on hold: ${was}`, payload.reason?.trim()].filter(Boolean).join(" · ") || vehicle;
       break;
     }
-    case "request_funding_exception":
-      request("exception_override", { requestNote: payload.reason!.trim() });
-      order.updatedAt = now;
-      break;
-    case "approve_funding_exception": {
-      const req = pendingApproval(draft, orderId, "exception_override")!;
-      decide("exception_override", "approved");
-      order.fundingException = { reason: req.requestNote ?? "", requestedBy: req.requestedBy, approvedBy: actor.id, approvedAt: now };
-      move("paid");
-      detail = `Release before payment approved — ${req.requestNote ?? ""}${payload.reason ? ` · ${payload.reason}` : ""}`;
-      break;
-    }
-    case "reject_funding_exception":
-      decide("exception_override", "rejected");
-      order.updatedAt = now;
+    case "release_vehicle":
+      order.releasedAt = now;
+      move("released");
+      notify(draft, orderId, customer, "email", `Your ${vehicle} has been released`);
       break;
     case "approve_change": {
       const req = pendingApproval(draft, orderId, "order_change")!;
@@ -626,78 +503,22 @@ export function runAction(
       const by = draft.users.find((u) => u.id === req.requestedBy);
       applyChanges(draft, order, req.changes ?? [], { id: req.requestedBy, role: by?.role ?? "employee" }, now);
       detail = describeChanges(req.changes ?? []);
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} order change approved — ${detail}`);
       break;
     }
     case "reject_change":
       decide("order_change", "rejected");
       order.updatedAt = now;
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} order change returned — ${payload.reason!.trim()}`);
       break;
-    case "verify_billing":
-      order.billing = { ...billingOf(order), status: "verified", verifiedBy: actor.id, verifiedAt: now };
+    case "confirm_stock_found":
+    case "confirm_stock_not_found": {
+      const found = action === "confirm_stock_found";
+      decide("stock_check", found ? "approved" : "rejected");
+      order.stock = { ...(order.stock ?? { requestedBy: actor.id, requestedAt: now }), status: found ? "found" : "not_found", checkedBy: actor.id, checkedAt: now, note: payload.reason?.trim() || undefined };
       order.updatedAt = now;
-      detail = `Customer, vehicle and freight details checked${payload.reason ? ` · ${payload.reason}` : ""}`;
-      break;
-    case "create_quote": {
-      const prev = billingOf(order).quote;
-      const revision = (prev?.revision ?? 0) + 1;
-      const breakdown = breakdownOf(quoteLines(order, payload.quote!));
-      const quote = {
-        number: `QT-${order.id.slice(3)}${revision > 1 ? `-R${revision}` : ""}`,
-        revision,
-        breakdown,
-        createdAt: now,
-        createdBy: actor.id,
-        validUntil: new Date(Date.now() + QUOTE_VALID_DAYS * 86_400_000).toISOString(),
-        note: payload.quote!.note?.trim() || undefined,
-      };
-      order.billing = { ...billingOf(order), quote };
-      order.updatedAt = now;
-      const vehicleLine = breakdown.lines.find((l) => l.kind === "vehicle")!;
-      const adj = breakdown.lines.filter((l) => l.kind === "adjustment").reduce((s, l) => s + l.amount, 0);
-      detail = `${quote.number} · vehicle $${vehicleLine.amount.toLocaleString("en-NZ")} · charges $${breakdown.lines
-        .filter((l) => l.kind === "charge")
-        .reduce((s, l) => s + l.amount, 0)
-        .toLocaleString("en-NZ")}${adj ? ` · adjustments $${adj.toLocaleString("en-NZ")}` : ""} · total $${breakdown.total.toLocaleString("en-NZ")} incl. GST`;
-      break;
-    }
-    case "generate_po": {
-      const quote = billingOf(order).quote!;
-      const breakdown = structuredClone(quote.breakdown);
-      const n = draft.orders.filter((o) => o.billing?.po).length + 1;
-      const po = {
-        number: `PO-${order.id.slice(3)}-${String(n).padStart(2, "0")}`,
-        amount: breakdown.total,
-        breakdown,
-        quoteNumber: quote.number,
-        token: uid("po").replace(/_/g, ""),
-        sentAt: now,
-        sentBy: actor.id,
-      };
-      const amount = po.amount;
-      order.billing = { ...billingOf(order), status: "po_sent", po };
-      order.updatedAt = now;
-      notify(draft, orderId, `${order.customer.contact} <${order.customer.email}>`, "email", `Purchase order ${po.number} for your ${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} — please review and approve`);
-      detail = `${po.number} · $${amount.toLocaleString("en-NZ")} incl. GST · approval link sent to ${order.customer.email}`;
-      break;
-    }
-    case "clear_for_dispatch":
-      order.billing = { ...billingOf(order), status: "cleared_for_dispatch", clearedBy: actor.id, clearedAt: now };
-      order.updatedAt = now;
-      notify(draft, orderId, "Operations team", "in_app", `${order.id} is ready to dispatch`);
-      detail = order.paymentStatus === "cleared" ? "PO approved and paid" : "PO approved · release before payment approved";
-      break;
-    case "request_stock_check":
-      request("stock_check", { requestNote: payload.reason?.trim() || undefined });
-      order.stock = { status: "requested", requestedBy: actor.id, requestedAt: now };
-      order.updatedAt = now;
-      break;
-    case "confirm_stock_matched":
-    case "confirm_stock_unmatched": {
-      const matched = action === "confirm_stock_matched";
-      decide("stock_check", matched ? "approved" : "rejected");
-      order.stock = { ...order.stock!, status: matched ? "matched" : "unmatched", checkedBy: actor.id, checkedAt: now, note: payload.reason?.trim() || undefined };
-      order.updatedAt = now;
-      notify(draft, orderId, "Operations team", "in_app", `${order.id} stock ${matched ? "found" : "not found"}${payload.reason ? ` — ${payload.reason}` : ""}`);
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} stock ${found ? "found" : "not found"}${payload.reason ? ` — ${payload.reason.trim()}` : ""}`);
+      detail = found ? `In stock${payload.reason ? ` · ${payload.reason.trim()}` : ""}` : `Not found · ${payload.reason!.trim()}`;
       break;
     }
     case "attach_evidence": {
@@ -719,8 +540,11 @@ export function runAction(
     }
     case "raise_exception": {
       const ex = payload.exception!;
-      // Nothing left to block once a vehicle is delivered.
-      const blocking = ex.blocking && order.stage !== "delivered";
+      // Nothing left to block once a vehicle is released.
+      const blocking = ex.blocking && order.stage !== "released";
+      // A file attached when raising goes on the order's documents and is linked to the exception.
+      const file = payload.evidence;
+      if (file) order.evidence = [...(order.evidence ?? []), file];
       draft.exceptions.unshift({
         id: uid("exc"),
         orderId,
@@ -732,42 +556,13 @@ export function runAction(
         status: "open",
         createdAt: now,
         raisedBy: actor.id,
+        ...(file ? { evidenceIds: [file.id] } : {}),
       });
       order.updatedAt = now;
       notify(draft, orderId, `${ex.ownerRole[0].toUpperCase()}${ex.ownerRole.slice(1)} team`, "in_app", `New exception on ${order.id}: ${payload.reason!.trim()}`);
-      detail = `${payload.reason!.trim()} · ${ex.severity} · owner ${ex.ownerRole}${blocking ? " · blocks release" : ""}`;
+      detail = `${payload.reason!.trim()} · sent to ${ex.ownerRole}${file ? ` · ${file.fileName}` : ""}${blocking ? " · blocks clearance" : ""}`;
       break;
     }
-    case "cancel_order":
-    case "approve_cancellation": {
-      if (action === "approve_cancellation") decide("cancellation", "approved");
-      const req = action === "approve_cancellation" ? draft.approvals.find((x) => x.orderId === orderId && x.kind === "cancellation" && x.decidedAt === now) : undefined;
-      const reason = (req?.requestNote ?? payload.reason ?? "").trim();
-      order.cancelled = { at: now, by: req?.requestedBy ?? actor.id, reason };
-      order.updatedAt = now;
-      // Nothing is left to decide or fix on a cancelled order.
-      for (const a of draft.approvals) if (a.orderId === orderId && a.status === "pending") Object.assign(a, { status: "rejected", decidedBy: actor.id, decidedAt: now, reason: "Order cancelled" });
-      for (const e of draft.exceptions) if (e.orderId === orderId && e.status === "open") Object.assign(e, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: "Order cancelled" });
-      // Cancelled after an invoice: Finance must close it in the ledger (credit note, and a refund if paid).
-      const inv = order.invoice;
-      if (inv?.invoiceNo) {
-        const paid = (inv.payments ?? []).reduce((t, p) => t + p.amount, 0);
-        const what = paid > 0 ? `Issue a credit note for ${inv.invoiceNo} and refund ${paid.toLocaleString("en-NZ")} paid` : `Issue a credit note for ${inv.invoiceNo}`;
-        draft.exceptions.unshift({ id: `exc_${crypto.randomUUID().slice(0, 8)}`, orderId, type: "payment", reason: `Order cancelled after invoice — ${what}`, severity: "high", blocking: false, ownerRole: "finance", status: "open", createdAt: now });
-        notify(draft, orderId, "Finance team", "in_app", `${orderId} cancelled after invoice — ${what.toLowerCase()}`);
-      }
-      detail = `Order cancelled · ${reason}`;
-      break;
-    }
-    case "request_cancellation":
-      request("cancellation", { requestNote: payload.reason?.trim() });
-      order.updatedAt = now;
-      detail = `Cancellation requested · ${payload.reason?.trim() ?? ""}`;
-      break;
-    case "reject_cancellation":
-      decide("cancellation", "rejected");
-      order.updatedAt = now;
-      break;
     case "resolve_exception": {
       const ex = draft.exceptions.find((e) => e.id === payload.exceptionId);
       if (ex) Object.assign(ex, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: payload.reason!.trim() });
@@ -775,9 +570,7 @@ export function runAction(
     }
   }
 
-  const vehicle = `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`;
-  const text = detail ?? payload.reason ?? (action === "post_invoice" ? `Ledger invoice ${payload.invoiceNo!.trim()} · ${vehicle}` : vehicle);
-  audit(draft, actor, ACTIONS[action].label, text, orderId);
+  audit(draft, actor, ACTIONS[action].label, detail ?? payload.reason ?? vehicle, orderId);
   return draft;
 }
 
@@ -885,40 +678,4 @@ export function applyChanges(db: Database, order: Order, changes: FieldChange[],
     const dupe = db.orders.find((o) => o.id !== order.id && o.vehicle.vin.toUpperCase() === vin);
     if (dupe) raise("duplicate", `Possible duplicate of ${dupe.id} — same chassis number`);
   }
-}
-
-/* --------------------------------------------------- Customer PO decision */
-
-/** Find the order behind a customer's PO link. */
-export function orderForPoToken(db: Database, token: string) {
-  return db.orders.find((o) => o.billing?.po?.token === token);
-}
-
-/**
- * The customer approves or declines a PO from the secure link. Recorded with the
- * name they type and the time; Finance and operations are notified.
- */
-export function customerDecidePo(db: Database, token: string, approve: boolean, name: string, reason?: string): Database {
-  const draft = structuredClone(db);
-  const order = orderForPoToken(draft, token);
-  if (!order || !order.billing?.po) throw new WorkflowError("This approval link isn't valid.");
-  if (order.billing.status !== "po_sent" || order.billing.po.decision) throw new WorkflowError("This purchase order has already been answered.");
-  if (!name.trim()) throw new WorkflowError("Enter your name.");
-  if (!approve && !reason?.trim()) throw new WorkflowError("Tell us why you're declining.");
-  const now = new Date().toISOString();
-  Object.assign(order.billing.po, { decision: approve ? "approved" : "declined", decidedAt: now, decidedByName: name.trim(), declineReason: approve ? undefined : reason!.trim() });
-  order.billing.status = approve ? "po_approved" : "po_declined";
-  order.updatedAt = now;
-  const ev: AuditEvent = {
-    id: uid("evt"),
-    at: now,
-    actorId: name.trim().toLowerCase() === order.customer.name.toLowerCase() ? `customer:${order.customer.name}` : `customer:${name.trim()} (${order.customer.name})`,
-    actorRole: "system",
-    orderId: order.id,
-    action: approve ? "PO approved by customer" : "PO declined by customer",
-    detail: `${order.billing.po.number} · via secure link${approve ? "" : ` · ${reason!.trim()}`}`,
-  };
-  draft.audit.unshift(ev);
-  notify(draft, order.id, "Finance team", "in_app", `${order.billing.po.number} ${approve ? "approved" : "declined"} by ${order.customer.name}`);
-  return draft;
 }

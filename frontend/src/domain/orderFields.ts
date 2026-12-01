@@ -68,7 +68,7 @@ export const ORDER_FIELDS: CsvColumn[] = [
     ],
   },
   { key: "notes", column: "NOTE", label: "Note", section: "order", example: "Dealer wants delivery before 20 Dec" },
-  { key: "stock_check", label: "Request stock check", section: "order", type: "yesno", example: "no", hint: "Ask a checker to confirm the vehicle is in stock" },
+  { key: "stock_check", column: "STOCK CHECK", label: "Request stock check", section: "order", type: "yesno", example: "no", hint: "Ask a checker to confirm the vehicle is in stock" },
 
   { key: "customer_name", column: "BUYER NAME", label: "Buyer name", section: "customer", required: true, example: "Harbour Motors Ltd", hint: "Matches an existing buyer by name, otherwise creates one" },
   { key: "buyer_address", column: "BUYER ADDRESS", label: "Buyer address", section: "customer", required: true, example: "12 Quay Street, Auckland 1010" },

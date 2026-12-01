@@ -18,11 +18,12 @@
 import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
-import { audit, customerDecidePo, runAction, type ActionId, type Actor } from "@/domain/workflow";
+import { audit, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import { runReconciliation } from "@/domain/reconciliation";
+import { nextEmployeeId } from "@/domain/selectors";
 import { discardRow, importCsv, reprocessRow } from "@/domain/imports";
-import type { Database } from "@/types/domain";
+import type { Database, Evidence, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
 const KEY = "autohub.db";
@@ -72,6 +73,11 @@ function upgrade(db: Database): boolean {
   if (!db.settings.fileImportDefaulted) {
     if (db.settings.integrations.file_import === "disabled") db.settings.integrations.file_import = "mock";
     db.settings.fileImportDefaulted = true;
+    changed = true;
+  }
+  // Staff saved before employee IDs existed get the next free numbers, in list order.
+  if (db.users.some((u) => !u.employeeId)) {
+    for (const u of db.users) if (!u.employeeId) u.employeeId = nextEmployeeId(db);
     changed = true;
   }
   // Records saved before billing, evidence and payments existed — fill them in once.
@@ -262,11 +268,6 @@ export function saveOrderEdits(actor: Actor, orderId: string, values: Record<str
   return result;
 }
 
-/** Customer answers a PO from the secure link (no staff session). */
-export function decidePo(token: string, approve: boolean, name: string, reason?: string) {
-  apply((db) => customerDecidePo(db, token, approve, name, reason));
-}
-
 /** Bulk CSV intake. */
 export function runImport(actor: Actor, fileName: string, text: string) {
   let out: Omit<ReturnType<typeof importCsv>, "db"> | null = null;
@@ -314,6 +315,54 @@ export function captureOrder(actor: Actor, input: NewOrderInput) {
     return r.db;
   });
   return id;
+}
+
+/**
+ * Create order › Raise exception: save the order with what's filled in so far,
+ * plus the exception (reason, file, department). It stays at Draft in Price & PO
+ * and shows on the department's Exceptions page until it's resolved.
+ */
+export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex: { reason: string; ownerRole: "employee" | "finance" | "checker"; evidence?: Evidence }) {
+  assertCan(actor.role, "orders.capture");
+  let id = "";
+  apply((db) => {
+    const r = createOrder(db, actor, input);
+    id ||= r.id;
+    return runAction(r.db, actor, "raise_exception", r.id, {
+      reason: ex.reason,
+      exception: { type: ex.evidence ? "missing_evidence" : "validation", severity: "high", blocking: true, ownerRole: ex.ownerRole },
+      evidence: ex.evidence,
+    });
+  });
+  return id;
+}
+
+/**
+ * Create an order from the form: the details are confirmed as part of creating
+ * it, so it lands in Price & PO at Pricing, where the employee sets the price
+ * breakdown and generates the PO. A blocking exception (e.g. duplicate chassis)
+ * keeps it at Draft in Price & PO until it's fixed.
+ */
+export function captureOrderToPoQueue(actor: Actor, input: NewOrderInput) {
+  assertCan(actor.role, "orders.capture");
+  let id = "";
+  let stage: OrderStage = "draft";
+  let stopped: string | undefined;
+  apply((db) => {
+    const r = createOrder(db, actor, input);
+    id ||= r.id;
+    stopped = undefined;
+    let next = r.db;
+    try {
+      next = runAction(next, actor, "validate", r.id);
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+      stopped = e.message;
+    }
+    stage = next.orders.find((o) => o.id === r.id)!.stage;
+    return next;
+  });
+  return { id, stage, stopped };
 }
 
 /**

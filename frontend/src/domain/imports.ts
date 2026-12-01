@@ -198,7 +198,7 @@ export function importCsv(db: Database, actor: Actor, fileName: string, text: st
   if (rows.length < 2) throw new WorkflowError("The file has no data rows.");
   const header = rows[0].map(headerKey);
   const missing = ORDER_FIELDS.filter((c) => isRequired(db, c) && !header.includes(c.key)).map(columnOf);
-  if (missing.length) throw new WorkflowError(`Missing columns: ${missing.join(", ")}. Use the template.`);
+  if (missing.length) throw new WorkflowError(`Missing columns: ${missing.join(", ")}. Add them to the file and upload it again.`);
 
   let draft = structuredClone(db);
   const now = new Date().toISOString();

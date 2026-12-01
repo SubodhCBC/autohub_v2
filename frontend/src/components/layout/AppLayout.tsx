@@ -17,7 +17,7 @@ type AppLayoutProps = {
 export function AppLayout({ user, children }: AppLayoutProps) {
   return (
     <SidebarProvider>
-      <div className="flex min-h-dvh bg-canvas">
+      <div className="flex min-h-dvh">
         <Sidebar user={user} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar />

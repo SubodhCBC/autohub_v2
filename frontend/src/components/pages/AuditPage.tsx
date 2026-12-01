@@ -5,24 +5,33 @@ import { actionLabel } from "@/domain/workflow";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { Download, Fingerprint, ScrollText } from "lucide-react";
-import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
+import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
-import { StatusTabs } from "@/components/ui/StatusTabs";
+
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/FormControls";
+import { Button, Select } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RoleBadge } from "@/components/domain/badges";
 import { NoAccess } from "./NoAccess";
 import { userName } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
 import { dateTime, relative } from "@/lib/format";
-import type { Role } from "@/types/auth";
+import { ROLE_LABELS, type Role } from "@/types/auth";
 import type { AuditEvent, Database } from "@/types/domain";
 
 type Filter = Role | "system" | "all";
+type Period = "today" | "7d" | "30d" | "all";
+
+/** Shown by default: the last 7 days, so the page opens on recent work, not the whole history. */
+const PERIODS: { value: Period; label: string; days: number }[] = [
+  { value: "today", label: "Today", days: 1 },
+  { value: "7d", label: "Last 7 days", days: 7 },
+  { value: "30d", label: "Last 30 days", days: 30 },
+  { value: "all", label: "All time", days: Infinity },
+];
 
 /** Short, stable fingerprint shown per event (the MVP stores a chained hash). */
 function fingerprint(e: AuditEvent) {
@@ -40,16 +49,33 @@ export function AuditPage() {
 
 function AuditView({ db }: { db: Database }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [period, setPeriod] = useState<Period>("7d");
   const [q, setQ] = useState("");
+  const now = useNow();
+  // Events in the chosen period (role counts in the dropdown follow it too).
+  const inPeriod = useMemo(() => {
+    const days = PERIODS.find((p) => p.value === period)!.days;
+    if (!Number.isFinite(days)) return db.audit;
+    const from = period === "today" ? new Date(now).setHours(0, 0, 0, 0) : now - days * 86_400_000;
+    return db.audit.filter((e) => Date.parse(e.at) >= from);
+  }, [db, period, now]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return db.audit
+    return inPeriod
       .filter((e) => filter === "all" || e.actorRole === filter)
       .filter((e) => !term || [e.action, e.detail, e.orderId, userName(db, e.actorId)].some((v) => v?.toLowerCase().includes(term)));
-  }, [db, filter, q]);
+  }, [db, inPeriod, filter, q]);
   const paged = usePaged(rows);
-  const countOf = (r: Filter) => db.audit.filter((e) => e.actorRole === r).length;
+  const countOf = (r: Filter) => (r === "all" ? inPeriod.length : inPeriod.filter((e) => e.actorRole === r).length);
+  const ROLE_OPTIONS: { value: Filter; label: string }[] = [
+    { value: "all", label: "All roles" },
+    { value: "employee", label: ROLE_LABELS.employee },
+    { value: "finance", label: ROLE_LABELS.finance },
+    { value: "checker", label: ROLE_LABELS.checker },
+    { value: "admin", label: ROLE_LABELS.admin },
+    { value: "system", label: "System" },
+  ];
 
   function exportCsv() {
     downloadCsv("autohub-audit-trail.csv", [
@@ -70,32 +96,44 @@ function AuditView({ db }: { db: Database }) {
       />
 
       <TableCard
+        // Dropdowns instead of pills: role and period, with the count of what's shown.
         tabs={
-<StatusTabs
-            value={filter}
-            onChange={(v) => {
-              setFilter(v);
-              paged.setPage(1);
-            }}
-            items={[
-              { value: "all", label: "All", count: db.audit.length },
-              { value: "employee", label: "Employee", count: countOf("employee") },
-              { value: "finance", label: "Finance", count: countOf("finance") },
-              { value: "checker", label: "Maker-Checker", count: countOf("checker") },
-              { value: "admin", label: "Admin", count: countOf("admin") },
-              { value: "system", label: "System", count: countOf("system") },
-            ]}
-          />
+          <p className="inline-flex items-center gap-2 px-1 text-[13px] font-semibold text-ink-900">
+            All entries
+            <span className="min-w-5 rounded-full bg-brand-50 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">
+              {rows.length}
+            </span>
+          </p>
         }
         toolbar={
-          <>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Select
+              aria-label="Role"
+              className="h-9 rounded-full text-[13px] sm:w-44"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value as Filter);
+                paged.setPage(1);
+              }}
+              options={ROLE_OPTIONS.filter((o) => o.value === "all" || o.value === filter || countOf(o.value) > 0).map((o) => ({ value: o.value, label: `${o.label} (${countOf(o.value)})` }))}
+            />
+            <Select
+              aria-label="Period"
+              className="h-9 rounded-full text-[13px] sm:w-40"
+              value={period}
+              onChange={(e) => {
+                setPeriod(e.target.value as Period);
+                paged.setPage(1);
+              }}
+              options={PERIODS.map((p) => ({ value: p.value, label: p.label }))}
+            />
             <TableSearch value={q} onChange={setQ} placeholder="Search action, order, person…" />
-          </>
+          </div>
         }
         footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="events" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ScrollText />} title="No events" description="Nothing matches these filters." />
+          <EmptyState icon={<ScrollText />} title="No events" description={period === "all" ? "Nothing matches these filters." : "Nothing in this period — try a longer one."} />
         ) : (
           <Table>
             <THead>

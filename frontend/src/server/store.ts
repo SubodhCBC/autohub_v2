@@ -17,7 +17,7 @@
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
-import { createSeed } from "@/mocks/seed";
+import { createSeed, DB_VERSION } from "@/mocks/seed";
 import type { Database } from "@/types/domain";
 
 export type Snapshot = { rev: number; db: Database };
@@ -135,20 +135,26 @@ export async function readRev(): Promise<number> {
   return mem.rev;
 }
 
-/** Current data; seeds the demo dataset the first time. */
+/**
+ * Current data; seeds the demo dataset the first time, and reseeds once when the
+ * saved copy is from an older schema (DB_VERSION), so every browser moves to the
+ * new workflow together. The revision keeps counting up, so clients pick it up.
+ */
 export async function read(): Promise<Snapshot> {
   if (REDIS) {
     const [rev, raw] = await Promise.all([redis<string | null>(["GET", KEY_REV]), redis<string | null>(["GET", KEY_DB])]);
-    if (raw) return { rev: Number(rev ?? 0), db: JSON.parse(raw) as Database };
+    const saved = raw ? (JSON.parse(raw) as Database) : null;
+    if (saved?.version === DB_VERSION) return { rev: Number(rev ?? 0), db: saved };
     const seeded = createSeed();
+    const next = Number(rev ?? 0) + 1;
     await redis(["SET", KEY_DB, JSON.stringify(seeded)]);
-    await redis(["SET", KEY_REV, 1]);
-    return { rev: 1, db: seeded };
+    await redis(["SET", KEY_REV, next]);
+    return { rev: next, db: seeded };
   }
   await loadFile();
-  if (!mem.db) {
+  if (!mem.db || mem.db.version !== DB_VERSION) {
     mem.db = createSeed();
-    mem.rev = 1;
+    mem.rev += 1;
     saveFile();
   }
   return { rev: mem.rev, db: mem.db };
@@ -156,6 +162,11 @@ export async function read(): Promise<Snapshot> {
 
 /** Save if nobody else saved since `baseRev`; otherwise return the latest copy. */
 export async function write(baseRev: number, db: Database): Promise<WriteResult> {
+  // A tab still running an older build can't write old-schema data over the new one.
+  if (db.version !== DB_VERSION) {
+    const latest = await read();
+    return { ok: false, rev: latest.rev, db: latest.db };
+  }
   if (REDIS) {
     const res = await redis<[number, string?]>(["EVAL", CAS, 2, KEY_REV, KEY_DB, baseRev, JSON.stringify(db)]);
     return res.length === 1 ? { ok: true, rev: res[0] } : { ok: false, rev: res[0], db: JSON.parse(res[1]!) as Database };

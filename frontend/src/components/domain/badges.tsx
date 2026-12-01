@@ -22,8 +22,9 @@ export function StatusBadge({ order }: { order: Order }) {
 }
 
 const PAYMENT: Record<PaymentStatus, [string, BadgeVariant]> = {
-  not_invoiced: ["Not invoiced", "neutral"],
+  not_invoiced: ["No PO yet", "neutral"],
   awaiting: ["Unpaid", "warning"],
+  received: ["Received", "info"],
   cleared: ["Paid", "success"],
   held: ["On hold", "danger"],
 };
@@ -60,16 +61,13 @@ export function RoleBadge({ role }: { role: Role }) {
 }
 
 export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
-  release: "Release approval",
-  charge_override: "Price approval",
-  exception_override: "Release before payment",
+  release: "Release clearance",
   order_change: "Order change",
   stock_check: "Stock check",
-  cancellation: "Cancellation",
 };
 
 export function ApprovalKindBadge({ kind }: { kind: ApprovalKind }) {
-  return <Badge variant={kind === "release" || kind === "charge_override" ? "violet" : "neutral"}>{APPROVAL_LABEL[kind]}</Badge>;
+  return <Badge variant={kind === "release" ? "violet" : "neutral"}>{APPROVAL_LABEL[kind]}</Badge>;
 }
 
 const USER_STATUS: Record<StaffUser["status"], [string, BadgeVariant]> = {

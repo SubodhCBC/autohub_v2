@@ -12,14 +12,12 @@ import {
   CirclePause,
   Check,
   CircleDollarSign,
-  CircleX,
   ClipboardList,
   Clock,
   FilePen,
-  KeyRound,
   PackageSearch,
+  KeyRound,
   ScrollText,
-  ShieldAlert,
   TriangleAlert,
   Truck,
   Wallet,
@@ -38,10 +36,10 @@ import { greeting, money, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { ApprovalKind, Database } from "@/types/domain";
 
-// Low-colour pair (light surface): booked = soft grey context, delivered = Autohub red.
+// Low-colour pair (light surface): booked = soft grey context, released = Autohub red.
 const SERIES = [
   { key: "booked" as const, label: "Booked", color: "#cfd2d9" },
-  { key: "delivered" as const, label: "Delivered", color: "#e5271a" },
+  { key: "released" as const, label: "Released", color: "#e5271a" },
 ];
 
 type PendingApproval = {
@@ -76,11 +74,8 @@ function pendingApprovals(db: Database): PendingApproval[] {
 /** Icon + tint per approval kind — release (the key gate) carries the brand colour. */
 const APPROVAL_STYLE: Record<ApprovalKind, { icon: typeof BadgeCheck; tile: string }> = {
   release: { icon: KeyRound, tile: "bg-brand-50 text-brand-600 ring-brand-100" },
-  charge_override: { icon: CircleDollarSign, tile: "bg-amber-50 text-amber-600 ring-amber-100" },
-  exception_override: { icon: ShieldAlert, tile: "bg-brand-50 text-brand-600 ring-brand-100" },
   order_change: { icon: FilePen, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
   stock_check: { icon: PackageSearch, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
-  cancellation: { icon: CircleX, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
 };
 
 const ROWS = 5;
@@ -91,7 +86,7 @@ const PAY = [
   { key: "held", label: "On hold", color: "#e5271a", icon: CirclePause },
 ] as const;
 
-/** Invoiced orders not yet delivered, split by payment state. */
+/** Orders with a PO, not yet released, split by payment state. */
 function PaymentPosition({ db }: { db: Database }) {
   const pay = paymentPosition(db);
   return (
@@ -234,7 +229,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       {/* Greeting */}
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">
+          <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">
             {greeting()}, {firstName}
           </h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-ink-500">
@@ -268,7 +263,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
         <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="neutral" href="/orders" />
         <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/finance" />
         <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
-        <StatCard label="Delivered · 30 days" value={k.delivered.value} icon={<Truck />} tone="sage" href="/orders" />
+        <StatCard label="Released · 30 days" value={k.released.value} icon={<Truck />} tone="sage" href="/orders" />
       </div>
 
       {/* Sign-offs on the left; money and throughput stacked on the right — one screen */}
@@ -277,9 +272,9 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
         <div className="flex flex-col gap-4">
           <PaymentPosition db={db} />
           <section className={cn(cardSurface, "flex-1")}>
-            <CardTitle icon={<ChartColumn />} title="Weekly throughput" right={<Badge variant="success">{k.delivered.value} delivered · 30 days</Badge>} />
+            <CardTitle icon={<ChartColumn />} title="Weekly throughput" right={<Badge variant="success">{k.released.value} released · 30 days</Badge>} />
             <div className="border-t border-line px-5 pt-3 pb-4">
-              <ColumnChart data={tp} series={SERIES} height={130} ariaLabel="Weekly orders booked and vehicles delivered, last 8 weeks" />
+              <ColumnChart data={tp} series={SERIES} height={130} ariaLabel="Weekly orders booked and vehicles released, last 8 weeks" />
             </div>
           </section>
         </div>

@@ -43,13 +43,13 @@ export function StatCard({ label, value, icon, tone = "brand", href, note }: Sta
         </span>
         <div className="min-w-0">
           <p className="truncate text-[12.5px] text-ink-500">{label}</p>
-          <p className="truncate text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{value}</p>
+          <p className="font-display truncate text-[22px] leading-7 font-bold tracking-[-0.025em] text-ink-900 tabular-nums">{value}</p>
           {note && <p className="truncate text-[12px] text-ink-500">{note}</p>}
         </div>
       </div>
     </>
   );
-  const cls = cn("group block px-4 py-3.5", cardSurface);
+  const cls = cn("group block px-5 py-4", cardSurface);
   return href ? (
     <Link href={href} className={cls}>
       {body}

@@ -7,7 +7,7 @@ export const money = (n: number) => nzd.format(n);
 /** $12,480.50 */
 export const moneyExact = (n: number) => nzdCents.format(n);
 /** $124.8K */
-export const moneyCompact = (n: number) => `$${compact.format(n)}`;
+export const moneyCompact = (n: number) => (Math.abs(n) < 1000 ? nzdCents.format(n) : `$${compact.format(n)}`);
 export const num = (n: number) => n.toLocaleString("en-NZ");
 
 /** 30 Nov 2026 */

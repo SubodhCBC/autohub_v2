@@ -7,20 +7,19 @@ import type { Role } from "./auth";
 export type ID = string;
 export type ISODate = string;
 
-/** Book-to-deliver lifecycle — one order moves left to right. */
+/** Order lifecycle — one order moves left to right (see domain/workflow STAGES). */
 export type OrderStage =
-  | "captured" // entered by operations, validation pending
-  | "validated" // passed validation & duplicate check
-  | "charges_review" // charge override awaiting checker
-  | "priced" // charge package approved
-  | "invoice_requested" // invoice instruction sent to finance
-  | "invoiced" // invoice posted in the interim ledger
-  | "paid" // payment cleared / funded
-  | "release_review" // release requested, awaiting checker
-  | "released" // release approved
-  | "delivered"; // delivery instruction issued & completed
+  | "draft" // created by the employee, details not confirmed yet
+  | "pricing" // employee sets the price breakdown, then generates the PO
+  | "awaiting_payment" // PO with Finance: invoice raised, payment recorded, then cleared (or on hold)
+  | "payment_cleared" // paid, invoiced, ledger updated — employee requests release
+  | "clearance" // checker verifies the vehicle details
+  | "clearance_hold" // checker put it on hold — employee fixes and resubmits
+  | "cleared" // checker approved — employee releases the vehicle
+  | "released"; // vehicle released (final)
 
-export type PaymentStatus = "not_invoiced" | "awaiting" | "cleared" | "held";
+/** not_invoiced → awaiting (invoice sent) → received (paid in full, to clear) → cleared; held while with Finance. */
+export type PaymentStatus = "not_invoiced" | "awaiting" | "received" | "cleared" | "held";
 export type RecordSource = "manual" | "import";
 
 export type Customer = {
@@ -68,26 +67,17 @@ export type Payment = {
   amount: number;
   /** Bank / remittance reference. */
   reference: string;
+  /** Optional note from Finance (e.g. "Paid by the dealer's parent company"). */
+  note?: string;
   at: ISODate;
   by: ID;
 };
 
-/** One line of a customer price: the vehicle, an approved charge, or a Finance adjustment (negative = discount). */
+/** One line of a customer price: the vehicle, a charge, or an adjustment (negative = discount). */
 export type PriceLine = { kind: "vehicle" | "charge" | "adjustment"; code: string; label: string; amount: number };
 
-/** Customer price as quoted, ordered and invoiced. NZD; GST is added on the subtotal. */
+/** Customer price as ordered (PO) and invoiced. NZD; GST is added on the subtotal. */
 export type PriceBreakdown = { lines: PriceLine[]; subtotal: number; gstRate: number; gst: number; total: number };
-
-/** Finance's customer quote — the price the PO and the invoice are raised from. */
-export type Quote = {
-  number: string;
-  revision: number;
-  breakdown: PriceBreakdown;
-  createdAt: ISODate;
-  createdBy: ID;
-  validUntil: ISODate;
-  note?: string;
-};
 
 export type Invoice = {
   instructionId: string;
@@ -95,7 +85,9 @@ export type Invoice = {
   postedAt?: ISODate;
   /** Finance user who created the invoice. */
   postedBy?: ID;
-  /** Price breakdown invoiced (from the approved PO); absent on older records. */
+  /** Payment due date (from the payment terms set when it was generated). */
+  dueAt?: ISODate;
+  /** Price breakdown invoiced (from the PO). */
   breakdown?: PriceBreakdown;
   total: number;
   balance: number;
@@ -105,8 +97,6 @@ export type Invoice = {
 export type Delivery = {
   transporter: string;
   address: string;
-  instructedAt?: ISODate;
-  deliveredAt?: ISODate;
 };
 
 export type EvidenceKind = "export_certificate" | "biosecurity" | "remittance" | "other";
@@ -139,52 +129,20 @@ export type Notice = {
   subject: string;
 };
 
-/** Billing track (Finance): verification → PO → customer approval → cleared for dispatch. */
-export type BillingStatus = "pending_verification" | "verified" | "po_sent" | "po_approved" | "po_declined" | "cleared_for_dispatch";
-
+/** Purchase order the employee generates from the price breakdown; Finance takes payment against it. */
 export type PurchaseOrder = {
   number: string;
   /** Total incl. GST, NZD. */
   amount: number;
-  /** Price breakdown sent to the customer (from the quote); absent on older records. */
-  breakdown?: PriceBreakdown;
-  /** Quote the PO was raised from. */
-  quoteNumber?: string;
-  /** Secure link token for the customer's approval page. */
-  token: string;
-  sentAt: ISODate;
-  sentBy: ID;
-  decision?: "approved" | "declined";
-  decidedAt?: ISODate;
-  /** Name typed by the customer when deciding. */
-  decidedByName?: string;
-  declineReason?: string;
+  breakdown: PriceBreakdown;
+  generatedAt: ISODate;
+  generatedBy: ID;
 };
 
-export type Billing = {
-  status: BillingStatus;
-  verifiedBy?: ID;
-  verifiedAt?: ISODate;
-  quote?: Quote;
-  po?: PurchaseOrder;
-  clearedBy?: ID;
-  clearedAt?: ISODate;
-};
-
-/** Physical stock confirmation by a checker when the vehicle isn't showing as landed. */
-export type StockCheck = {
-  status: "requested" | "matched" | "unmatched";
-  requestedBy: ID;
-  requestedAt: ISODate;
-  checkedBy?: ID;
-  checkedAt?: ISODate;
-  note?: string;
-};
+export type Billing = { po?: PurchaseOrder };
 
 export type Order = {
   id: ID;
-  /** Set once the order is cancelled — it stays on record but leaves every queue. */
-  cancelled?: { at: ISODate; by: ID; reason: string };
   createdAt: ISODate;
   updatedAt: ISODate;
   source: RecordSource;
@@ -212,11 +170,14 @@ export type Order = {
    * code, B/L, inspection…), keyed by their record column name, e.g. "B/L NO".
    */
   record?: Record<string, string>;
-  /** Billing track; absent on records created before it existed (derived from stage). */
+  /** The PO generated by the employee (from "Generate PO" on). */
   billing?: Billing;
+  /** Set while the checker has the release clearance on hold. */
+  clearanceHold?: { reason: string; by: ID; at: ISODate };
+  /** When the employee released the vehicle. */
+  releasedAt?: ISODate;
+  /** Physical stock check, when one was requested. */
   stock?: StockCheck;
-  /** Release allowed without cleared payment, approved by a checker (US-11). */
-  fundingException?: { reason: string; requestedBy: ID; approvedBy: ID; approvedAt: ISODate };
 };
 
 export type ExceptionType = "validation" | "duplicate" | "missing_evidence" | "pricing" | "payment" | "reconciliation" | "other";
@@ -228,7 +189,7 @@ export type OrderException = {
   type: ExceptionType;
   reason: string;
   severity: ExceptionSeverity;
-  /** Blocking exceptions stop the release gate. */
+  /** Blocking exceptions stop the release clearance. */
   blocking: boolean;
   ownerRole: Role;
   status: "open" | "resolved";
@@ -243,7 +204,11 @@ export type OrderException = {
   evidenceIds?: ID[];
 };
 
-export type ApprovalKind = "release" | "charge_override" | "exception_override" | "order_change" | "stock_check" | "cancellation";
+/** release = the checker's vehicle clearance; order_change = high-risk field edits; stock_check = is the vehicle physically in stock? */
+export type ApprovalKind = "release" | "order_change" | "stock_check";
+
+/** Stock check the employee asks for at Create order; the checker answers Found / Not found. */
+export type StockCheck = { status: "requested" | "found" | "not_found"; requestedBy: ID; requestedAt: ISODate; checkedBy?: ID; checkedAt?: ISODate; note?: string };
 
 export type Approval = {
   id: ID;
@@ -255,7 +220,7 @@ export type Approval = {
   decidedBy?: ID;
   decidedAt?: ISODate;
   reason?: string;
-  /** Why the request was raised (exception override). */
+  /** Note left by the requester. */
   requestNote?: string;
   /** Proposed high-risk field changes awaiting sign-off (order_change). */
   changes?: FieldChange[];
@@ -271,12 +236,26 @@ export type AuditEvent = {
   detail: string;
 };
 
+export type StaffAddress = {
+  street: string;
+  suburb?: string;
+  city: string;
+  region?: string;
+  postcode: string;
+  country: string;
+};
+
 export type StaffUser = {
   id: ID;
+  /** Staff number shown to people, e.g. "EMP-1001" (the `id` stays internal). */
+  employeeId: string;
   name: string;
   email: string;
   role: Role;
   title: string;
+  /** Contact number, e.g. "+64 21 555 0142". */
+  phone?: string;
+  address?: StaffAddress;
   status: "active" | "invited" | "suspended";
   mfa: boolean;
   lastActiveAt?: ISODate;
@@ -294,7 +273,7 @@ export type IntegrationId = "manual" | "file_import" | "hubnet" | "interim_ledge
 
 /** Admin-configurable business rules and integration modes. */
 export type Settings = {
-  /** Charge overrides above this % of catalogue need maker-checker approval. */
+  /** Charges more than this % outside the price list are flagged "Off price list". */
   overrideThresholdPct: number;
   /** Payment must be cleared before release (policy — locked on). */
   releaseRequiresCleared: true;

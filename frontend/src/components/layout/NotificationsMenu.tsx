@@ -2,6 +2,7 @@
 
 import { APPROVAL_LABEL } from "@/components/domain/badges";
 import { can } from "@/domain/permissions";
+import { statusOf } from "@/domain/workflow";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { AnimatePresence, motion } from "framer-motion";
@@ -46,7 +47,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
             title: `${APPROVAL_LABEL[a.kind]} waiting for approval`,
             detail: `${a.orderId} · ${o ? vehicleName(o) : ""} · ${userName(db, a.requestedBy)}`,
             at: a.requestedAt,
-            href: user.role === "checker" ? `/orders/${a.orderId}` : "/approvals",
+            href: user.role === "checker" ? `/approvals/${a.orderId}` : "/approvals",
           };
         }),
     );
@@ -54,15 +55,15 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
   if (user.role === "finance") {
     list = list.concat(
       db.orders
-        .filter((o) => o.stage === "invoice_requested")
+        .filter((o) => statusOf(o).key === "invoice_pending")
         .map((o) => ({
-          id: `inv-${o.id}`,
+          id: `po-${o.id}`,
           icon: ReceiptText,
           tone: "bg-slate-100 text-ink-700",
-          title: "Invoice instruction received",
+          title: `PO received${o.billing?.po ? ` · ${o.billing.po.number}` : ""}`,
           detail: `${o.id} · ${o.customer.name}`,
           at: o.updatedAt,
-          href: `/orders/${o.id}`,
+          href: `/queue/${o.id}`,
         })),
     );
   }

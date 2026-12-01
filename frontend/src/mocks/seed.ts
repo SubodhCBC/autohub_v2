@@ -3,6 +3,7 @@
  * Every company, person, vessel and number here is fictional.
  */
 import { backfill } from "./backfill";
+import { chargesOnlyBreakdown, invoiceDueAt } from "@/domain/pricing";
 import { ACTIONS, STAGES, STAGE_INDEX, type ActionId } from "@/domain/workflow";
 import type {
   Approval,
@@ -18,7 +19,8 @@ import type {
 } from "@/types/domain";
 import { DEMO_USERS } from "./session";
 
-export const DB_VERSION = 2;
+/** Bump on a schema change: every browser and the shared server copy reseed once. */
+export const DB_VERSION = 7;
 
 /* Small seeded PRNG so every reset produces the same data. */
 function mulberry32(seed: number) {
@@ -58,16 +60,16 @@ const DEFAULT_SETTINGS: Settings = {
 /* ------------------------------------------------------------------ People */
 
 export const STAFF: StaffUser[] = [
-  { ...DEMO_USERS.admin, status: "active", mfa: true },
-  { ...DEMO_USERS.employee, status: "active", mfa: true },
-  { ...DEMO_USERS.finance, status: "active", mfa: true },
-  { ...DEMO_USERS.checker, status: "active", mfa: true },
-  { id: "usr_hemi", name: "Hemi Walker", email: "hemi.walker@autohub.test", role: "employee", title: "Logistics Coordinator", status: "active", mfa: true },
-  { id: "usr_sophie", name: "Sophie Chen", email: "sophie.chen@autohub.test", role: "employee", title: "Operations Coordinator", status: "active", mfa: true },
-  { id: "usr_daniel", name: "Daniel Fraser", email: "daniel.fraser@autohub.test", role: "finance", title: "Accounts Receivable", status: "active", mfa: true },
-  { id: "usr_priya", name: "Priya Nair", email: "priya.nair@autohub.test", role: "checker", title: "Operations Manager", status: "active", mfa: true },
-  { id: "usr_tom", name: "Tom Rangi", email: "tom.rangi@autohub.test", role: "employee", title: "Yard Coordinator", status: "invited", mfa: false },
-  { id: "usr_grace", name: "Grace Liu", email: "grace.liu@autohub.test", role: "finance", title: "Finance Manager", status: "suspended", mfa: true },
+  { ...DEMO_USERS.admin, employeeId: "EMP-1001", status: "active", mfa: true },
+  { ...DEMO_USERS.employee, employeeId: "EMP-1002", status: "active", mfa: true },
+  { ...DEMO_USERS.finance, employeeId: "EMP-1003", status: "active", mfa: true },
+  { ...DEMO_USERS.checker, employeeId: "EMP-1004", status: "active", mfa: true },
+  { employeeId: "EMP-1005", id: "usr_hemi", name: "Hemi Walker", email: "hemi.walker@autohub.test", role: "employee", title: "Logistics Coordinator", status: "active", mfa: true },
+  { employeeId: "EMP-1006", id: "usr_sophie", name: "Sophie Chen", email: "sophie.chen@autohub.test", role: "employee", title: "Operations Coordinator", status: "active", mfa: true },
+  { employeeId: "EMP-1007", id: "usr_daniel", name: "Daniel Fraser", email: "daniel.fraser@autohub.test", role: "finance", title: "Accounts Receivable", status: "active", mfa: true },
+  { employeeId: "EMP-1008", id: "usr_priya", name: "Priya Nair", email: "priya.nair@autohub.test", role: "checker", title: "Operations Manager", status: "active", mfa: true },
+  { employeeId: "EMP-1009", id: "usr_tom", name: "Tom Rangi", email: "tom.rangi@autohub.test", role: "employee", title: "Yard Coordinator", status: "invited", mfa: false },
+  { employeeId: "EMP-1010", id: "usr_grace", name: "Grace Liu", email: "grace.liu@autohub.test", role: "finance", title: "Finance Manager", status: "suspended", mfa: true },
 ];
 
 const EMPLOYEES = ["usr_employee", "usr_hemi", "usr_sophie"];
@@ -153,30 +155,31 @@ function buildCharges(override: boolean): Charge[] {
 
 // How many orders sit at each stage today.
 const STAGE_PLAN: [OrderStage, number][] = [
-  ["captured", 4],
-  ["validated", 4],
-  ["charges_review", 2],
-  ["priced", 3],
-  ["invoice_requested", 4],
-  ["invoiced", 6],
-  ["paid", 4],
-  ["release_review", 3],
-  ["released", 3],
-  ["delivered", 9],
+  // Created orders get their PO straight away; only two bulk-imported ones still wait for pricing.
+  ["draft", 1],
+  ["pricing", 1],
+  // With Finance: 0 part-paid & on hold, 1 and 3 waiting for their invoice,
+  // 2 invoiced with a remittance query, 4 paid in full and waiting to be cleared.
+  ["awaiting_payment", 5],
+  ["payment_cleared", 3],
+  ["clearance", 3],
+  ["clearance_hold", 1],
+  ["cleared", 2],
+  ["released", 9],
 ];
 
 // The action that moves an order INTO each stage, with the role that performs it.
 const STEP_INTO: Partial<Record<OrderStage, { action: ActionId; pool: string[] }>> = {
-  validated: { action: "validate", pool: EMPLOYEES },
-  charges_review: { action: "submit_charges", pool: EMPLOYEES },
-  priced: { action: "submit_charges", pool: EMPLOYEES },
-  invoice_requested: { action: "request_invoice", pool: EMPLOYEES },
-  invoiced: { action: "post_invoice", pool: FINANCE },
-  paid: { action: "record_payment", pool: FINANCE },
-  release_review: { action: "request_release", pool: EMPLOYEES },
-  released: { action: "approve_release", pool: CHECKERS },
-  delivered: { action: "issue_delivery", pool: EMPLOYEES },
+  pricing: { action: "validate", pool: EMPLOYEES },
+  awaiting_payment: { action: "generate_po", pool: EMPLOYEES },
+  payment_cleared: { action: "record_payment", pool: FINANCE },
+  clearance: { action: "request_release", pool: EMPLOYEES },
+  clearance_hold: { action: "hold_release", pool: CHECKERS },
+  cleared: { action: "approve_release", pool: CHECKERS },
+  released: { action: "release_vehicle", pool: EMPLOYEES },
 };
+const OWNER_STEPS: ActionId[] = ["validate", "generate_po", "request_release", "release_vehicle"];
+const HOLD_REASON = "Biosecurity clearance certificate doesn't match the chassis number";
 
 const HISTORY_COUNT = 72;
 const HOUR = 3_600_000;
@@ -194,9 +197,9 @@ export function createSeed(now = Date.now()): Database {
   let evt = 0;
   let apr = 0;
 
-  // Historical delivered orders (past ~8 weeks) first, then today's live pipeline.
+  // Historical released orders (past ~8 weeks) first, then today's live pipeline.
   const plan: { stage: OrderStage; history: boolean }[] = [
-    ...Array.from({ length: HISTORY_COUNT }, () => ({ stage: "delivered" as OrderStage, history: true })),
+    ...Array.from({ length: HISTORY_COUNT }, () => ({ stage: "released" as OrderStage, history: true })),
     ...STAGE_PLAN.flatMap(([stage, count]) => Array.from({ length: count }, () => ({ stage, history: false }))),
   ];
 
@@ -225,7 +228,8 @@ export function createSeed(now = Date.now()): Database {
         id,
         createdAt: iso(created),
         updatedAt: iso(created),
-        source: rand() < 0.3 ? "import" : "manual",
+        // Seeded Price & PO orders come from the bulk upload.
+        source: stage === "draft" || stage === "pricing" ? "import" : rand() < 0.3 ? "import" : "manual",
         ownerId,
         stage,
         customer,
@@ -245,7 +249,8 @@ export function createSeed(now = Date.now()): Database {
           eta: iso(eta),
           arrivedAt: arrived ? iso(eta + between(1, 8) * HOUR) : undefined,
         },
-        charges: idx >= STAGE_INDEX.validated ? buildCharges(stage === "charges_review") : [],
+        // Pricing orders: some already have a breakdown in progress, some start from scratch.
+        charges: idx > STAGE_INDEX.pricing || (stage === "pricing" && rand() < 0.6) ? buildCharges(rand() < 0.15) : [],
         paymentStatus: "not_invoiced",
         delivery: {
           transporter: pick(TRANSPORTERS),
@@ -261,46 +266,58 @@ export function createSeed(now = Date.now()): Database {
       push(created, ownerId, order.source === "import" ? "Imported from approved file" : "Order captured", `${order.vehicle.year} ${m.make} ${m.model} for ${customer.name}`);
 
       let t = created;
+      const stamp: Partial<Record<ActionId, { at: string; by: string }>> = {};
       for (let s = 1; s <= idx; s++) {
         const into = STAGES[s].id;
-        if (into === "charges_review" && stage !== "charges_review") continue;
+        // Only the order that is on hold today went through a hold.
+        if (into === "clearance_hold" && stage !== "clearance_hold") continue;
         const step = STEP_INTO[into];
         if (!step) continue;
         t += (0.6 + rand() * 1.1) * DAY;
         if (t > now - HOUR) t = now - between(1, 6) * HOUR;
-        const actorId = step.action === "approve_release" ? pick(CHECKERS) : step.action === "validate" || step.action === "submit_charges" || step.action === "request_invoice" || step.action === "request_release" || step.action === "issue_delivery" ? ownerId : pick(step.pool);
-        push(t, actorId, ACTIONS[step.action].label, "");
+        const actorId = OWNER_STEPS.includes(step.action) ? ownerId : pick(step.pool);
+        stamp[step.action] = { at: iso(t), by: actorId };
+        push(t, actorId, ACTIONS[step.action].label, step.action === "hold_release" ? `On hold · ${HOLD_REASON}` : "");
 
         if (step.action === "request_release") {
           approvals.push({ id: `apr_${++apr}`, orderId: id, kind: "release", requestedBy: ownerId, requestedAt: iso(t), status: "pending" });
         }
-        if (step.action === "approve_release") {
+        if (step.action === "approve_release" || step.action === "hold_release") {
           const a = approvals.find((x) => x.orderId === id && x.kind === "release");
-          if (a) Object.assign(a, { status: "approved", decidedBy: actorId, decidedAt: iso(t) });
+          const held = step.action === "hold_release";
+          if (a) Object.assign(a, { status: held ? "rejected" : "approved", decidedBy: actorId, decidedAt: iso(t), ...(held ? { reason: HOLD_REASON } : {}) });
+          if (held) order.clearanceHold = { reason: HOLD_REASON, by: actorId, at: iso(t) };
         }
-      }
-      if (stage === "charges_review") {
-        approvals.push({ id: `apr_${++apr}`, orderId: id, kind: "charge_override", requestedBy: ownerId, requestedAt: iso(t), status: "pending", reason: "Freight surcharge — peak season space" });
       }
       order.updatedAt = iso(t);
 
-      // Finance fields by stage.
-      const total = order.charges.reduce((s, c) => s + c.amount, 0);
-      if (idx >= STAGE_INDEX.invoice_requested) order.invoice = { instructionId: `INS-${n}`, total, balance: total };
-      if (idx >= STAGE_INDEX.invoiced && order.invoice) {
+      // PO and payment fields by stage.
+      if (idx >= STAGE_INDEX.awaiting_payment) {
+        const breakdown = chargesOnlyBreakdown(order);
+        const gen = stamp.generate_po ?? { at: order.updatedAt, by: ownerId };
+        order.billing = { po: { number: `PO-${n}`, amount: breakdown.total, breakdown, generatedAt: gen.at, generatedBy: gen.by } };
+        order.invoice = { instructionId: `INS-${n}`, total: breakdown.total, balance: breakdown.total };
+        // Finance raises the invoice from the PO (a few hours later).
+        const invAt = Math.min(Date.parse(gen.at) + between(1, 5) * HOUR, now - 2 * HOUR);
+        const invBy = stamp.record_payment?.by ?? pick(FINANCE);
         order.invoice.invoiceNo = `INV-${n + 40000}`;
-        order.invoice.postedAt = order.updatedAt;
+        order.invoice.postedAt = iso(invAt);
+        order.invoice.postedBy = invBy;
+        order.invoice.dueAt = invoiceDueAt(iso(invAt));
+        order.invoice.breakdown = order.billing?.po?.breakdown;
         order.paymentStatus = "awaiting";
+        push(invAt, invBy, ACTIONS.generate_invoice.label, `Invoice ${order.invoice.invoiceNo} · sent to the customer`);
+        if (stage === "awaiting_payment") order.updatedAt = iso(Math.max(Date.parse(order.updatedAt), invAt));
       }
-      if (idx >= STAGE_INDEX.paid && order.invoice) {
+      if (idx >= STAGE_INDEX.payment_cleared && order.invoice) {
+        const paid = stamp.record_payment ?? { at: order.updatedAt, by: pick(FINANCE) };
+        order.invoice.payments = [{ amount: order.invoice.total, reference: `TT-${n}`, at: paid.at, by: paid.by }];
         order.invoice.balance = 0;
         order.paymentStatus = "cleared";
+        order.reconciled = true;
+        push(Date.parse(paid.at) + 20 * 60_000, paid.by, ACTIONS.clear_payment.label, "Ledger updated");
       }
-      if (idx >= STAGE_INDEX.delivered && order.delivery) {
-        order.delivery.instructedAt = order.updatedAt;
-        order.delivery.deliveredAt = rand() < 0.8 ? iso(Date.parse(order.updatedAt) + between(4, 30) * HOUR) : undefined;
-        order.reconciled = history ? rand() < 0.94 : rand() < 0.65;
-      }
+      if (stage === "released") order.releasedAt = order.updatedAt;
 
       orders.push(order);
     }
@@ -317,33 +334,54 @@ export function createSeed(now = Date.now()): Database {
     exceptions.push(e);
   };
 
-  addEx(at("captured", 0), { type: "validation", reason: "Chassis number fails format check", severity: "high", blocking: true, ownerRole: "employee" });
-  const dupe = at("captured", 1);
-  const dupeOf = at("validated", 2);
-  if (dupe && dupeOf) {
-    dupe.vehicle.vin = dupeOf.vehicle.vin;
-    addEx(dupe, { type: "duplicate", reason: `Possible duplicate of ${dupeOf.id} — same chassis number`, severity: "high", blocking: true, ownerRole: "employee" });
+  // Price & PO orders (Draft, Pricing) start clean — no seeded exceptions there.
+  // One PO is part-paid and on hold; one has a remittance query.
+  const held = at("awaiting_payment", 0);
+  if (held?.invoice) {
+    const part = Math.round((held.invoice.total - 412.5) * 100) / 100;
+    held.invoice.payments = [{ amount: part, reference: `TT-${held.id.slice(3)}`, at: held.updatedAt, by: FINANCE[0] }];
+    held.invoice.balance = 412.5;
+    held.paymentStatus = "held";
+    const t = Date.parse(held.updatedAt);
+    audit.push({ id: `evt_${++evt}`, at: held.updatedAt, actorId: FINANCE[0], actorRole: "finance", orderId: held.id, action: ACTIONS.record_payment.label, detail: `Part payment $${part.toLocaleString("en-NZ")} · ref TT-${held.id.slice(3)} · balance $412.5` });
+    audit.push({ id: `evt_${++evt}`, at: iso(Math.min(t + 15 * 60_000, now - 30 * 60_000)), actorId: FINANCE[0], actorRole: "finance", orderId: held.id, action: ACTIONS.hold_payment.label, detail: "Payment received short by $412.50" });
   }
-  addEx(at("validated", 0), { type: "missing_evidence", reason: "Export certificate not attached", severity: "medium", blocking: true, ownerRole: "employee" });
-  addEx(at("charges_review", 0), { type: "pricing", reason: "Ocean freight 18% above catalogue rate", severity: "medium", blocking: false, ownerRole: "checker" });
-  const held = at("invoiced", 0);
-  if (held) held.paymentStatus = "held";
   addEx(held, { type: "payment", reason: "Payment received short by $412.50", severity: "high", blocking: true, ownerRole: "finance" });
-  addEx(at("invoiced", 2), { type: "payment", reason: "Remittance reference doesn't match invoice", severity: "low", blocking: false, ownerRole: "finance" });
-  addEx(at("paid", 1), { type: "missing_evidence", reason: "Biosecurity clearance document pending", severity: "high", blocking: true, ownerRole: "employee" });
-  addEx(at("delivered", 0), { type: "validation", reason: "Odometer reading missing on capture", severity: "low", blocking: false, ownerRole: "employee" }, true);
-  addEx(at("delivered", 3), { type: "payment", reason: "Bank reference unmatched", severity: "medium", blocking: true, ownerRole: "finance" }, true);
-  addEx(at("released", 1), { type: "missing_evidence", reason: "Biosecurity clearance document pending", severity: "high", blocking: true, ownerRole: "employee" }, true);
+  // Two POs still waiting for their invoice.
+  for (const o of [at("awaiting_payment", 1), at("awaiting_payment", 3)]) {
+    if (!o?.invoice) continue;
+    Object.assign(o.invoice, { invoiceNo: undefined, postedAt: undefined, postedBy: undefined, dueAt: undefined, breakdown: undefined });
+    o.paymentStatus = "not_invoiced";
+    for (let i = audit.length - 1; i >= 0; i--) if (audit[i].orderId === o.id && audit[i].action === ACTIONS.generate_invoice.label) audit.splice(i, 1);
+  }
+  // One paid in full, waiting for Finance to clear it.
+  const received = at("awaiting_payment", 4);
+  if (received?.invoice) {
+    const t = Math.min(Date.parse(received.updatedAt) + 3 * HOUR, now - HOUR);
+    received.invoice.payments = [{ amount: received.invoice.total, reference: `TT-${received.id.slice(3)}`, at: iso(t), by: FINANCE[0] }];
+    received.invoice.balance = 0;
+    received.paymentStatus = "received";
+    received.updatedAt = iso(t);
+    audit.push({ id: `evt_${++evt}`, at: iso(t), actorId: FINANCE[0], actorRole: "finance", orderId: received.id, action: ACTIONS.record_payment.label, detail: "Paid in full · ready to clear" });
+  }
+  addEx(at("awaiting_payment", 2), { type: "payment", reason: "Remittance reference doesn't match the PO", severity: "low", blocking: false, ownerRole: "finance" });
+  // Raised by the checker during clearance — blocks approval until the employee fixes it.
+  const flagged = at("clearance", 1);
+  addEx(flagged, { type: "missing_evidence", reason: "Biosecurity clearance document pending", severity: "high", blocking: true, ownerRole: "employee", raisedBy: CHECKERS[0] });
+  addEx(at("clearance_hold", 0), { type: "missing_evidence", reason: HOLD_REASON, severity: "high", blocking: true, ownerRole: "employee", raisedBy: CHECKERS[0] });
+  addEx(at("released", 0), { type: "validation", reason: "Odometer reading missing on capture", severity: "low", blocking: false, ownerRole: "employee" }, true);
+  addEx(at("released", 3), { type: "payment", reason: "Bank reference unmatched", severity: "medium", blocking: true, ownerRole: "finance" }, true);
+  addEx(at("cleared", 1), { type: "missing_evidence", reason: "Biosecurity clearance document pending", severity: "high", blocking: true, ownerRole: "employee" }, true);
 
   for (const e of exceptions) {
     audit.push({ id: `evt_${++evt}`, at: e.createdAt, actorId: "system", actorRole: "system", orderId: e.orderId, action: "Exception raised", detail: e.reason });
   }
 
-  // One historical rejection for realism.
-  const rej = at("delivered", 5);
+  // One historical hold (fixed and resubmitted) for realism.
+  const rej = at("released", 5);
   if (rej) {
     const t = Date.parse(rej.createdAt) + 3 * DAY;
-    approvals.push({ id: `apr_${++apr}`, orderId: rej.id, kind: "release", requestedBy: rej.ownerId, requestedAt: iso(t), status: "rejected", decidedBy: "usr_priya", decidedAt: iso(t + 2 * HOUR), reason: "Payment not yet cleared" });
+    approvals.push({ id: `apr_${++apr}`, orderId: rej.id, kind: "release", requestedBy: rej.ownerId, requestedAt: iso(t), status: "rejected", decidedBy: "usr_priya", decidedAt: iso(t + 2 * HOUR), reason: "Export certificate missing" });
   }
 
   audit.sort((a, b) => b.at.localeCompare(a.at));

@@ -12,10 +12,10 @@
  * Role intent
  * - Admin:         oversight and configuration. Sees everything, manages users,
  *                  rules and integrations; runs no order workflow step itself.
- * - Employee:      operations. Captures and validates orders, prices them, sends
- *                  invoice instructions, requests release, issues delivery.
- * - Finance:       invoices, payments, reconciliation.
- * - Maker-Checker: second sign-off on charge overrides and vehicle releases.
+ * - Employee:      operations. Creates and confirms orders, sets the price breakdown,
+ *                  generates the PO, requests and performs the release.
+ * - Finance:       checks and clears payments (ledger + invoice), reconciliation.
+ * - Checker:       release clearance (approve / put on hold) and order-change sign-off.
  *
  * Evidence documents: every role can open them (`evidence.view`) — checkers
  * need them to sign off releases, finance for billing and remittances, admin
@@ -64,7 +64,7 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "rules.manage",
     "integrations.manage",
   ],
-  employee: ["dashboard.view", "queue.view", "orders.view", "orders.capture", "orders.edit", "orders.import", "orders.export", "exceptions.view", "evidence.view"],
+  employee: ["dashboard.view", "queue.view", "orders.view", "orders.capture", "orders.edit", "orders.import", "orders.export", "exceptions.view", "evidence.view", "audit.view", "audit.export"],
   finance: [
     "dashboard.view",
     "queue.view",

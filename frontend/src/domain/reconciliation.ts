@@ -17,42 +17,36 @@ export function ledgerDifferences(db: Database, o: Order): string[] {
   const inv = o.invoice;
   if (!inv) return [];
   const out: string[] = [];
-  const posted = ["invoiced", "paid", "release_review", "released", "delivered"].includes(o.stage);
+  const posted = o.paymentStatus === "cleared";
   if (posted && !inv.invoiceNo) out.push("Ledger invoice number missing");
   if (inv.instructionId !== `INS-${o.id.slice(3)}`) out.push("Instruction ID does not match the order");
   const paid = (inv.payments ?? []).reduce((s, p) => s + p.amount, 0);
   if (inv.payments?.length && Math.abs(inv.total - paid - inv.balance) > 0.01) out.push(`Payments ${money(paid)} don't match the ledger balance ${money(inv.balance)}`);
   if (o.paymentStatus === "cleared" && inv.balance > 0) out.push(`Status cleared but ${money(inv.balance)} still outstanding`);
   if (o.paymentStatus === "held") out.push("Payment on hold in the ledger");
-  if ((o.stage === "released" || o.stage === "delivered") && o.paymentStatus !== "cleared" && !o.fundingException) out.push("Released without cleared payment");
+  if ((o.stage === "cleared" || o.stage === "released") && o.paymentStatus !== "cleared") out.push("Cleared for release without cleared payment");
   db.exceptions.filter((e) => e.orderId === o.id && e.type === "payment" && e.status === "open").forEach((e) => out.push(e.reason));
   return out;
 }
 
 /**
- * - matched:    reconciled with the interim ledger
+ * - matched:    ledger updated (clearing a payment updates it straight away)
  * - difference: disagrees with the ledger (routed to Finance on the next run)
- * - ready:      paid and in agreement — matches on the next run
- * - awaiting:   invoiced, payment still outstanding
- * - not_delivered: paid and in agreement, but not delivered yet — matches once delivered
+ * - ready:      paid and in agreement, ledger not updated yet — matches on the next run
+ * - awaiting:   PO with Finance, payment still outstanding
  */
-export type MatchState = "matched" | "difference" | "ready" | "awaiting" | "not_delivered";
+export type MatchState = "matched" | "difference" | "ready" | "awaiting";
 
-/**
- * Delivered, paid and in agreement with the ledger — the next run marks it
- * reconciled. Reconciliation is Finance's last step, so it only opens once the
- * order is delivered (status "Delivered"). Finance's "To reconcile" queue uses this too.
- */
+/** Paid, invoiced and in agreement with the ledger, but not marked yet — the next run marks it. */
 export function readyToMatch(db: Database, o: Order) {
-  return !o.reconciled && !!o.invoice?.invoiceNo && o.paymentStatus === "cleared" && o.stage === "delivered" && ledgerDifferences(db, o).length === 0;
+  return !o.reconciled && !!o.invoice?.invoiceNo && o.paymentStatus === "cleared" && ledgerDifferences(db, o).length === 0;
 }
 
 export function matchState(db: Database, o: Order): MatchState {
-  if (o.reconciled) return "matched";
   if (ledgerDifferences(db, o).length) return "difference";
+  if (o.reconciled) return "matched";
   if (readyToMatch(db, o)) return "ready";
-  // Paid orders are not "unpaid" — they wait for delivery before matching.
-  return o.paymentStatus === "cleared" ? "not_delivered" : "awaiting";
+  return "awaiting";
 }
 
 const ready = readyToMatch;

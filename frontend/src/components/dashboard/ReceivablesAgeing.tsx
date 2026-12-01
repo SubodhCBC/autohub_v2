@@ -37,8 +37,8 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
           <h3 className="text-section-title">Receivables ageing</h3>
           <p className="text-figure mt-2 text-[24px]">{money(total)}</p>
         </div>
-        <Link href="/finance" className="group flex items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
-          Invoices <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+        <Link href="/queue?group=payment" className="group flex items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
+          Awaiting payment <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
         </Link>
       </div>
 

@@ -104,7 +104,7 @@ function ChoiceScreen({ db, user, onManual }: { db: Database; user: SessionUser;
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-5 md:grid-cols-2 xl:gap-6">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:gap-6">
         <ChoiceCard option={OPTIONS[0]} index={0}>
           <button
             type="button"
@@ -525,7 +525,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         </header>
 
         {step < PRICE ? (
-          <div className={cn("grid gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7", SECTIONS[step] !== "evidence" && "xl:grid-cols-3")}>{fieldsOf(SECTIONS[step])}</div>
+          <div className={cn("grid grid-cols-1 gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7", SECTIONS[step] !== "evidence" && "xl:grid-cols-3")}>{fieldsOf(SECTIONS[step])}</div>
         ) : (
           <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
             {willRaise.length > 0 && (
@@ -536,7 +536,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                 </span>
               </div>
             )}
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {SECTIONS.map((sec, i) => (
                 <div key={sec} className={cn("rounded-xl border bg-slate-50/50 p-4", sectionErrors(sec) ? "border-red-200" : "border-slate-200")}>
                   <div className="mb-3 flex items-center justify-between gap-3">

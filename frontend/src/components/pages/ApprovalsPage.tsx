@@ -160,7 +160,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                       </p>
                     </TD>
                     <TD>
-                      <p className="font-medium text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
+                      <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
                       <p className="text-caption">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
                     </TD>
                     <TD>

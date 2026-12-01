@@ -26,7 +26,7 @@ import { useSession } from "@/store/session";
 import { navigationFor } from "@/config/navigation";
 import { statusOf } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
-import { money } from "@/lib/format";
+import { money, plural } from "@/lib/format";
 import { ROLE_LABELS } from "@/types/auth";
 import { can, type Permission } from "@/domain/permissions";
 
@@ -125,7 +125,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
       [...seen.entries()]
         .filter(([, c]) => has(c.name, c.region))
         .slice(0, PER_GROUP)
-        .forEach(([id, c]) => out.push({ id: `c-${id}`, scope: "customers", title: c.name, subtitle: `${c.type === "dealer" ? "Dealer" : "Private"} · ${c.region}`, meta: `${c.n} orders`, href: `/orders?q=${encodeURIComponent(c.name)}` }));
+        .forEach(([id, c]) => out.push({ id: `c-${id}`, scope: "customers", title: c.name, subtitle: `${c.type === "dealer" ? "Dealer" : "Private"} · ${c.region}`, meta: plural(c.n, "order"), href: `/orders?q=${encodeURIComponent(c.name)}` }));
     }
     if (want("invoices") && can(user.role, "finance.view")) {
       latest

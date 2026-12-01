@@ -19,7 +19,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Button, buttonClasses, Field, Textarea } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
-import { vehicleName } from "@/domain/selectors";
+import { unpaidValue, vehicleName } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
 import { money, moneyCompact, moneyExact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -107,7 +107,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Awaiting payment" value={groups.awaiting.length} icon={<ReceiptText />} tone="neutral" />
-        <StatCard label="Unpaid" value={moneyCompact(sum(groups.awaiting))} icon={<CircleDollarSign />} tone="amber" />
+        <StatCard label="Unpaid" value={moneyCompact(unpaidValue(db))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="brand" />
         <StatCard label="Paid · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
       </div>
@@ -161,7 +161,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                     <p className="text-caption">{o.customer.type === "dealer" ? "Dealer" : "Private"} · {o.customer.region}</p>
                   </TD>
                   <TD>
-                    <Link href={`/orders/${o.id}`} className="font-medium text-ink-800 hover:text-brand-600">
+                    <Link href={`/orders/${o.id}`} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
                       {o.id}
                     </Link>
                     <p className="text-caption">{vehicleName(o)}</p>

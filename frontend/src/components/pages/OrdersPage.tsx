@@ -244,7 +244,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     className={cn("group cursor-pointer transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/80", live.has(o.id) && liveRowHighlight)}
                   >
                     <TD className="whitespace-nowrap">
-                      <Link href={`/orders/${o.id}`} className="font-medium tracking-[-0.005em] text-ink-800 group-hover:text-brand-700" onClick={(e) => e.stopPropagation()}>
+                      <Link href={`/orders/${o.id}`} className="font-medium tracking-[-0.005em] whitespace-nowrap text-ink-800 group-hover:text-brand-700" onClick={(e) => e.stopPropagation()}>
                         {o.id}
                       </Link>
                       <p className="text-caption mt-0.5 flex items-center gap-1.5">

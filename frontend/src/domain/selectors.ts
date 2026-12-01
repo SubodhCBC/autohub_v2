@@ -99,10 +99,14 @@ export function pipeline(db: Database) {
 export function paymentPosition(db: Database) {
   const open = db.orders.filter((o) => o.invoice && isActive(o));
   const sum = (f: (o: Order) => boolean) => open.filter(f).reduce((s, o) => s + (o.invoice?.total ?? 0), 0);
-  // Paid in full counts as paid even before Finance clears it.
-  const cleared = sum((o) => o.paymentStatus === "cleared" || o.paymentStatus === "received");
-  const awaiting = sum((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced");
-  const held = sum((o) => o.paymentStatus === "held");
+  // Paid in full counts as paid even before Finance clears it. A part-paid invoice
+  // splits: what has come in counts as paid, only the balance is awaiting / on hold —
+  // so Awaiting + On hold = Unpaid on every screen (see unpaidValue).
+  const balance = (f: (o: Order) => boolean) => open.filter(f).reduce((s, o) => s + (o.invoice?.balance ?? o.invoice?.total ?? 0), 0);
+  const owing = (o: Order) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced" || o.paymentStatus === "held";
+  const awaiting = balance((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced");
+  const held = balance((o) => o.paymentStatus === "held");
+  const cleared = sum((o) => o.paymentStatus === "cleared" || o.paymentStatus === "received") + (sum(owing) - awaiting - held);
   const total = cleared + awaiting + held;
   return { cleared, awaiting, held, total, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
 }

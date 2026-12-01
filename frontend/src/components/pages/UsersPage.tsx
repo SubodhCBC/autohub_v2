@@ -307,7 +307,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
 
         {/* Permission matrix — workflow actions and area access side by side */}
         <Panel title="Permissions" flush>
-          <div className="grid divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
             <PermissionMatrix
               heading="Workflow actions"
               firstColumn="Action"
@@ -347,7 +347,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
       >
         <div className="space-y-6">
           <FormSection title="Role">
-            <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3" role="radiogroup" aria-label="Role">
+            <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3" role="radiogroup" aria-label="Role">
               {INVITABLE.map((r) => {
                 const active = form.role === r;
                 return (
@@ -478,7 +478,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
       >
         {editing && (
           <div className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Full name" required>
                 <Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
               </Field>

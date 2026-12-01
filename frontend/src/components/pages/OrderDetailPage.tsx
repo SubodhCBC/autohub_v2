@@ -221,7 +221,7 @@ function RecordCard({ record }: { record?: Record<string, string> }) {
   })).filter((g) => g.fields.length);
   return (
     <InfoCard className="lg:col-span-3" icon={<ClipboardList />} title="Order record">
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
         {groups.map((g) => (
           <SpecGroup key={g.sec} title={SECTION_LABEL[g.sec]}>
             {g.fields.map((f) => (
@@ -252,7 +252,7 @@ function SpecGroup({ title, children }: { title?: string; children: ReactNode })
 function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Order; breakdown: ReturnType<typeof chargesOnlyBreakdown>; by: string; comment: string; onComment: (v: string) => void }) {
   const lines = breakdown.lines;
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-br from-slate-50 to-white px-5 py-4">
           <div>
@@ -264,7 +264,7 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
             <p>Prepared by {by}</p>
           </div>
         </header>
-        <div className="grid gap-4 border-b border-slate-100 px-5 py-4 text-[13px] sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 border-b border-slate-100 px-5 py-4 text-[13px] sm:grid-cols-2">
           <div className="min-w-0">
             <p className="text-overline mb-1">Bill to</p>
             <p className="truncate font-semibold text-ink-900">{o.customer.name}</p>
@@ -669,7 +669,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             )}
 
             {sel === 0 && (
-              <div className="grid gap-4 bg-slate-50/50 p-4 sm:p-6 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 bg-slate-50/50 p-4 sm:p-6 lg:grid-cols-3">
                 {/* Vehicle */}
                 <InfoCard icon={<CarFront />} title="Vehicle">
                   <p className="text-[16px] font-semibold tracking-[-0.015em] text-ink-900">{vehicleName(o)}</p>

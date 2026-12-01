@@ -195,7 +195,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
         <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Edit order</h2>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[272px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[272px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
         {/* Step rail — same as Create order; every step is open since the order already exists */}
         <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
           <nav aria-label="Edit steps" className={cn(cardSurface, "p-5 hover:translate-y-0")}>
@@ -314,7 +314,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                 </div>
               </header>
 
-              <div className="grid gap-x-5 gap-y-5 px-6 py-6 sm:grid-cols-2 sm:px-8 sm:py-7">{fieldsIn(SECTIONS[step]).map((f) => renderField(f, step))}</div>
+              <div className="grid grid-cols-1 gap-x-5 gap-y-5 px-6 py-6 sm:grid-cols-2 sm:px-8 sm:py-7">{fieldsIn(SECTIONS[step]).map((f) => renderField(f, step))}</div>
 
               <footer className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-8">
                 <Button variant="ghost" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>

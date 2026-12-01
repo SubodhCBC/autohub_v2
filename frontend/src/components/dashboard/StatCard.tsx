@@ -32,24 +32,25 @@ export function StatCard({ label, value, icon, tone = "brand", href, note }: Sta
       <span aria-hidden className={cn("pointer-events-none absolute -top-10 -right-10 size-28 rounded-full blur-2xl", t.glow)} />
 
       {/* Compact row: icon tile, then label over the figure */}
-      <div className="relative flex items-center gap-3.5">
+      {/* Phones: icon above the text so full labels fit the two-up grid. */}
+      <div className="relative flex flex-col items-start gap-2.5 sm:flex-row sm:items-center sm:gap-3.5">
         <span
           className={cn(
-            "flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ring-1 ring-inset [&_svg]:size-[18px]",
+            "flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ring-1 ring-inset sm:size-10 [&_svg]:size-[17px] sm:[&_svg]:size-[18px]",
             t.tile,
           )}
         >
           {icon}
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-[12.5px] text-ink-500">{label}</p>
+        <div className="w-full min-w-0">
+          <p className="line-clamp-2 text-[12px] leading-4 text-ink-500 sm:truncate sm:text-[12.5px] sm:leading-5">{label}</p>
           <p className="font-display truncate text-[22px] leading-7 font-bold tracking-[-0.025em] text-ink-900 tabular-nums">{value}</p>
           {note && <p className="truncate text-[12px] text-ink-500">{note}</p>}
         </div>
       </div>
     </>
   );
-  const cls = cn("group block px-5 py-4", cardSurface);
+  const cls = cn("group block px-4 py-3.5 sm:px-5 sm:py-4", cardSurface);
   return href ? (
     <Link href={href} className={cls}>
       {body}

@@ -96,7 +96,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
         <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" href="/orders" />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Needs your action */}
         <section className={cn(cardSurface, "flex flex-col hover:translate-y-0")}>
           <header className="flex items-center gap-3 border-b border-line bg-gradient-to-b from-slate-50/90 to-white px-5 py-4">

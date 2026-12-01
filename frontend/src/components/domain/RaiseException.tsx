@@ -162,7 +162,7 @@ export function RaiseExceptionModal({
           <p className="mb-1.5 text-[13px] font-medium text-ink-800">
             Department <span className="text-brand-600">*</span>
           </p>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {DEPARTMENTS.map((d) => {
               const on = owner === d.role;
               const Icon = d.icon;

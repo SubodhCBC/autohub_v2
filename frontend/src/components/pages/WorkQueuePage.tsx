@@ -137,7 +137,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                 return (
                   <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className={cn("group", !yours && "opacity-75")}>
                     <TD className="whitespace-nowrap">
-                      <p className="font-medium tracking-[-0.005em] text-ink-800 group-hover:text-brand-700">{o.id}</p>
+                      <p className="font-medium tracking-[-0.005em] whitespace-nowrap text-ink-800 group-hover:text-brand-700">{o.id}</p>
                       <p className="text-caption">waiting {relative(o.updatedAt).replace(" ago", "")}</p>
                     </TD>
                     <TD>

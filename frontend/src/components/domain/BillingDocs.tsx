@@ -182,7 +182,7 @@ export function BillingDocModal({ db, order, kind, onClose }: { db: Database; or
             {status && <Badge variant={status.tone}>{status.label}</Badge>}
           </div>
 
-          <div className="grid gap-4 text-[13px] sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 text-[13px] sm:grid-cols-2">
             <div>
               <p className="text-overline mb-1">Bill to</p>
               <p className="font-medium text-ink-800">{order.customer.name}</p>

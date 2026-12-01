@@ -196,7 +196,7 @@ export function ImportRowsPanel({
                 ))}
               </ul>
             )}
-            <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
               {CSV_COLUMNS.map((c) => (
                 <Field key={c.key} label={c.label} required={isRequired(db, c)} htmlFor={`imp-${c.key}`}>
                   <Input

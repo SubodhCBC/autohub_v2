@@ -13,6 +13,7 @@
 import type { Customer, Database, Evidence, ImportBatch, ImportRow } from "@/types/domain";
 import { createOrder, findDuplicate, isValidChassis, type NewOrderInput } from "./orders";
 import { assertCan } from "./permissions";
+import { plural } from "@/lib/format";
 import { audit, WorkflowError, type Actor } from "./workflow";
 
 import { columnOf, CORE_KEYS, CURRENCIES, normDate, ORDER_FIELDS, valueNzdOf, type CsvColumn } from "./orderFields";
@@ -224,7 +225,7 @@ export function importCsv(db: Database, actor: Actor, fileName: string, text: st
   batch.failed = failed.length;
   draft.imports = [batch, ...(draft.imports ?? [])];
   draft.importRows = [...failed, ...(draft.importRows ?? [])];
-  audit(draft, actor, "Bulk import", `${fileName} · ${batch.total} rows · ${batch.created} orders created · ${batch.failed} sent to exceptions`);
+  audit(draft, actor, "Bulk import", `${fileName} · ${plural(batch.total, "row")} · ${plural(batch.created, "order")} created · ${batch.failed} sent to exceptions`);
   return { db: draft, batch, createdIds, failed };
 }
 

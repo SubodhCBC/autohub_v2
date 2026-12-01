@@ -9,6 +9,8 @@ export const moneyExact = (n: number) => nzdCents.format(n);
 /** $124.8K */
 export const moneyCompact = (n: number) => (Math.abs(n) < 1000 ? nzdCents.format(n) : `$${compact.format(n)}`);
 export const num = (n: number) => n.toLocaleString("en-NZ");
+/** "1 row", "3 rows" — pass the plural when it isn't just +s. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 
 /** 30 Nov 2026 */
 export const date = (iso: string) =>

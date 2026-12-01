@@ -134,7 +134,7 @@ export function TaxInvoice({
         </header>
 
         {/* Billed to · vehicle & procurement */}
-        <section className="grid gap-6 rounded-2xl bg-slate-50/80 p-5 ring-1 ring-slate-200/70 ring-inset sm:grid-cols-2">
+        <section className="grid grid-cols-1 gap-6 rounded-2xl bg-slate-50/80 p-5 ring-1 ring-slate-200/70 ring-inset sm:grid-cols-2">
           <div className="min-w-0">
             <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Billed to (customer)</p>
             <p className="mt-2 text-[15px] font-bold text-ink-900">{o.customer.name}</p>
@@ -238,7 +238,7 @@ export function TaxInvoice({
               <p className="text-[12px] text-ink-500">Transfer the amount due to the account below, quoting the payment reference.</p>
             </div>
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-amber-200/80 bg-white px-3.5 py-3">
               <p className="text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Bank & account name</p>
               <p className="mt-1 font-bold text-ink-900">{ISSUER.bank.name}</p>
@@ -289,7 +289,7 @@ export function InvoicePreview({
   const [issuedAt] = useState(() => new Date().toISOString());
   const dueAt = invoiceDueAt(issuedAt, dueDays);
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
       <TaxInvoice order={o} breakdown={breakdown} invoiceNo={invoiceNo} issuedAt={issuedAt} dueAt={dueAt} status={{ label: "Draft", tone: "draft" }} />
 
       <aside className="flex flex-col gap-4">

@@ -27,7 +27,7 @@ import { BackLink } from "@/components/layout/BackLink";
 import { PageIntro } from "@/components/layout/PageSection";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { NoAccess } from "./NoAccess";
-import { dateTime, relative } from "@/lib/format";
+import { dateTime, plural, relative } from "@/lib/format";
 import { userName, vehicleName } from "@/domain/selectors";
 
 export function downloadTemplate() {
@@ -67,7 +67,7 @@ export function useCsvUpload(user: SessionUser) {
     setBusy(true);
     try {
       const res = runImport({ id: user.id, role: user.role }, file.name, await file.text());
-      toast.success("File processed", `${res.batch.created} orders created · ${res.batch.failed} rows to fix`);
+      toast.success("File processed", `${plural(res.batch.created, "order")} created · ${plural(res.batch.failed, "row")} to fix`);
       router.push(`/orders/import/${res.batch.id}`);
     } catch (e) {
       const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "The file couldn't be read.";
@@ -141,7 +141,7 @@ export function RecentUploads({ db }: { db: Database }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium text-ink-800 group-hover:text-brand-700">{b.fileName}</span>
                   <span className="block text-caption">
-                    {userName(db, b.by)} · {relative(b.at)} · {b.total} rows
+                    {userName(db, b.by)} · {relative(b.at)} · {plural(b.total, "row")}
                   </span>
                 </span>
                 <Badge variant="success">{b.created} created</Badge>
@@ -305,7 +305,7 @@ export function ImportResultPage() {
               Uploaded by {userName(db, batch.by)} · {dateTime(batch.at)}
             </p>
           </div>
-          {toFix > 0 ? <Badge variant="danger">{toFix} rows to fix</Badge> : <Badge variant="success" icon={<CircleCheck />}>All rows handled</Badge>}
+          {toFix > 0 ? <Badge variant="danger">{plural(toFix, "row")} to fix</Badge> : <Badge variant="success" icon={<CircleCheck />}>All rows handled</Badge>}
         </div>
         <dl className="grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x">
           {[
@@ -335,6 +335,7 @@ export function UploadResult({ db, user, batch }: { db: Database; user: SessionU
   const orders = ids.map((id) => db.orders.find((o) => o.id === id)).filter((o): o is Order => !!o);
   const open = rows.filter((r) => r.status === "open");
   const paged = usePaged(orders);
+  const blocked = orders.filter((o) => db.exceptions.some((e) => e.orderId === o.id && e.status === "open" && e.blocking)).length;
 
   return (
     <>
@@ -345,7 +346,11 @@ export function UploadResult({ db, user, batch }: { db: Database; user: SessionU
           </span>
           <h3 className="text-[14px] font-semibold text-ink-900">Created orders</h3>
           <span className="min-w-5 rounded-full bg-sage-50 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-sage-700 tabular-nums ring-1 ring-sage-100 ring-inset">{orders.length}</span>
-          <span className="ml-auto hidden text-caption sm:block">They wait in Price &amp; PO for their price breakdown</span>
+          <span className="ml-auto hidden text-caption sm:block">
+            {blocked > 0
+              ? `${plural(blocked, "order")} blocked by an open exception — clear it to move on to Price & PO`
+              : "They wait in Price & PO for their price breakdown"}
+          </span>
         </div>
         {orders.length === 0 ? (
           <p className="px-6 py-10 text-center text-[13px] text-ink-400">No orders created from this file yet — fix the rows below.</p>
@@ -366,7 +371,7 @@ export function UploadResult({ db, user, batch }: { db: Database; user: SessionU
                 {paged.items.map((o) => (
                   <TR key={o.id}>
                     <TD className="whitespace-nowrap">
-                      <p className="font-medium text-ink-800">{o.id}</p>
+                      <p className="font-medium whitespace-nowrap text-ink-800">{o.id}</p>
                       <p className="text-caption">{o.sourceRef ? `Ref ${o.sourceRef}` : "Imported"}</p>
                     </TD>
                     <TD className="max-w-[200px]">

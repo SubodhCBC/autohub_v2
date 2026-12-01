@@ -87,7 +87,7 @@ function ProfileView({ db, me, record }: { db: Database; me: SessionUser; record
     <>
       <PageIntro title="Profile settings" />
 
-      <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
         {/* Identity + section index */}
         <aside className={cn(cardSurface, "lg:sticky lg:top-24")}>
           <div className="relative overflow-hidden bg-gradient-to-br from-[#16274a] to-[#0b1628] px-5 pt-5 pb-4">
@@ -182,7 +182,7 @@ function ProfileDetails({ me, actor }: { me: SessionUser; actor: Actor }) {
   return (
     <Panel title="Profile">
       <form onSubmit={save} className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Full name" htmlFor="pf-name" required>
             <Input id="pf-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </Field>
@@ -260,7 +260,7 @@ function PasswordCard({ me, record, actor }: { me: SessionUser; record?: StaffUs
   return (
     <Panel title="Password" action={<KeyRound className="size-4 text-ink-400" />}>
       <form onSubmit={save} className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Current password" htmlFor="pw-current" error={error ?? undefined}>
             <Input id="pw-current" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" invalid={!!error} />
           </Field>
@@ -271,7 +271,7 @@ function PasswordCard({ me, record, actor }: { me: SessionUser; record?: StaffUs
             <Input id="pw-confirm" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" invalid={!!confirm && !matches} />
           </Field>
         </div>
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {PASSWORD_RULES.map((r) => {
             const met = r.test(next);
             return (

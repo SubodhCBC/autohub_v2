@@ -149,7 +149,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         ))}
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Needs your action */}
         <section className={cn(cardSurface, "flex h-full flex-col")}>
           <CardTitle

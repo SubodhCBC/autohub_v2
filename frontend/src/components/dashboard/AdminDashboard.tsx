@@ -267,7 +267,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       </div>
 
       {/* Sign-offs on the left; money and throughput stacked on the right — one screen */}
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <AwaitingApproval items={pending} />
         <div className="flex flex-col gap-4">
           <PaymentPosition db={db} />

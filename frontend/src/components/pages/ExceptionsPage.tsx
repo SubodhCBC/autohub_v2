@@ -177,7 +177,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       </div>
                     </TD>
                     <TD>
-                      <Link href={orderHref(e.orderId)} className="font-medium text-ink-800 hover:text-brand-600">
+                      <Link href={orderHref(e.orderId)} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
                         {e.orderId}
                       </Link>
                       <p className="text-caption">{o ? vehicleName(o) : ""}</p>

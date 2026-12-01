@@ -7,7 +7,7 @@ import { ImportRowsPanel } from "@/components/domain/ImportRowsPanel";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
-import { CircleCheck, Clock, Lock, Plus, ShieldAlert, TriangleAlert } from "lucide-react";
+import { CircleCheck, Clock, Lock, Plus, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FirstRunState } from "@/components/ui/FirstRunState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
 import { vehicleName } from "@/domain/selectors";
 import { age, relative } from "@/lib/format";
@@ -68,6 +69,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       .sort((a, b) => Number(b.blocking && b.status === "open") - Number(a.blocking && a.status === "open") || b.createdAt.localeCompare(a.createdAt));
   }, [db, filter, type, q]);
   const paged = usePaged(rows);
+  // Nothing has ever been raised (e.g. a brand-new workspace).
+  const firstRun = db.exceptions.length === 0;
 
   const canResolve = (e: OrderException) => e.status === "open" && user.role === e.ownerRole;
 
@@ -97,7 +100,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Orders affected" value={new Set(open.map((e) => e.orderId)).size} icon={<TriangleAlert />} tone="amber" />
         <StatCard label="Oldest open" value={open.length ? age(Math.max(...open.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="brand" />
-        <StatCard label="Average age" value={`${avgAgeH}h`} icon={<Clock />} tone="neutral" />
+        <StatCard label="Average age" value={open.length ? `${avgAgeH}h` : "—"} icon={<Clock />} tone="neutral" />
         <StatCard label="Resolved · 7 days" value={resolved7} icon={<CircleCheck />} tone="sage" />
       </div>
 
@@ -133,9 +136,16 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
             </div>
           </>
         }
-        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="exceptions" />}
+        footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="exceptions" />}
       >
-        {paged.items.length === 0 ? (
+        {firstRun ? (
+          <FirstRunState
+            icon={<ShieldCheck />}
+            title="No exceptions raised"
+            description="Missing documents, price disputes and anything that blocks a release are flagged here, with an owner — so nothing slips through."
+            points={["Validation", "Missing evidence", "Pricing", "Payment"]}
+          />
+        ) : paged.items.length === 0 ? (
           <EmptyState icon={<CircleCheck />} title="Nothing here" description="No exceptions match these filters." />
         ) : (
           <Table>

@@ -5,7 +5,7 @@ import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { ArrowRight, CarFront, CircleCheck, Info, Plus } from "lucide-react";
+import { ArrowRight, CarFront, CircleCheck, FileUp, Inbox, Info, Plus } from "lucide-react";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatusTabs } from "@/components/ui/StatusTabs";
@@ -13,6 +13,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FirstRunState } from "@/components/ui/FirstRunState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress } from "@/components/domain/OrderProgress";
 import { NoAccess } from "./NoAccess";
@@ -46,6 +47,8 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
   }, [group, q]);
   const paged = usePaged(rows);
+  // Day one: no order has been captured, so every queue is empty.
+  const firstRun = db.orders.length === 0;
 
   return (
     <>
@@ -76,7 +79,7 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
             <TableSearch value={q} onChange={setQ} placeholder="Search order, chassis, customer…" />
           </>
         }
-        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
+        footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
         {group?.hint && (
           <p className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/40 px-6 py-2.5 text-[12.5px] text-ink-500">
@@ -86,7 +89,28 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
             </span>
           </p>
         )}
-        {paged.items.length === 0 ? (
+        {firstRun ? (
+          <FirstRunState
+            icon={<Inbox />}
+            title="Your queue is empty"
+            description="New orders land here the moment they're captured, sorted by the step they need from you — oldest first."
+            points={["Validate documents", "Price & invoice", "Request release", "Issue delivery"]}
+            actions={
+              can(user.role, "orders.capture") && (
+                <>
+                  <Link href="/orders/new" className={buttonClasses("primary", "md")}>
+                    <Plus /> Create first order
+                  </Link>
+                  {can(user.role, "orders.import") && (
+                    <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
+                      <FileUp /> Bulk upload
+                    </Link>
+                  )}
+                </>
+              )
+            }
+          />
+        ) : paged.items.length === 0 ? (
           <EmptyState icon={<CircleCheck />} title="All clear" description="Nothing waiting in this queue." />
         ) : (
           <Table>

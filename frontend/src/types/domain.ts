@@ -299,6 +299,8 @@ export type Settings = {
   fileImportDefaulted?: true;
   /** Set once older records were brought up to the current workflow (mocks/backfill). */
   backfilled?: true;
+  /** "empty" = the workspace was started with no orders (day-one view); absent = sample data. */
+  dataset?: "empty";
 };
 
 export type Database = {

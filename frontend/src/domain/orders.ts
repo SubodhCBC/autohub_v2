@@ -86,7 +86,8 @@ export function provenanceOf(o: Order, field: string): Provenance {
 export function createOrder(db: Database, actor: Actor, input: NewOrderInput): { db: Database; id: string } {
   assertCan(actor.role, "orders.capture");
   const draft = structuredClone(db);
-  const next = Math.max(...draft.orders.map((o) => Number(o.id.slice(3)))) + 1;
+  // First order in an empty workspace starts the AH- sequence.
+  const next = Math.max(24800, ...draft.orders.map((o) => Number(o.id.slice(3)))) + 1;
   const id = `AH-${next}`;
   const now = new Date().toISOString();
 

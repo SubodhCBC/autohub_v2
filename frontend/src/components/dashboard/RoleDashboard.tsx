@@ -26,6 +26,8 @@ import { Avatar } from "@/components/ui/Avatar";
 import { StatCard } from "./StatCard";
 import { ReceivablesAgeing } from "./ReceivablesAgeing";
 import { CardTitle } from "./CardTitle";
+import { WorkspaceWelcome } from "./WorkspaceWelcome";
+import { FirstRunState } from "@/components/ui/FirstRunState";
 import { StatusBadge } from "@/components/domain/badges";
 import { queueCount, queueFor } from "@/domain/queue";
 import { useRecentlyChanged } from "@/store/live";
@@ -50,6 +52,8 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
   const teamEvents = db.audit.slice(0, 8);
   const waiting = queueCount(db, user.role);
   const live = useRecentlyChanged();
+  // Day one: nothing has been captured yet.
+  const firstRun = db.orders.length === 0;
   const days7 = (iso?: string) => !!iso && now - Date.parse(iso) < 7 * 86_400_000;
   const count = (id: string) => groups.find((g) => g.id === id)?.orders.length ?? 0;
   // Exceptions live on their own page; the tile counts the orders with one this role owns.
@@ -181,6 +185,12 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         </div>
       </div>
 
+      {firstRun && user.role === "employee" && (
+        <div className="mb-4">
+          <WorkspaceWelcome canImport={can(user.role, "orders.import")} />
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {kpis.map((k) => (
           <StatCard key={k.label} label={k.label} value={k.value} icon={k.icon} tone={k.tone} href={queueHref} />
@@ -195,7 +205,16 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             icon={<Inbox />}
             title="Needs your action"
           />
-          {focus.length === 0 ? (
+          {focus.length === 0 && firstRun ? (
+            <div className="flex-1 border-t border-line">
+              <FirstRunState
+                variant="list"
+                icon={<Inbox />}
+                title="Nothing to action yet"
+                description="Orders that need you — validation, pricing, release requests — line up here as soon as they arrive."
+              />
+            </div>
+          ) : focus.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center border-t border-line px-5 py-12 text-center">
               <span className="mb-3 flex size-11 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-1 ring-sage-200 ring-inset">
                 <Check className="size-5" />
@@ -263,7 +282,14 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               }
             />
             {teamEvents.length === 0 ? (
-              <p className="border-t border-line px-5 py-10 text-center text-[13px] text-ink-500">No activity yet.</p>
+              <div className="flex-1 border-t border-line">
+                <FirstRunState
+                  variant="list"
+                  icon={<Activity />}
+                  title="No activity yet"
+                  description="Every capture, check and sign-off by your team shows up here, live."
+                />
+              </div>
             ) : (
               <ol className="divide-y divide-line border-t border-line">
                 {teamEvents.map((ev) => {

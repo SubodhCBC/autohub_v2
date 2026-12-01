@@ -353,3 +353,23 @@ export function createSeed(now = Date.now()): Database {
   backfill(db);
   return db;
 }
+
+/**
+ * Day-one workspace: the same people and settings, but no orders, exceptions,
+ * approvals or history — what the platform looks like before anyone starts.
+ */
+export function createEmptySeed(now = Date.now()): Database {
+  return {
+    version: DB_VERSION,
+    seededAt: new Date(now).toISOString(),
+    settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true, dataset: "empty" },
+    users: STAFF,
+    orders: [],
+    exceptions: [],
+    approvals: [],
+    audit: [],
+    notices: [],
+    imports: [],
+    importRows: [],
+  };
+}

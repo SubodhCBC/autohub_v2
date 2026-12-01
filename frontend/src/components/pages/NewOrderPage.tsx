@@ -193,7 +193,7 @@ function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: 
             ["Vehicle", c.vehicle],
             ["Chassis / VIN", c.vin],
             ["Customer", c.customer],
-            ["Next step", c.stockCheck ? "Finance billing check · stock check sent to the Maker-Checker" : "Finance billing check"],
+            ["Next step", c.stockCheck ? "Confirm the details in your queue · stock check sent to the Maker-Checker" : "Confirm the details in your queue"],
           ].map(([label, value]) => (
             <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
               <dt className="shrink-0 text-ink-400">{label}</dt>
@@ -214,7 +214,7 @@ function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: 
           Create another order
         </Button>
         <Button size="lg" rightIcon={<ArrowRight />} onClick={onView}>
-          View order
+          Open in my queue
         </Button>
       </footer>
     </motion.section>
@@ -423,7 +423,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       </Fragment>
     ));
 
-  if (created) return <CreatedCard created={created} onView={() => router.push(`/orders/${created.id}`)} onNew={startNew} />;
+  if (created) return <CreatedCard created={created} onView={() => router.push(`/queue/${created.id}`)} onNew={startNew} />;
 
   const steps = [...SECTIONS.map((sec) => ({ label: SECTION_LABEL[sec], icon: SECTION_ICON[sec] })), { label: "Review", icon: <ClipboardCheck /> }];
   const isBad = (i: number) => i < REVIEW && (submitted || touched.has(SECTIONS[i])) && sectionErrors(SECTIONS[i]) > 0;

@@ -19,6 +19,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Select, buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FirstRunState } from "@/components/ui/FirstRunState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { inPhase, PHASES, type Phase } from "@/domain/orders";
@@ -87,6 +88,8 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     return !!at && now - Date.parse(at) < 7 * 86_400_000;
   }).length;
   const canCapture = can(user.role, "orders.capture");
+  // Day one: nothing captured yet.
+  const firstRun = db.orders.length === 0;
 
   function exportCsv() {
     downloadCsv("autohub-orders.csv", [
@@ -176,9 +179,30 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
             </div>
           </div>
         }
-        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
+        footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
-        {paged.items.length === 0 ? (
+        {firstRun ? (
+          <FirstRunState
+            icon={<CarFront />}
+            title="No orders yet"
+            description="Every vehicle import lives here — from capture through validation, pricing and release to delivery. Add one by hand or upload a batch."
+            points={["Chassis & vehicle", "Vessel & voyage", "Customer", "Charges & payment"]}
+            actions={
+              <>
+                {canCapture && (
+                  <Link href="/orders/new" className={buttonClasses("primary", "md")}>
+                    <Plus /> Create first order
+                  </Link>
+                )}
+                {can(user.role, "orders.import") && (
+                  <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
+                    <FileUp /> Bulk upload CSV
+                  </Link>
+                )}
+              </>
+            }
+          />
+        ) : paged.items.length === 0 ? (
           <EmptyState icon={<CarFront />} title="No orders found" description="Try a different filter or search term." />
         ) : (
           <Table>

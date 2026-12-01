@@ -3,12 +3,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, ChevronsUpDown, LogOut, UserRound } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Database, LogOut, Sparkles, UserRound } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { Avatar } from "@/components/ui/Avatar";
 import { authService } from "@/services/auth";
 import { setSession } from "@/store/session";
+import { datasetOf, loadDataset, useDb, type Dataset } from "@/store/db";
+import { toast } from "@/components/ui/Toast";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
 
 /** Signed-in user card at the foot of the sidebar; opens upwards. */
@@ -16,6 +18,15 @@ export function UserMenu({ user, compact }: { user: SessionUser; compact?: boole
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const db = useDb();
+  const dataset = db ? datasetOf(db) : "sample";
+
+  function switchDataset(kind: Dataset) {
+    if (kind === dataset) return;
+    loadDataset(kind);
+    setOpen(false);
+    toast.success(kind === "empty" ? "Workspace started empty" : "Sample orders loaded");
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -115,6 +126,38 @@ export function UserMenu({ user, compact }: { user: SessionUser; compact?: boole
                 </Link>
               ))}
             </nav>
+
+            <div className="mx-1.5 h-px bg-line" />
+
+            {/* Workspace data: sample orders, or an empty day-one workspace */}
+            <div className="px-2.5 pt-2.5 pb-2">
+              <p className="mb-2 text-[11px] font-semibold tracking-wide text-ink-400 uppercase">Workspace data</p>
+              <div role="radiogroup" aria-label="Workspace data" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100/80 p-1 ring-1 ring-slate-200/70 ring-inset">
+                {(
+                  [
+                    { kind: "sample", label: "Sample orders", icon: Database },
+                    { kind: "empty", label: "Fresh start", icon: Sparkles },
+                  ] as const
+                ).map(({ kind, label, icon: Icon }) => {
+                  const on = dataset === kind;
+                  return (
+                    <button
+                      key={kind}
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => switchDataset(kind)}
+                      className={cn(
+                        "flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-semibold transition-all",
+                        on ? "bg-white text-ink-900 shadow-[0_1px_3px_rgb(16_24_40/0.1)] ring-1 ring-slate-200 ring-inset" : "text-ink-500 hover:text-ink-800",
+                      )}
+                    >
+                      <Icon className={cn("size-3.5", on && "text-brand-600")} />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="mx-1.5 h-px bg-line" />
 

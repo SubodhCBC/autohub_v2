@@ -16,7 +16,7 @@
  * API + PostgreSQL; screens keep using the same functions.
  */
 import { useSyncExternalStore } from "react";
-import { createSeed, DB_VERSION } from "@/mocks/seed";
+import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
 import { audit, customerDecidePo, runAction, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
@@ -339,6 +339,16 @@ export function readDb() {
 /** Restore the original dummy dataset. */
 export function resetDatabase() {
   apply(() => createSeed());
+}
+
+export type Dataset = "sample" | "empty";
+
+/** Which dataset the workspace was started from. */
+export const datasetOf = (db: Database): Dataset => (db.settings.dataset === "empty" ? "empty" : "sample");
+
+/** Start the shared workspace over — with the sample orders, or empty (day one). */
+export function loadDataset(kind: Dataset) {
+  apply(() => (kind === "empty" ? createEmptySeed() : createSeed()));
 }
 
 /** Read the database. `null` during server render / before hydration. */

@@ -2,12 +2,10 @@ import {
   BadgeCheck,
   ClipboardList,
   FileClock,
-  GitCompareArrows,
   LayoutDashboard,
   Plug,
   ReceiptText,
   ScrollText,
-  SlidersHorizontal,
   TriangleAlert,
   Users,
   type LucideIcon,
@@ -58,7 +56,6 @@ export const NAVIGATION: NavSection[] = [
     title: "Finance",
     items: [
       { label: "Invoices & payments", href: "/finance", icon: ReceiptText, roles: ["admin", "finance"] },
-      { label: "Reconciliation", href: "/reconciliation", icon: GitCompareArrows, roles: ["admin", "finance"] },
     ],
   },
   {
@@ -71,7 +68,6 @@ export const NAVIGATION: NavSection[] = [
     title: "Setup",
     items: [
       { label: "Users & roles", href: "/users", icon: Users, roles: ["admin"] },
-      { label: "Business rules", href: "/rules", icon: SlidersHorizontal, roles: ["admin"] },
       { label: "Integrations", href: "/integrations", icon: Plug, roles: ["admin"] },
     ],
   },

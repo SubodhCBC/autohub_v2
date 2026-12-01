@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ClipboardList, FileCheck2, FileSpreadsheet, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ClipboardList, FileCheck2, FileSearch, FileSpreadsheet, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -156,14 +156,15 @@ const SECTION_ICON: Record<OrderFieldSection, ReactNode> = {
   customer: <Building2 />,
   vehicle: <CarFront />,
   freight: <Ship />,
+  inspection: <FileSearch />,
   evidence: <FileCheck2 />,
 };
 const SECTIONS = Object.keys(SECTION_LABEL) as OrderFieldSection[];
 /** Fields that take the full row. */
-const FULL = new Set(["notes", "stock_check", "delivery_address"]);
+const FULL = new Set(["notes", "stock_check", "buyer_address", "consignee_address", "vehicle_condition"]);
 const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
-const DEFAULTS: Record<string, string> = { customer_type: "dealer", region: "Auckland", make: "Toyota", year: String(new Date().getFullYear() - 5), origin_port: "Nagoya", destination_port: "Auckland", transporter: "KiwiHaul Logistics", stock_check: "no" };
+const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), currency: "¥", origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND", stock_check: "no" };
 
 type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stockCheck: boolean };
 
@@ -277,7 +278,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     setData((d) => ({
       ...d,
       customer_name: name,
-      ...(match ? { customer_type: match.type, contact: match.contact, email: match.email, phone: match.phone, region: match.region } : {}),
+      ...(match ? { email: match.email, phone: match.phone, buyer_address: match.address ?? d.buyer_address ?? "" } : {}),
     }));
   }
 
@@ -405,7 +406,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         {renderField(f)}
         {f.key === "customer_name" && existing && (
           <p className="flex items-center gap-1.5 self-center text-[12.5px] text-sage-700 sm:pt-6 xl:col-span-2">
-            <UserCheck className="size-3.5" /> Existing customer — details filled from their record
+            <UserCheck className="size-3.5" /> Existing buyer — details filled from their record
           </p>
         )}
         {f.key === "vin" && dupe && (

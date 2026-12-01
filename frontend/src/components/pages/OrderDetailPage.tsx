@@ -50,6 +50,7 @@ import { usePortalRouter } from "@/hooks/usePortal";
 import { BillingPanel, DeliveryPanel, EvidenceList, FundingBanner, OrderActions, PaymentFields, PaymentsList, PendingChangeBanner, StockBadge } from "@/components/domain/OrderPanels";
 import { ACTIONS, actionLabel, blockingExceptions, catalogueCharges, catalogueRule, isOverride, statusOf, STATUS_STEPS, type ActionId } from "@/domain/workflow";
 import { matchState } from "@/domain/reconciliation";
+import { columnOf, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, relative } from "@/lib/format";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
@@ -197,6 +198,33 @@ function Spec({ label, value, mono, prov, db, createdAt, dense }: { label: strin
       </dt>
       <dd className={cn("min-w-0 truncate text-right text-[13.5px] text-ink-800", mono && "font-mono text-[12.5px] tracking-tight")}>{value}</dd>
     </div>
+  );
+}
+
+const RECORD_SECTIONS: OrderFieldSection[] = ["order", "customer", "vehicle", "freight", "inspection"];
+
+/** The order's other source-record fields, grouped like the Create order form. Hidden when there are none. */
+function RecordCard({ record }: { record?: Record<string, string> }) {
+  if (!record || !Object.keys(record).length) return null;
+  const groups = RECORD_SECTIONS.map((sec) => ({
+    sec,
+    fields: ORDER_FIELDS.filter((f) => f.section === sec && record[columnOf(f)]).map((f) => ({
+      label: f.label,
+      value: f.options?.find((o) => o.value === record[columnOf(f)])?.label ?? record[columnOf(f)],
+    })),
+  })).filter((g) => g.fields.length);
+  return (
+    <InfoCard className="lg:col-span-3" icon={<ClipboardList />} title="Order record">
+      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+        {groups.map((g) => (
+          <SpecGroup key={g.sec} title={SECTION_LABEL[g.sec]}>
+            {g.fields.map((f) => (
+              <Spec dense key={f.label} label={f.label} value={f.value} />
+            ))}
+          </SpecGroup>
+        ))}
+      </div>
+    </InfoCard>
   );
 }
 
@@ -514,6 +542,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                     {o.delivery && <li className="flex items-center gap-2.5 truncate"><MapPin strokeWidth={1.75} />{o.delivery.address}</li>}
                   </ul>
                 </InfoCard>
+
+                {/* Source-record details (agent, B/L, inspection…) */}
+                <RecordCard record={o.record} />
 
                 {/* Evidence */}
                 <InfoCard

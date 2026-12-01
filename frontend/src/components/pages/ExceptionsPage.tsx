@@ -18,8 +18,8 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { FirstRunState } from "@/components/ui/FirstRunState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
 import { vehicleName } from "@/domain/selectors";
 import { age, relative } from "@/lib/format";
@@ -88,11 +88,14 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       <PageIntro
         title="Exceptions"
         actions={
-          canRaise && (
-            <Button leftIcon={<Plus />} onClick={() => setRaising(true)}>
-              Raise exception
-            </Button>
-          )
+          <>
+            <DatasetSwitch />
+            {canRaise && (
+              <Button leftIcon={<Plus />} onClick={() => setRaising(true)}>
+                Raise exception
+              </Button>
+            )}
+          </>
         }
       />
       {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} />}
@@ -139,12 +142,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
         footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="exceptions" />}
       >
         {firstRun ? (
-          <FirstRunState
-            icon={<ShieldCheck />}
-            title="No exceptions raised"
-            description="Missing documents, price disputes and anything that blocks a release are flagged here, with an owner — so nothing slips through."
-            points={["Validation", "Missing evidence", "Pricing", "Payment"]}
-          />
+          <EmptyState icon={<ShieldCheck />} title="No exceptions" description="Problems with an order show up here." />
         ) : paged.items.length === 0 ? (
           <EmptyState icon={<CircleCheck />} title="Nothing here" description="No exceptions match these filters." />
         ) : (

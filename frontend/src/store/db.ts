@@ -346,9 +346,20 @@ export type Dataset = "sample" | "empty";
 /** Which dataset the workspace was started from. */
 export const datasetOf = (db: Database): Dataset => (db.settings.dataset === "empty" ? "empty" : "sample");
 
-/** Start the shared workspace over — with the sample orders, or empty (day one). */
+/**
+ * Switch the shared workspace between the sample orders and an empty (day-one)
+ * workspace. The data being left is parked, and switching back restores it as
+ * it was — so work done on either side is kept. A side never opened before
+ * starts fresh.
+ */
 export function loadDataset(kind: Dataset) {
-  apply(() => (kind === "empty" ? createEmptySeed() : createSeed()));
+  apply((db) => {
+    if (datasetOf(db) === kind) return db;
+    const { parked, ...current } = db;
+    const next = parked && datasetOf(parked) === kind ? parked : kind === "empty" ? createEmptySeed() : createSeed();
+    upgrade(next);
+    return { ...next, parked: current };
+  });
 }
 
 /** Read the database. `null` during server render / before hydration. */

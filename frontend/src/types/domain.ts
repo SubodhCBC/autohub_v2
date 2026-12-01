@@ -31,6 +31,8 @@ export type Customer = {
   email: string;
   phone: string;
   region: string;
+  /** Postal address (BUYER ADDRESS in the source record). */
+  address?: string;
 };
 
 export type Vehicle = {
@@ -205,6 +207,11 @@ export type Order = {
   provenance?: Record<string, Provenance>;
   /** Internal notes entered with the order. */
   notes?: string;
+  /**
+   * Source-record fields with no place of their own on the order (agent, model
+   * code, B/L, inspection…), keyed by their record column name, e.g. "B/L NO".
+   */
+  record?: Record<string, string>;
   /** Billing track; absent on records created before it existed (derived from stage). */
   billing?: Billing;
   stock?: StockCheck;
@@ -317,6 +324,11 @@ export type Database = {
   /** CSV intake batches and the rows that failed validation. */
   imports?: ImportBatch[];
   importRows?: ImportRow[];
+  /**
+   * The other dataset, parked while this one is in use (see store/db loadDataset),
+   * so switching between "with data" and "without data" never loses work.
+   */
+  parked?: Database;
 };
 
 export type ImportBatch = { id: ID; fileName: string; at: ISODate; by: ID; total: number; created: number; failed: number; orderIds?: ID[] };

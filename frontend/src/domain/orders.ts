@@ -44,6 +44,8 @@ export type NewOrderInput = {
   sourceRef?: string;
   /** Internal notes. */
   notes?: string;
+  /** Other source-record fields, keyed by record column name. */
+  record?: Record<string, string>;
   /** Manual form (default) or a governed CSV import. */
   source?: Order["source"];
   /** Ask a checker to confirm physical stock straight away. */
@@ -107,6 +109,7 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     reconciled: false,
     sourceRef: input.sourceRef?.trim() || undefined,
     notes: input.notes?.trim() || undefined,
+    record: input.record,
     // Every new order goes straight to Finance for billing verification.
     billing: { status: "pending_verification" },
     evidence: input.documents,

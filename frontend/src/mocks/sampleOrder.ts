@@ -45,7 +45,8 @@ const REGIONS = [
 ] as const;
 const ORIGINS = ["Nagoya", "Osaka", "Yokohama", "Kobe"];
 const NZ_PORTS = ["Auckland", "Tauranga", "Wellington", "Lyttelton"];
-const TRANSPORTERS = ["Pacific Car Carriers", "Northline Transport", "KiwiHaul Logistics"];
+const AGENTS = ["Kansai Export Co.", "Chubu Auto Export", "Kanto Vehicle Trading"];
+const SHIPPING_LINES = ["Pacific Ro-Ro Lines", "Tasman Car Carriers", "Southern Cross Shipping"];
 const VESSELS = ["MV Tasman Trader", "MV Aotea Horizon", "MV Southern Star", "MV Pacific Link"];
 const NOTES = [
   "Dealer wants delivery before the end of the month",
@@ -73,30 +74,78 @@ function build(db: Database, vessels: string[]): Record<string, string> {
   const voyageCode = vessel.replace(/^MV\s+/, "").split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 2).padEnd(2, "X");
   const thisYear = new Date().getFullYear();
 
+  const ref = String(int(1040000, 1099999));
+  const address = `${int(1, 250)} ${pick(r.streets)}, ${r.region}`;
+  const phone = dealer ? `${r.phone} 555 ${digits(4)}` : `02${int(1, 2)} 555 ${digits(4)}`;
+  const agent = pick(AGENTS);
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const etdOffset = int(-20, -3);
+  const invoiceNo = String(int(30000000, 49999999));
+  const bookingNo = `1800${digits(7)}`;
+
   return {
-    source_ref: `BX-${int(100000, 999999)}`,
+    source_ref: ref,
+    ah_ref: ref,
+    order_date: day(etdOffset - int(20, 60)),
+    agent_name: agent,
+    invoice_no: invoiceNo,
+    booking_no: bookingNo,
+    shipping_status: "SHIPPED",
     notes: pick(NOTES),
     stock_check: "no",
     customer_name: name,
-    customer_type: dealer ? "dealer" : "private",
-    contact,
+    buyer_address: address,
+    phone,
     email,
-    phone: dealer ? `${r.phone} 555 ${digits(4)}` : `02${int(1, 2)} 555 ${digits(4)}`,
-    region: r.region,
+    consignee_name: "",
+    consignee_address: "",
+    consignee_phone: "",
+    consignee_email: "",
+    shipper_name: `${agent}, Ltd.`,
     vin: `${v.chassis}-${digits(7)}`,
     make: v.make,
     model: v.model,
+    model_code: `${pick(["DBA", "DAA", "6AA", "5BA"])}-${v.chassis}`,
+    model_variant: digits(4),
+    grade: pick(["", "S", "G", "X", "Touring", "Hybrid G"]),
     year: String(int(thisYear - 10, thisYear - 1)),
     colour: pick(COLOURS),
-    value_nzd: String(int(80, 450) * 100),
     odometer_km: String(int(8, 140) * 1000 + int(0, 999)),
+    engine_cc: String(pick([1300, 1500, 1800, 2000, 2500])),
+    fuel: pick(["GASOLINE", "HYBRID", "DIESEL"]),
+    seats: "5",
+    shape: pick(["S", "W", "H"]),
+    weight_kg: String(int(1000, 1700)),
+    gvm_kg: String(int(1300, 2100)),
+    length_cm: String(int(395, 470)),
+    width_cm: String(int(169, 185)),
+    height_cm: String(int(145, 170)),
+    m3: (int(1000, 1400) / 100).toFixed(2),
+    currency: "¥",
+    price: String(int(30, 250) * 10000),
+    shipping_company: pick(SHIPPING_LINES),
     vessel,
     voyage_no: `${voyageCode}${int(2600, 2699)}`,
     origin_port: pick(ORIGINS),
     destination_port: pick(NZ_PORTS),
+    destination: "NEW ZEALAND",
+    etd: day(etdOffset),
     eta,
-    transporter: pick(TRANSPORTERS),
-    delivery_address: `${int(1, 250)} ${pick(r.streets)}, ${r.region}`,
+    freight_forwarder: pick(["Chubu Forwarding", "Kansai Logistics", "Kanto Freight"]),
+    keep_place: pick(["Nagoya Yard 3", "Osaka Yard 1", "Yokohama Yard 2", "Kobe Yard 4"]),
+    gate_in: day(etdOffset - int(5, 20)),
+    bl_no: `PRRL${bookingNo}`,
+    house_bl_no: invoiceNo,
+    container_no: "",
+    seal_no: "",
+    inspection: pick(["Not inspected", "Inspected"]),
+    meter_inspection: "Checked",
+    maf: pick(["JEVIC", "QISJ"]),
+    aei: `JP${int(1000, 1999)}UV`,
+    asbestos_check: "Clear",
+    asbestos_repair: "",
+    vehicle_condition: pick(["", "Minor scratches, rear bumper", "Clean", "Small dent, driver door"]),
+    nzta_damage: "None",
     export_certificate_ref: `EC-${int(10000, 99999)}`,
     biosecurity_ref: `BIO-${int(10000, 99999)}`,
   };
@@ -111,7 +160,7 @@ export function sampleOrder(db: Database, vessels: string[]): Record<string, str
   for (let i = 0; i < 50; i++) {
     const next = build(db, vessels);
     if (matchCustomer(db, next.customer_name) || findDuplicate(db, next.vin)) continue;
-    if (last && (next.customer_name === last.customer_name || next.contact === last.contact || `${next.make} ${next.model}` === `${last.make} ${last.model}`)) continue;
+    if (last && (next.customer_name === last.customer_name || `${next.make} ${next.model}` === `${last.make} ${last.model}`)) continue;
     last = next;
     return next;
   }

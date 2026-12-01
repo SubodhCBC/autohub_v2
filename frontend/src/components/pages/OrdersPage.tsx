@@ -18,8 +18,8 @@ import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/T
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Select, buttonClasses } from "@/components/ui/FormControls";
+import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { FirstRunState } from "@/components/ui/FirstRunState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { inPhase, PHASES, type Phase } from "@/domain/orders";
@@ -104,6 +104,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         title="Orders"
         actions={
           <>
+            <DatasetSwitch />
             <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
               Export CSV
             </Button>
@@ -182,26 +183,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
         {firstRun ? (
-          <FirstRunState
-            icon={<CarFront />}
-            title="No orders yet"
-            description="Every vehicle import lives here — from capture through validation, pricing and release to delivery. Add one by hand or upload a batch."
-            points={["Chassis & vehicle", "Vessel & voyage", "Customer", "Charges & payment"]}
-            actions={
-              <>
-                {canCapture && (
-                  <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-                    <Plus /> Create first order
-                  </Link>
-                )}
-                {can(user.role, "orders.import") && (
-                  <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
-                    <FileUp /> Bulk upload CSV
-                  </Link>
-                )}
-              </>
-            }
-          />
+          <EmptyState icon={<CarFront />} title="No orders yet" description="Orders you create or upload show up here." />
         ) : paged.items.length === 0 ? (
           <EmptyState icon={<CarFront />} title="No orders found" description="Try a different filter or search term." />
         ) : (

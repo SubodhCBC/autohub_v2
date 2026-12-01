@@ -120,7 +120,7 @@ export function Modal({
               {dismissible && <IconButton icon={<X />} label="Close" size="sm" onClick={onClose} className="-mr-1.5" />}
             </header>
 
-            <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
+            {children != null && <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>}
 
             {footer && (
               <footer className="flex flex-col-reverse gap-2 border-t border-line bg-slate-50/60 px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">

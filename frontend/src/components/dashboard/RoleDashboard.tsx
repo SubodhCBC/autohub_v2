@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Clock,
   FileClock,
+  FileUp,
   Inbox,
   Plus,
   ReceiptText,
@@ -26,7 +27,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { StatCard } from "./StatCard";
 import { ReceivablesAgeing } from "./ReceivablesAgeing";
 import { CardTitle } from "./CardTitle";
-import { WorkspaceWelcome } from "./WorkspaceWelcome";
+import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { FirstRunState } from "@/components/ui/FirstRunState";
 import { StatusBadge } from "@/components/domain/badges";
 import { queueCount, queueFor } from "@/domain/queue";
@@ -174,6 +175,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <DatasetSwitch />
           <Link href={queueHref} className={buttonClasses("secondary", "md")}>
             <Inbox /> {user.role === "checker" ? "Approvals" : "My work queue"}
           </Link>
@@ -184,12 +186,6 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           )}
         </div>
       </div>
-
-      {firstRun && user.role === "employee" && (
-        <div className="mb-4">
-          <WorkspaceWelcome canImport={can(user.role, "orders.import")} />
-        </div>
-      )}
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {kpis.map((k) => (
@@ -210,8 +206,22 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               <FirstRunState
                 variant="list"
                 icon={<Inbox />}
-                title="Nothing to action yet"
-                description="Orders that need you — validation, pricing, release requests — line up here as soon as they arrive."
+                title="No orders yet"
+                description="Create your first order — it lands here when it needs you."
+                actions={
+                  can(user.role, "orders.capture") && (
+                    <>
+                      <Link href="/orders/new" className={buttonClasses("primary", "md")}>
+                        <Plus /> Create order
+                      </Link>
+                      {can(user.role, "orders.import") && (
+                        <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
+                          <FileUp /> Bulk upload
+                        </Link>
+                      )}
+                    </>
+                  )
+                }
               />
             </div>
           ) : focus.length === 0 ? (
@@ -282,14 +292,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               }
             />
             {teamEvents.length === 0 ? (
-              <div className="flex-1 border-t border-line">
-                <FirstRunState
-                  variant="list"
-                  icon={<Activity />}
-                  title="No activity yet"
-                  description="Every capture, check and sign-off by your team shows up here, live."
-                />
-              </div>
+              <p className="border-t border-line px-5 py-10 text-center text-[13px] text-ink-500">No activity yet.</p>
             ) : (
               <ol className="divide-y divide-line border-t border-line">
                 {teamEvents.map((ev) => {

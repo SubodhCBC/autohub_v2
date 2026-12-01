@@ -34,7 +34,7 @@ export function TopBar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-[76px] shrink-0 items-center gap-3 bg-canvas/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center gap-3 border-b border-line bg-white/95 px-4 shadow-[0_1px_2px_rgb(17_19_24/0.03),0_10px_24px_-18px_rgb(17_19_24/0.18)] backdrop-blur-xl sm:px-6 lg:px-8">
       <button
         onClick={toggleMenu}
         aria-label="Toggle navigation"
@@ -46,7 +46,7 @@ export function TopBar() {
       <button
         onClick={() => setSearchOpen(true)}
         aria-label="Search (Ctrl K)"
-        className="group relative flex h-10 w-full max-w-[200px] cursor-text items-center rounded-xl border border-slate-200 bg-white pr-2 pl-3.5 text-left shadow-[0_2px_8px_rgba(0,0,0,0.03)] transition-all duration-300 ease-spring select-none hover:border-slate-300 hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] focus-visible:ring-2 focus-visible:ring-brand-600/30 focus-visible:outline-none xs:max-w-[240px] sm:max-w-[340px] md:max-w-[420px] lg:max-w-[480px]"
+        className="group relative flex h-10 w-full max-w-[200px] cursor-text items-center rounded-xl border border-slate-200 bg-slate-50 pr-2 pl-3.5 text-left hover:bg-white transition-all duration-300 ease-spring select-none hover:border-slate-300 hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] focus-visible:ring-2 focus-visible:ring-brand-600/30 focus-visible:outline-none xs:max-w-[240px] sm:max-w-[340px] md:max-w-[420px] lg:max-w-[480px]"
       >
         <Search className="size-[18px] shrink-0 text-slate-400 transition-colors duration-300 group-hover:text-brand-600" />
         <span className="min-w-0 flex-1 truncate px-3 text-sm text-slate-400">Search…</span>

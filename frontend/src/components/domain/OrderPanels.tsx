@@ -25,10 +25,10 @@ type Run = ReturnType<typeof useWorkspace>["run"];
 /* --------------------------------------------------------- Pending change */
 
 /** High-risk edit waiting for a checker: before → after, and the decision for checkers. */
-export function PendingChangeBanner({ db, order, user, onDecide }: { db: Database; order: Order; user: SessionUser; onDecide: (approve: boolean) => void }) {
+export function PendingChangeBanner({ db, order, user, onDecide, readOnly }: { db: Database; order: Order; user: SessionUser; onDecide: (approve: boolean) => void; readOnly?: boolean }) {
   const req = pendingApproval(db, order.id, "order_change");
   if (!req) return null;
-  const isChecker = user.role === "checker";
+  const isChecker = !readOnly && user.role === "checker";
   const own = req.requestedBy === user.id;
   return (
     <Banner tone="violet" icon={<GitPullRequestArrow />} title="Order change waiting for approval" meta={`Requested by ${userName(db, req.requestedBy)} · ${relative(req.requestedAt)}`}>
@@ -51,7 +51,7 @@ export function PendingChangeBanner({ db, order, user, onDecide }: { db: Databas
               Approve change
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onDecide(false)}>
-              Reject
+              Return
             </Button>
           </div>
         ))}
@@ -76,7 +76,7 @@ export function FundingBanner({ db, order }: { db: Database; order: Order }) {
   return (
     <Banner tone="amber" icon={<HandCoins />} title="Release before payment requested" meta={`By ${userName(db, req.requestedBy)} · ${relative(req.requestedAt)}`}>
       <p className="mt-1 text-[13px] text-ink-600">{req.requestNote}</p>
-      <p className="mt-1 text-caption">A maker-checker decides from the header or the Approvals queue.</p>
+      <p className="mt-1 text-caption">The Maker-Checker decides from the order header or the Approvals page.</p>
     </Banner>
   );
 }
@@ -107,10 +107,10 @@ const KINDS: { value: Evidence["kind"]; label: string }[] = (Object.keys(EVIDENC
  * Documents on the order, with who attached them. Every role with
  * `evidence.view` can open them; employees and finance can add more.
  */
-export function EvidenceList({ db, order, user, run }: { db: Database; order: Order; user: SessionUser; run: Run }) {
+export function EvidenceList({ db, order, user, run, readOnly }: { db: Database; order: Order; user: SessionUser; run: Run; readOnly?: boolean }) {
   const [kind, setKind] = useState<Evidence["kind"]>("other");
   const [viewing, setViewing] = useState<Evidence | null>(null);
-  const canAttach = ACTIONS.attach_evidence.roles.includes(user.role);
+  const canAttach = !readOnly && ACTIONS.attach_evidence.roles.includes(user.role);
   const canView = can(user.role, "evidence.view");
   const items = order.evidence ?? [];
   return (
@@ -282,10 +282,8 @@ export function BillingPanel({ db, order, user }: { db: Database; order: Order; 
         })}
       </ol>
       <dl className="mt-4 divide-y divide-slate-100">
-        <Row
-          label="Billing status"
-          value={<Badge variant={b.status === "po_declined" ? "danger" : b.status === "cleared_for_dispatch" ? "success" : "info"}>{BILLING_LABEL[b.status]}</Badge>}
-        />
+        {/* The step chips above show progress; only a declined PO needs calling out. */}
+        {b.status === "po_declined" && <Row label="Billing status" value={<Badge variant="danger">{BILLING_LABEL[b.status]}</Badge>} />}
         {b.verifiedAt && <Row label="Billing checked" value={`${userName(db, b.verifiedBy!)} · ${dateTime(b.verifiedAt)}`} />}
         {b.quote && (
           <Row
@@ -348,14 +346,15 @@ export function StockBadge({ order }: { order: Order }) {
 /** Decision pairs: the "no" option sits beside the "yes" button. */
 const PAIR: Partial<Record<ActionId, ActionId>> = {
   approve_release: "reject_release",
+  approve_cancellation: "reject_cancellation",
   approve_charges: "reject_charges",
   approve_funding_exception: "reject_funding_exception",
   approve_change: "reject_change",
   confirm_stock_matched: "confirm_stock_unmatched",
 };
 /** Never the main button — offered as the "no" option or in the More menu. */
-const SECONDARY_ONLY: ActionId[] = ["reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment", "request_funding_exception", "request_stock_check"];
-const DANGER: ActionId[] = ["reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment"];
+const SECONDARY_ONLY: ActionId[] = ["cancel_order", "request_cancellation", "reject_cancellation", "reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment", "request_funding_exception", "request_stock_check"];
+const DANGER: ActionId[] = ["cancel_order", "request_cancellation", "reject_cancellation", "reject_release", "reject_charges", "reject_funding_exception", "reject_change", "confirm_stock_unmatched", "hold_payment"];
 const NO_LABEL: Partial<Record<ActionId, string>> = { confirm_stock_unmatched: "Not found" };
 /** Hint for a role's own step when the order's main next step belongs to someone else (parallel work). */
 const ACTION_HINT: Partial<Record<ActionId, string>> = {
@@ -384,6 +383,8 @@ export function OrderActions({
   onStart,
   onEdit,
   done,
+  hideHint,
+  extraMenu = [],
 }: {
   actions: AvailableAction[];
   nextRole: Role;
@@ -394,6 +395,10 @@ export function OrderActions({
   onEdit: () => void;
   /** Shown instead of the waiting card when the order needs nothing more (e.g. delivered). */
   done?: ReactNode;
+  /** The step card already says what to do; skip the hint line under the buttons. */
+  hideHint?: boolean;
+  /** Extra items for the ⋯ menu (e.g. Raise exception). */
+  extraMenu?: MenuItem[];
 }) {
   const primary = actions.find((a) => !a.blocked && !SECONDARY_ONLY.includes(a.id));
   const pairId = primary ? PAIR[primary.id] : undefined;
@@ -404,6 +409,7 @@ export function OrderActions({
       .filter((a) => a !== primary && a !== pair && a !== blocked && !a.blocked)
       .map((a) => ({ key: a.id, label: a.label, danger: DANGER.includes(a.id), onSelect: () => onStart(a) })),
     ...(canEditDetails ? [{ key: "edit", label: "Edit details", icon: <PencilLine className="size-4" />, onSelect: onEdit }] : []),
+    ...extraMenu,
   ];
   const mine = nextRole === role;
 
@@ -430,7 +436,7 @@ export function OrderActions({
         {blocked ? (
           <p className="max-w-xs text-right text-[12px] text-red-600">{blocked.blocked}</p>
         ) : (
-          (mine || ACTION_HINT[primary!.id]) && <p className="max-w-xs text-right text-caption">Your next step · {mine ? nextText : ACTION_HINT[primary!.id]}</p>
+          !hideHint && (mine || ACTION_HINT[primary!.id]) && <p className="max-w-xs text-right text-caption">Your next step · {mine ? nextText : ACTION_HINT[primary!.id]}</p>
         )}
       </div>
     );
@@ -438,7 +444,7 @@ export function OrderActions({
 
   return (
     <div className="flex shrink-0 items-start gap-2 sm:justify-end">
-      {done ?? (
+      {done ?? (hideHint ? null : (
         <div className="max-w-xs rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200/80 ring-inset">
           <div className="flex items-center gap-2">
             <span className="text-[12px] text-ink-500">Waiting on</span>
@@ -446,7 +452,7 @@ export function OrderActions({
           </div>
           <p className="mt-1 text-[12.5px] leading-snug text-ink-600">{nextText}</p>
         </div>
-      )}
+      ))}
       {menu.length > 0 && <MoreMenu items={menu} />}
     </div>
   );
@@ -481,7 +487,7 @@ function MoreMenu({ items }: { items: MenuItem[] }) {
         <MoreHorizontal className="size-4" />
       </button>
       {open && (
-        <div role="menu" className="absolute top-full right-0 z-20 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-modal">
+        <div role="menu" className="absolute right-0 bottom-full z-30 mb-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-modal">
           {items.map((it) => (
             <button
               key={it.key}

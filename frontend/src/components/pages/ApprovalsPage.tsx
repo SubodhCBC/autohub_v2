@@ -5,7 +5,8 @@ import { can } from "@/domain/permissions";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
-import { BadgeCheck, CircleCheck, CircleX, Clock, ShieldCheck, Timer } from "lucide-react";
+import { BadgeCheck, CircleCheck, CircleX, Clock, ListChecks, ShieldCheck, Timer } from "lucide-react";
+import { GST_RATE } from "@/domain/pricing";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -70,6 +71,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
     exception_override: ["approve_funding_exception", "reject_funding_exception"],
     order_change: ["approve_change", "reject_change"],
     stock_check: ["confirm_stock_matched", "confirm_stock_unmatched"],
+    cancellation: ["approve_cancellation", "reject_cancellation"],
   };
   const actionFor = (a: Approval, approve: boolean): ActionId | null => DECISIONS[a.kind]?.[approve ? 0 : 1] ?? null;
 
@@ -84,7 +86,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
     if (!deciding) return;
     const action = actionFor(deciding.approval, deciding.approve);
     if (!action) return;
-    const ok = run(action, deciding.approval.orderId, { reason: reason.trim() || undefined }, deciding.approve ? "Approved" : "Rejected");
+    const ok = run(action, deciding.approval.orderId, { reason: reason.trim() || undefined }, deciding.approve ? "Approved" : "Returned");
     if (ok) {
       setDeciding(null);
       setReason("");
@@ -96,14 +98,14 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
   return (
     <>
       <PageIntro
-        title="Maker-checker approvals"
+        title="Approvals"
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Oldest waiting" value={pending.length ? age(Math.max(...pending.map((a) => now - Date.parse(a.requestedAt)))) : "—"} icon={<BadgeCheck />} tone="brand" />
         <StatCard label="Approval rate · 30 days" value={approvalRate} icon={<CircleCheck />} tone="sage" />
-        <StatCard label="Decided · 7 days" value={decided.filter((a) => now - Date.parse(a.decidedAt!) < 7 * 86_400_000).length} icon={<CircleX />} tone="red" />
-        <StatCard label="Avg. decision time" value={`${avgHrs}h`} icon={<Timer />} tone="sky" />
+        <StatCard label="Decided · 7 days" value={decided.filter((a) => now - Date.parse(a.decidedAt!) < 7 * 86_400_000).length} icon={<ListChecks />} tone="neutral" />
+        <StatCard label="Avg. decision time" value={`${avgHrs}h`} icon={<Timer />} tone="neutral" />
       </div>
 
       <TableCard
@@ -117,7 +119,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
             items={[
               { value: "pending", label: "Pending", count: pending.length },
               { value: "approved", label: "Approved", count: db.approvals.filter((a) => a.status === "approved").length },
-              { value: "rejected", label: "Rejected", count: db.approvals.filter((a) => a.status === "rejected").length },
+              { value: "rejected", label: "Returned", count: db.approvals.filter((a) => a.status === "rejected").length },
               { value: "all", label: "All", count: db.approvals.length },
             ]}
           />
@@ -148,7 +150,9 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                 const o = orderOf(a.orderId);
                 const blocked = a.status === "pending" ? blockedReason(a) : null;
                 const blockers = o ? blockingExceptions(db, o.id).length : 0;
-                const total = o?.charges.reduce((s, c) => s + c.amount, 0) ?? 0;
+                // Same total the order page shows: charges incl. GST.
+                const total = (o?.charges.reduce((s, c) => s + c.amount, 0) ?? 0) * (1 + GST_RATE);
+                const overridden = o?.charges.filter((c) => c.overridden).map((c) => c.label) ?? [];
                 return (
                   <TR key={a.id} highlight={live.has(a.orderId)}>
                     <TD>
@@ -158,7 +162,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                       </p>
                     </TD>
                     <TD>
-                      <Link href={`/orders/${a.orderId}`} className="font-medium text-ink-800 hover:text-brand-600">
+                      <Link href={`/approvals/${a.orderId}`} className="font-medium text-ink-800 hover:text-brand-600">
                         {a.orderId}
                       </Link>
                       <p className="text-caption">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
@@ -191,6 +195,11 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                           </p>
                           {a.requestNote && <p className="text-caption line-clamp-2">{a.requestNote}</p>}
                         </div>
+                      ) : a.kind === "cancellation" ? (
+                        <span className="block max-w-[300px] text-[13px] text-ink-700">
+                          Cancel order
+                          {a.requestNote && <span className="text-caption line-clamp-2 block">{a.requestNote}</span>}
+                        </span>
                       ) : a.kind === "order_change" ? (
                         <ul className="max-w-[300px] space-y-0.5 text-[12.5px]">
                           {(a.changes ?? []).map((c) => (
@@ -201,7 +210,8 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                         </ul>
                       ) : (
                         <span className="text-[13px] text-ink-700">
-                          Package {money(total)}
+                          {money(total)} incl. GST
+                          {overridden.length > 0 && <span className="text-caption block">Override: {overridden.join(", ")}</span>}
                           {a.reason && <span className="text-caption block">{a.reason}</span>}
                         </span>
                       )}
@@ -214,7 +224,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
                       ) : (
                         <div>
                           <Badge variant={a.status === "approved" ? "success" : "danger"} dot>
-                            {a.status === "approved" ? "Approved" : "Rejected"}
+                            {a.status === "approved" ? "Approved" : "Returned"}
                           </Badge>
                           <p className="text-caption mt-1">by {userName(db, a.decidedBy!)}</p>
                         </div>
@@ -249,7 +259,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
       <Modal
         open={!!deciding}
         onClose={() => setDeciding(null)}
-        title={deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock found" : "Stock not found") : deciding?.approve ? "Approve request" : "Reject request"}
+        title={deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock found" : "Stock not found") : deciding?.approve ? "Approve request" : "Return request"}
         description={deciding ? `${deciding.approval.orderId} · requested by ${userName(db, deciding.approval.requestedBy)}` : undefined}
         icon={deciding?.approve ? <CircleCheck /> : <CircleX />}
         footer={
@@ -258,7 +268,7 @@ function ApprovalsView({ db, user, run }: { db: Database; user: SessionUser; run
               Cancel
             </Button>
             <Button variant={deciding?.approve ? "success" : "danger"} onClick={confirm} disabled={!deciding?.approve && !reason.trim()}>
-              {deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock found" : "Stock not found") : deciding?.approve ? "Approve" : "Reject"}
+              {deciding?.approval.kind === "stock_check" ? (deciding.approve ? "Stock found" : "Stock not found") : deciding?.approve ? "Approve" : "Return"}
             </Button>
           </>
         }

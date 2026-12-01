@@ -1,15 +1,17 @@
 "use client";
 
 import { can } from "@/domain/permissions";
+import { actionLabel } from "@/domain/workflow";
 import Link from "@/components/layout/PortalLink";
 import { motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
   BadgeCheck,
-  CarFront,
+  Check,
   CircleDollarSign,
   ClipboardList,
+  Clock,
   FileClock,
   Inbox,
   Plus,
@@ -18,11 +20,12 @@ import {
   Truck,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { cardPadding, cardSurface } from "@/lib/surfaces";
+import { cardSurface } from "@/lib/surfaces";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { Avatar } from "@/components/ui/Avatar";
 import { StatCard } from "./StatCard";
 import { ReceivablesAgeing } from "./ReceivablesAgeing";
+import { CardTitle } from "./CardTitle";
 import { StatusBadge } from "@/components/domain/badges";
 import { queueCount, queueFor } from "@/domain/queue";
 import { useRecentlyChanged } from "@/store/live";
@@ -43,11 +46,14 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     day: "numeric",
     month: "long",
   });
-  const teamEvents = db.audit.slice(0, 6);
+  // Maker-Checker also shows Queue at a glance in that column, so fewer events keep both columns level.
+  const teamEvents = db.audit.slice(0, 8);
   const waiting = queueCount(db, user.role);
   const live = useRecentlyChanged();
   const days7 = (iso?: string) => !!iso && now - Date.parse(iso) < 7 * 86_400_000;
   const count = (id: string) => groups.find((g) => g.id === id)?.orders.length ?? 0;
+  // Exceptions live on their own page; the tile counts the orders with one this role owns.
+  const withExceptions = new Set(db.exceptions.filter((e) => e.status === "open" && e.ownerRole === user.role).map((e) => e.orderId)).size;
   const sum = (ids: string[]) => db.orders.filter((o) => ids.includes(o.id)).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
 
   const kpis =
@@ -57,13 +63,13 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             label: "New orders",
             value: count("validate"),
             icon: <ClipboardList />,
-            tone: "sky" as const,
+            tone: "neutral" as const,
           },
           {
-            label: "Open exceptions",
-            value: count("exceptions"),
+            label: "Orders with exceptions",
+            value: withExceptions,
             icon: <TriangleAlert />,
-            tone: "red" as const,
+            tone: "brand" as const,
           },
           {
             label: "Ready for release",
@@ -84,13 +90,13 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               label: "To quote",
               value: count("verify"),
               icon: <ReceiptText />,
-              tone: "sky" as const,
+              tone: "neutral" as const,
             },
             {
               label: "With customer",
               value: count("po"),
               icon: <FileClock />,
-              tone: "violet" as const,
+              tone: "neutral" as const,
             },
             {
               label: "Awaiting payment",
@@ -116,19 +122,19 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               label: "Price approval",
               value: count("charges"),
               icon: <ReceiptText />,
-              tone: "violet" as const,
+              tone: "neutral" as const,
             },
             {
-              label: "Decided · 7 days",
+              label: "My decisions · 7 days",
               value: db.approvals.filter((a) => a.decidedBy === user.id && days7(a.decidedAt)).length,
               icon: <Activity />,
               tone: "sage" as const,
             },
             {
-              label: "Pricing issues",
-              value: count("exceptions"),
+              label: "Orders with exceptions",
+              value: withExceptions,
               icon: <TriangleAlert />,
-              tone: "red" as const,
+              tone: "brand" as const,
             },
           ];
 
@@ -138,11 +144,11 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     .filter((g) => g.id !== "reconcile")
     .flatMap((g) => g.orders.slice(0, 3).map((o) => ({ o, g })))
     .filter(({ o }) => !seen.has(o.id) && !!seen.add(o.id))
-    .slice(0, 7);
+    .slice(0, 8);
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">
             {greeting()}, {firstName}
@@ -181,103 +187,98 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         ))}
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-3 xl:items-start">
-        <section className={cn(cardSurface, cardPadding, "xl:col-span-2")}>
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h3 className="text-section-title">Needs your action</h3>
-            <Link href={queueHref} className="group flex items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
-              Open queue <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-          </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {/* Needs your action */}
+        <section className={cn(cardSurface, "flex h-full flex-col")}>
+          <CardTitle
+            accent
+            icon={<Inbox />}
+            title="Needs your action"
+          />
           {focus.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-[13px] text-ink-500">You&apos;re all caught up.</p>
+            <div className="flex flex-1 flex-col items-center justify-center border-t border-line px-5 py-12 text-center">
+              <span className="mb-3 flex size-11 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-1 ring-sage-200 ring-inset">
+                <Check className="size-5" />
+              </span>
+              <p className="text-[14px] font-semibold text-ink-900">You&apos;re all caught up</p>
+            </div>
           ) : (
-            <ul className="divide-y divide-slate-100">
-              {focus.map(({ o, g }) => (
-                <li key={`${g.id}-${o.id}`}>
-                  <Link
-                    href={`/orders/${o.id}`}
-                    className={cn(
-                      "group -mx-2 flex items-center gap-3 rounded-xl px-2 py-3 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50",
-                      live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]",
-                    )}
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                      <CarFront className="size-[18px]" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-medium text-ink-800">
-                        {o.id} · {vehicleName(o)}
-                      </span>
-                      <span className="text-caption block truncate">
-                        {g.label} · {o.customer.name} · waiting {relative(o.updatedAt).replace(" ago", "")}
-                      </span>
-                    </span>
-                    <StatusBadge order={o} />
-                    <ArrowRight className="size-4 shrink-0 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <div className="space-y-5">
-          {user.role !== "employee" && user.role !== "finance" && (
-          <section className={cn(cardSurface, cardPadding)}>
-            <h3 className="text-section-title mb-4">Queue at a glance</h3>
-            <ul className="space-y-3">
-              {groups.map((g) => {
-                const max = Math.max(1, ...groups.map((x) => x.orders.length));
+            <ul className="divide-y divide-line border-t border-line">
+              {focus.map(({ o, g }) => {
+                const old = now - Date.parse(o.updatedAt) > 86_400_000;
                 return (
-                  <li key={g.id}>
-                    <div className="mb-1.5 flex items-center justify-between text-[13px]">
-                      <span className="text-ink-600">{g.label}</span>
-                      <span className="font-medium text-ink-800 tabular-nums">{g.orders.length}</span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                      <motion.div
-                        className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${(g.orders.length / max) * 100}%` }}
-                        transition={{
-                          type: "spring",
-                          stiffness: 90,
-                          damping: 20,
-                        }}
-                      />
-                    </div>
+                  <li key={`${g.id}-${o.id}`}>
+                    <Link
+                      href={user.role === "checker" ? `/approvals/${o.id}` : `/queue/${o.id}`}
+                      className={cn(
+                        "group flex items-center gap-3 px-5 py-2.5 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70",
+                        live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</span>
+                        <span className="block truncate text-[12px] text-ink-500">
+                          {o.id} · {o.customer.name}
+                        </span>
+                      </span>
+                      <span className="hidden sm:inline-flex">
+                        <StatusBadge order={o} />
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset",
+                          old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200",
+                        )}
+                      >
+                        <Clock className="size-3" />
+                        {relative(o.updatedAt).replace(" ago", "")}
+                      </span>
+                      <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
+                    </Link>
                   </li>
                 );
               })}
             </ul>
-          </section>
           )}
-
-          <section className={cn(cardSurface, cardPadding)}>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h3 className="text-section-title">Team activity</h3>
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-sage-700">
-                <span className="size-1.5 rounded-full bg-sage-500" /> Live
-              </span>
+          {waiting > focus.length && (
+            <div className="mt-auto border-t border-line px-5 py-3 text-[12.5px] text-ink-500">
+              Showing {focus.length} of {waiting} ·{" "}
+              <Link href={queueHref} className="font-semibold text-ink-700 hover:text-brand-600">
+                open the queue
+              </Link>
             </div>
+          )}
+        </section>
+
+        <div className="flex flex-col gap-4">
+          {/* Team activity */}
+          <section className={cn(cardSurface, "flex flex-1 flex-col")}>
+            <CardTitle
+              icon={<Activity />}
+              title="Team activity"
+              right={
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sage-50 px-2.5 py-1 text-[12px] font-medium text-sage-700 ring-1 ring-sage-200 ring-inset">
+                  <span className="size-1.5 rounded-full bg-sage-500" /> Live
+                </span>
+              }
+            />
             {teamEvents.length === 0 ? (
-              <p className="text-caption">No activity yet.</p>
+              <p className="border-t border-line px-5 py-10 text-center text-[13px] text-ink-500">No activity yet.</p>
             ) : (
-              <ol className="space-y-3.5">
-                {teamEvents.map((ev) => (
-                  <li key={ev.id} className="flex gap-3">
-                    <Avatar name={userName(db, ev.actorId)} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] text-ink-600">
-                        <span className="font-medium text-ink-800">{ev.actorId === user.id ? "You" : userName(db, ev.actorId)}</span> · {ev.action}
+              <ol className="divide-y divide-line border-t border-line">
+                {teamEvents.map((ev) => {
+                  const who = ev.actorId === user.id ? "You" : userName(db, ev.actorId);
+                  return (
+                    <li key={ev.id} className="flex items-center gap-3 px-5 py-2.5">
+                      <Avatar name={userName(db, ev.actorId)} size="sm" />
+                      <p className="min-w-0 flex-1 truncate text-[13px] text-ink-700">
+                        <span className="font-semibold text-ink-900">{who}</span> · {actionLabel(ev.action)}
+                        <span className="text-ink-400"> · {ev.orderId ?? "Workspace"}</span>
                       </p>
-                      <p className="text-caption truncate">
-                        {ev.orderId ?? "Workspace"} · {relative(ev.at)}
-                      </p>
-                    </div>
-                  </li>
-                ))}
+                      <span className="text-caption shrink-0">{relative(ev.at).replace(" ago", "")}</span>
+                    </li>
+                  );
+                })}
               </ol>
             )}
           </section>

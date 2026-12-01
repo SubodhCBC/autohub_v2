@@ -106,7 +106,7 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
                 const blocked = blockingExceptions(db, o.id).length > 0;
                 const total = o.invoice?.total ?? o.charges.reduce((s, c) => s + c.amount, 0);
                 return (
-                  <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/orders/${o.id}`)} className="group">
+                  <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className="group">
                     <TD className="whitespace-nowrap">
                       <p className="font-medium tracking-[-0.005em] text-ink-800 group-hover:text-brand-700">{o.id}</p>
                       <p className="text-caption">waiting {relative(o.updatedAt).replace(" ago", "")}</p>
@@ -134,14 +134,14 @@ function QueueView({ db, user }: { db: Database; user: SessionUser }) {
                     </TD>
                     <TD>
                       <PaymentBadge status={o.paymentStatus} />
-                      {blocked && <p className="mt-1 text-[11.5px] font-medium text-red-600">Release blocked</p>}
+                      {blocked && <p className="mt-1 text-[11.5px] font-medium text-red-600">Blocked</p>}
                     </TD>
                     <TD align="right" className="text-ink-800">
                       {total ? money(total) : "—"}
                     </TD>
                     <TD align="right">
                       <Link
-                        href={`/orders/${o.id}`}
+                        href={`/queue/${o.id}`}
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700"
                       >

@@ -25,7 +25,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
       .map<Item>((e) => ({
         id: e.id,
         icon: TriangleAlert,
-        tone: e.blocking ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-600",
+        tone: e.blocking ? "bg-brand-50 text-brand-600" : "bg-amber-50 text-amber-600",
         title: e.reason,
         detail: `${e.orderId}${e.blocking ? " · blocks release" : ""}`,
         at: e.createdAt,
@@ -42,7 +42,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
           return {
             id: a.id,
             icon: BadgeCheck,
-            tone: "bg-violet-50 text-violet-600",
+            tone: "bg-slate-100 text-ink-700",
             title: `${APPROVAL_LABEL[a.kind]} waiting for approval`,
             detail: `${a.orderId} · ${o ? vehicleName(o) : ""} · ${userName(db, a.requestedBy)}`,
             at: a.requestedAt,
@@ -58,7 +58,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
         .map((o) => ({
           id: `inv-${o.id}`,
           icon: ReceiptText,
-          tone: "bg-sky-50 text-sky-600",
+          tone: "bg-slate-100 text-ink-700",
           title: "Invoice instruction received",
           detail: `${o.id} · ${o.customer.name}`,
           at: o.updatedAt,
@@ -96,7 +96,7 @@ export function NotificationsMenu({ className }: { className: string }) {
       <button aria-label={`Notifications (${items.length})`} aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn(className, "relative")}>
         <Bell className="size-[18px]" />
         {items.length > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white ring-2 ring-canvas">
+          <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
             {items.length}
           </span>
         )}

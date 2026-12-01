@@ -1,25 +1,28 @@
 "use client";
 
-import { APPROVAL_LABEL, EXCEPTION_TYPE_LABEL } from "@/components/domain/badges";
-import { cardPadding, cardSurface } from "@/lib/surfaces";
+import { APPROVAL_LABEL } from "@/components/domain/badges";
+import { cardSurface } from "@/lib/surfaces";
 import Link from "@/components/layout/PortalLink";
 import { motion } from "framer-motion";
 import {
-  Activity,
   ArrowRight,
-  ChartColumn,
-  Wallet,
   BadgeCheck,
+  ChartColumn,
   CircleCheck,
-  CircleDollarSign,
   CirclePause,
+  Check,
+  CircleDollarSign,
+  CircleX,
   ClipboardList,
   Clock,
-  Lock,
+  FilePen,
+  KeyRound,
+  PackageSearch,
   ScrollText,
-  Ship,
+  ShieldAlert,
   TriangleAlert,
   Truck,
+  Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Avatar } from "@/components/ui/Avatar";
@@ -28,113 +31,225 @@ import { buttonClasses } from "@/components/ui/FormControls";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Donut } from "@/components/charts/Donut";
 import { StatCard } from "./StatCard";
-import { Pagination } from "@/components/ui/Pagination";
-import { usePaged } from "@/hooks/useWorkspace";
-import {
-  adminKpis,
-  blockedReleases,
-  incomingVoyages,
-  openExceptions,
-  paymentPosition,
-  userName,
-  vehicleName,
-  weeklyThroughput,
-} from "@/domain/selectors";
-import { date, greeting, money, moneyCompact, relative } from "@/lib/format";
-import { ROLE_LABELS, type SessionUser } from "@/types/auth";
-import type { Database } from "@/types/domain";
+import { AlertChip, CardTitle } from "./CardTitle";
+import { useNow } from "@/hooks/useWorkspace";
+import { adminKpis, paymentPosition, userName, vehicleName, weeklyThroughput } from "@/domain/selectors";
+import { greeting, money, moneyCompact, relative } from "@/lib/format";
+import type { SessionUser } from "@/types/auth";
+import type { ApprovalKind, Database } from "@/types/domain";
 
-// Validated pair (light surface): booked = blue, delivered = Autohub crimson.
+// Low-colour pair (light surface): booked = soft grey context, delivered = Autohub red.
 const SERIES = [
-  { key: "booked" as const, label: "Booked", color: "#3b6fd4" },
-  { key: "delivered" as const, label: "Delivered", color: "#be2a2e" },
+  { key: "booked" as const, label: "Booked", color: "#cfd2d9" },
+  { key: "delivered" as const, label: "Delivered", color: "#e5271a" },
 ];
 
+type PendingApproval = {
+  id: string;
+  kind: ApprovalKind;
+  orderId: string;
+  vehicle: string;
+  note?: string;
+  requester: string;
+  at: string;
+};
 
-function Panel({
-  title,
-  subtitle,
-  icon,
-  action,
-  className,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  icon?: React.ReactNode;
-  action?: React.ReactNode;
-  className?: string;
-  children: React.ReactNode;
-}) {
+/** Approvals still waiting for a maker-checker decision, oldest first. */
+function pendingApprovals(db: Database): PendingApproval[] {
+  return db.approvals
+    .filter((a) => a.status === "pending")
+    .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
+    .map((a) => {
+      const o = db.orders.find((x) => x.id === a.orderId);
+      return {
+        id: a.id,
+        kind: a.kind,
+        orderId: a.orderId,
+        vehicle: o ? vehicleName(o) : a.orderId,
+        note: a.requestNote,
+        requester: userName(db, a.requestedBy),
+        at: a.requestedAt,
+      };
+    });
+}
+
+/** Icon + tint per approval kind — release (the key gate) carries the brand colour. */
+const APPROVAL_STYLE: Record<ApprovalKind, { icon: typeof BadgeCheck; tile: string }> = {
+  release: { icon: KeyRound, tile: "bg-brand-50 text-brand-600 ring-brand-100" },
+  charge_override: { icon: CircleDollarSign, tile: "bg-amber-50 text-amber-600 ring-amber-100" },
+  exception_override: { icon: ShieldAlert, tile: "bg-brand-50 text-brand-600 ring-brand-100" },
+  order_change: { icon: FilePen, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
+  stock_check: { icon: PackageSearch, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
+  cancellation: { icon: CircleX, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
+};
+
+const ROWS = 5;
+
+const PAY = [
+  { key: "cleared", label: "Cleared", color: "#12b76a", icon: CircleCheck },
+  { key: "awaiting", label: "Awaiting", color: "#f59e0b", icon: Clock },
+  { key: "held", label: "On hold", color: "#e5271a", icon: CirclePause },
+] as const;
+
+/** Invoiced orders not yet delivered, split by payment state. */
+function PaymentPosition({ db }: { db: Database }) {
+  const pay = paymentPosition(db);
   return (
-    <section className={cn(cardSurface, cardPadding, className)}>
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          {icon && (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-700 ring-1 ring-slate-200/80 ring-inset [&_svg]:size-[17px]">
-              {icon}
-            </span>
-          )}
-          <div className="min-w-0">
-            <h2 className="text-section-title truncate">{title}</h2>
-            {subtitle && <p className="text-caption truncate">{subtitle}</p>}
-          </div>
-        </div>
-        {action}
+    <section className={cn(cardSurface, "flex flex-col")}>
+      <CardTitle
+        icon={<Wallet />}
+        title="Payment position"
+        right={
+          <Link href="/finance" className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
+            Finance <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        }
+      />
+      <div className="flex flex-col items-center gap-5 border-t border-line px-5 py-4 sm:flex-row sm:gap-6">
+        <Donut
+          size={112}
+          thickness={13}
+          ariaLabel={`Payment position: ${pay.clearedPct}% cleared`}
+          slices={PAY.map((p) => ({ key: p.key, value: pay[p.key], color: p.color }))}
+        >
+          <span className="text-[20px] leading-none font-semibold tracking-tight text-ink-900 tabular-nums">{pay.clearedPct}%</span>
+          <span className="text-caption mt-1">cleared</span>
+        </Donut>
+        <ul className="w-full min-w-0 flex-1 divide-y divide-line">
+          {PAY.map(({ key, label, color, icon: Icon }) => (
+            <li key={key} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
+              <span className="h-6 w-1 shrink-0 rounded-full" style={{ background: color }} />
+              <span className="flex flex-1 items-center gap-1.5 text-[13px] text-ink-600">
+                <Icon className="size-4" style={{ color }} /> {label}
+              </span>
+              <span className="text-[15px] font-semibold text-ink-900 tabular-nums">{money(pay[key])}</span>
+            </li>
+          ))}
+        </ul>
       </div>
-      {children}
+      <div className="mt-auto border-t border-line px-5 py-3">
+        <div className="mb-2 flex items-baseline justify-between text-[12.5px] text-ink-500">
+          <span>Total invoiced</span>
+          <span className="text-[15px] font-semibold text-ink-900 tabular-nums">{money(pay.total)}</span>
+        </div>
+        <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100">
+          {PAY.map(({ key, color }) =>
+            pay[key] > 0 ? <span key={key} className="h-full" style={{ width: `${(pay[key] / Math.max(1, pay.total)) * 100}%`, background: color }} /> : null,
+          )}
+        </div>
+      </div>
     </section>
   );
 }
 
-function PanelLink({ href, children }: { href: string; children: React.ReactNode }) {
+/** Sign-offs waiting on the maker-checker, oldest first. */
+function AwaitingApproval({ items }: { items: PendingApproval[] }) {
+  const now = useNow();
+  const shown = items.slice(0, ROWS);
+  const oldest = items[0];
+
   return (
-    <Link
-      href={href}
-      className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 transition-colors hover:text-brand-700"
-    >
-      {children}
-      <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-    </Link>
+    <section id="attention" className={cn(cardSurface, "flex h-full scroll-mt-24 flex-col")}>
+      <CardTitle
+        accent
+        icon={<BadgeCheck />}
+        title="Awaiting approval"
+        right={
+          items.length > 0 && (
+            <AlertChip>
+              {items.length} waiting
+              {oldest && <span className="font-medium text-brand-600/80">· oldest {relative(oldest.at).replace(" ago", "")}</span>}
+            </AlertChip>
+          )
+        }
+      />
+
+      {shown.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center border-t border-line px-5 py-12 text-center">
+          <span className="mb-3 flex size-11 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-1 ring-sage-200 ring-inset">
+            <Check className="size-5" />
+          </span>
+          <p className="text-[14px] font-semibold text-ink-900">Nothing awaiting approval</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-line border-t border-line">
+          {shown.map((a) => {
+            const style = APPROVAL_STYLE[a.kind];
+            const Icon = style.icon;
+            const old = now - Date.parse(a.at) > 86_400_000;
+            return (
+              <li key={a.id}>
+                <Link href="/approvals" className="group flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50/70">
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset", style.tile)}>
+                    <Icon className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13.5px] font-semibold text-ink-900">{a.vehicle}</p>
+                    <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-500">
+                      <span className="shrink-0 font-medium text-ink-700">{APPROVAL_LABEL[a.kind]}</span>
+                      <span className="shrink-0">· {a.orderId} ·</span>
+                      <Avatar name={a.requester} size="xs" className="shrink-0 [&>span]:ring-0" />
+                      <span className="truncate">{a.requester}</span>
+                    </p>
+                  </div>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset",
+                      old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200",
+                    )}
+                  >
+                    <Clock className="size-3" />
+                    {relative(a.at).replace(" ago", "")}
+                  </span>
+                  <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {items.length > ROWS && (
+        <div className="mt-auto border-t border-line px-5 py-3 text-[12.5px] text-ink-500">
+          Showing {ROWS} of {items.length} ·{" "}
+          <Link href="/approvals" className="font-semibold text-ink-700 hover:text-brand-600">
+            see all
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }
 
 export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }) {
   const k = adminKpis(db);
   const tp = weeklyThroughput(db, 8);
-  const pay = paymentPosition(db);
-  const exceptions = openExceptions(db);
-  const blocked = blockedReleases(db);
-  const approvals = db.approvals.filter((a) => a.status === "pending").slice(0, 4);
-  const voyages = usePaged(incomingVoyages(db));
-  const activity = db.audit.slice(0, 6);
-  const order = (id?: string) => db.orders.find((o) => o.id === id);
+  const pending = pendingApprovals(db);
 
   const firstName = user.name.split(" ")[0];
-  const attention = exceptions.filter((e) => e.blocking).length + db.approvals.filter((a) => a.status === "pending").length;
   const today = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
       {/* Greeting */}
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">
             {greeting()}, {firstName}
           </h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-ink-500">
             <span>{today}</span>
-            {attention > 0 && (
-              <Link
-                href="/exceptions"
+            {pending.length > 0 && (
+              <a
+                href="#attention"
                 className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-0.5 text-[12px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset hover:bg-brand-100"
               >
                 <span className="relative flex size-1.5">
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />
                   <span className="relative inline-flex size-1.5 rounded-full bg-brand-600" />
                 </span>
-                {attention} items need attention
-              </Link>
+                {pending.length} {pending.length === 1 ? "approval" : "approvals"} waiting
+              </a>
             )}
           </div>
         </div>
@@ -149,196 +264,25 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
-        <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="sky" href="/orders" />
-        <StatCard label="Vehicles at sea" value={k.atSea.value} icon={<Ship />} tone="violet" href="/orders" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="neutral" href="/orders" />
         <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/finance" />
         <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
         <StatCard label="Delivered · 30 days" value={k.delivered.value} icon={<Truck />} tone="sage" href="/orders" />
       </div>
 
-      {/* Throughput */}
-      <div className="mt-5">
-        <Panel
-          title="Weekly throughput"
-          subtitle="Orders booked vs vehicles delivered · last 8 weeks"
-          icon={<ChartColumn />}
-          action={<Badge variant="success" size="md">{k.delivered.value} delivered this month</Badge>}
-        >
-          <ColumnChart data={tp} series={SERIES} ariaLabel="Weekly orders booked and vehicles delivered, last 8 weeks" />
-        </Panel>
-      </div>
-
-      {/* Payments · exceptions · approvals */}
-      <div className="mt-5 grid gap-5 lg:grid-cols-2 xl:grid-cols-3">
-        <Panel title="Payment position" subtitle="Invoiced orders not yet delivered" icon={<Wallet />} action={<PanelLink href="/finance">Finance</PanelLink>}>
-          <div className="flex items-center gap-6">
-            <Donut
-              ariaLabel={`Payment position: ${pay.clearedPct}% cleared`}
-              slices={[
-                { key: "cleared", value: pay.cleared, color: "#548264" },
-                { key: "awaiting", value: pay.awaiting, color: "#f59e0b" },
-                { key: "held", value: pay.held, color: "#dc2626" },
-              ]}
-            >
-              <span className="text-[28px] leading-none font-medium tracking-tight text-ink-900 tabular-nums">{pay.clearedPct}%</span>
-              <span className="text-caption mt-1">cleared</span>
-            </Donut>
-            <ul className="min-w-0 flex-1 space-y-3.5">
-              {[
-                { label: "Cleared", value: pay.cleared, color: "#548264", icon: CircleCheck },
-                { label: "Awaiting", value: pay.awaiting, color: "#f59e0b", icon: Clock },
-                { label: "On hold", value: pay.held, color: "#dc2626", icon: CirclePause },
-              ].map(({ label, value, color, icon: Icon }) => (
-                <li key={label} className="flex items-center gap-2.5">
-                  <span className="h-8 w-1 rounded-full" style={{ background: color }} />
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-[12px] text-ink-500">
-                      <Icon className="size-3.5" /> {label}
-                    </p>
-                    <p className="text-[15px] font-medium text-ink-800 tabular-nums">{money(value)}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Panel>
-
-        <Panel title="Exceptions" subtitle={`${exceptions.length} open across all teams`} icon={<TriangleAlert />} action={<PanelLink href="/exceptions">View all</PanelLink>}>
-          {blocked.length > 0 && (
-            <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3">
-              <Lock className="mt-0.5 size-4 shrink-0 text-red-600" />
-              <div>
-                <p className="text-[13px] font-semibold text-red-700">
-                  {blocked.length} release{blocked.length > 1 ? "s" : ""} blocked
-                </p>
-                <p className="text-[12px] text-red-600/90">Unresolved blocking exceptions or uncleared payment.</p>
-              </div>
+      {/* Sign-offs on the left; money and throughput stacked on the right — one screen */}
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <AwaitingApproval items={pending} />
+        <div className="flex flex-col gap-4">
+          <PaymentPosition db={db} />
+          <section className={cn(cardSurface, "flex-1")}>
+            <CardTitle icon={<ChartColumn />} title="Weekly throughput" right={<Badge variant="success">{k.delivered.value} delivered · 30 days</Badge>} />
+            <div className="border-t border-line px-5 pt-3 pb-4">
+              <ColumnChart data={tp} series={SERIES} height={130} ariaLabel="Weekly orders booked and vehicles delivered, last 8 weeks" />
             </div>
-          )}
-          <ul className="divide-y divide-line">
-            {exceptions.slice(0, 4).map((e) => (
-              <li key={e.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                <span
-                  className={cn(
-                    "flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset",
-                    e.blocking ? "bg-red-50 text-red-600 ring-red-100" : "bg-amber-50 text-amber-600 ring-amber-100",
-                  )}
-                >
-                  {e.blocking ? <Lock className="size-3.5" /> : <TriangleAlert className="size-3.5" />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-ink-800">{e.reason}</p>
-                  <p className="text-caption mt-0.5">
-                    {e.orderId} · {EXCEPTION_TYPE_LABEL[e.type]} · {ROLE_LABELS[e.ownerRole]}
-                  </p>
-                </div>
-                <span className="text-caption shrink-0">{relative(e.createdAt)}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-
-        <Panel title="Awaiting approval" subtitle="Maker-checker queue" icon={<BadgeCheck />} action={<PanelLink href="/approvals">Open queue</PanelLink>} className="lg:col-span-2 xl:col-span-1">
-          <ul className="divide-y divide-line">
-            {approvals.map((a) => {
-              const o = order(a.orderId);
-              return (
-                <li key={a.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                  <Avatar name={userName(db, a.requestedBy)} size="sm" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium text-ink-800">{o ? vehicleName(o) : a.orderId}</p>
-                    <p className="text-caption mt-0.5 truncate">
-                      {a.orderId} · requested by {userName(db, a.requestedBy)}
-                    </p>
-                  </div>
-                  <Badge variant={a.kind === "release" ? "brand" : "violet"}>
-                    {APPROVAL_LABEL[a.kind]}
-                  </Badge>
-                </li>
-              );
-            })}
-          </ul>
-        </Panel>
-      </div>
-
-      {/* Voyages + activity */}
-      <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Panel title="Incoming voyages" subtitle="Vessels carrying active orders" icon={<Ship />} className="xl:col-span-2">
-          <div className="scrollbar-thin -mx-4 overflow-x-auto sm:-mx-5">
-            <table className="w-full min-w-[620px] text-sm">
-              <thead>
-                <tr className="border-y border-line bg-slate-50/70">
-                  {["Vessel", "Route", "ETA", "Vehicles", "Status"].map((h, i) => (
-                    <th key={h} className={cn("text-overline px-4 py-2.5 sm:px-5", i === 3 ? "text-right" : "text-left")}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {voyages.items.map((v) => (
-                  <tr key={v.vessel + v.voyageNo} className="transition-colors hover:bg-slate-50/60">
-                    <td className="px-4 py-3 sm:px-5">
-                      <div className="flex items-center gap-3">
-                        <span className="flex size-8 items-center justify-center rounded-lg bg-slate-100 text-ink-500">
-                          <Ship className="size-4" />
-                        </span>
-                        <div>
-                          <p className="font-medium text-ink-800">{v.vessel}</p>
-                          <p className="text-caption">Voyage {v.voyageNo}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-ink-700 sm:px-5">
-                      {v.origin} → {v.ports.join(", ")}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-ink-700 sm:px-5">
-                      {date(v.eta)}
-                      <span className="text-caption block">{relative(v.eta)}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-medium text-ink-800 tabular-nums sm:px-5">{v.vehicles}</td>
-                    <td className="px-4 py-3 sm:px-5">
-                      {v.arrived ? (
-                        <Badge variant="success" dot>Arrived</Badge>
-                      ) : (
-                        <Badge variant="info" dot>At sea</Badge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            className="-mx-4 -mb-4 sm:-mx-5 sm:-mb-5"
-            page={voyages.page}
-            pageSize={voyages.pageSize}
-            total={voyages.total}
-            onPageChange={voyages.setPage}
-            itemLabel="voyages"
-          />
-        </Panel>
-
-        <Panel title="Recent activity" subtitle="Live from the audit trail" icon={<Activity />} action={<PanelLink href="/audit">Audit trail</PanelLink>}>
-          <ol className="relative space-y-4 before:absolute before:top-2 before:bottom-2 before:left-4 before:w-px before:bg-line">
-            {activity.map((ev) => (
-              <li key={ev.id} className="relative flex gap-3">
-                <Avatar name={userName(db, ev.actorId)} size="sm" className="relative" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] text-ink-700">
-                    <span className="font-medium text-ink-800">{userName(db, ev.actorId)}</span> · {ev.action}
-                  </p>
-                  <p className="text-caption mt-0.5 truncate">
-                    {ev.orderId}
-                    {ev.detail ? ` · ${ev.detail}` : ""}
-                  </p>
-                </div>
-                <span className="text-caption shrink-0">{relative(ev.at)}</span>
-              </li>
-            ))}
-          </ol>
-        </Panel>
+          </section>
+        </div>
       </div>
     </motion.div>
   );

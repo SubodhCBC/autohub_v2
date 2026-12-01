@@ -9,15 +9,14 @@ const sizes = {
   xl: "size-14 text-base",
 } as const;
 
-// Muted, corporate tones — deterministic per name so a person keeps their colour.
+// Low-colour tones — red, ink and neutrals — deterministic per name so a person keeps their colour.
 const palette = [
+  "bg-brand-600 text-white",
+  "bg-brand-50 text-brand-700",
+  "bg-ink-800 text-white",
+  "bg-slate-100 text-ink-700",
   "bg-brand-100 text-brand-800",
-  "bg-sage-100 text-sage-700",
-  "bg-sky-100 text-sky-800",
-  "bg-amber-100 text-amber-800",
-  "bg-violet-100 text-violet-800",
-  "bg-slate-200 text-slate-700",
-  "bg-teal-100 text-teal-800",
+  "bg-slate-200 text-ink-800",
 ];
 
 export function getInitials(name: string) {

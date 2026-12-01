@@ -42,7 +42,7 @@ export const NAVIGATION: NavSection[] = [
   {
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: ALL },
-      { label: "My Work Queue", href: "/queue", icon: FileClock, roles: ["employee", "finance"], badge: "queue" },
+      { label: "My work queue", href: "/queue", icon: FileClock, roles: ["employee", "finance"], badge: "queue" },
       { label: "Approvals", href: "/approvals", icon: BadgeCheck, roles: ["checker"], badge: "approvals" },
     ],
   },
@@ -57,16 +57,21 @@ export const NAVIGATION: NavSection[] = [
   {
     title: "Finance",
     items: [
-      { label: "Invoices & Payments", href: "/finance", icon: ReceiptText, roles: ["admin", "finance"] },
+      { label: "Invoices & payments", href: "/finance", icon: ReceiptText, roles: ["admin", "finance"] },
       { label: "Reconciliation", href: "/reconciliation", icon: GitCompareArrows, roles: ["admin", "finance"] },
     ],
   },
   {
     title: "Governance",
     items: [
-      { label: "Audit Trail", href: "/audit", icon: ScrollText, roles: ["admin", "finance", "checker"] },
-      { label: "Users & Roles", href: "/users", icon: Users, roles: ["admin"] },
-      { label: "Business Rules", href: "/rules", icon: SlidersHorizontal, roles: ["admin"] },
+      { label: "Audit trail", href: "/audit", icon: ScrollText, roles: ["admin", "finance", "checker"] },
+    ],
+  },
+  {
+    title: "Setup",
+    items: [
+      { label: "Users & roles", href: "/users", icon: Users, roles: ["admin"] },
+      { label: "Business rules", href: "/rules", icon: SlidersHorizontal, roles: ["admin"] },
       { label: "Integrations", href: "/integrations", icon: Plug, roles: ["admin"] },
     ],
   },

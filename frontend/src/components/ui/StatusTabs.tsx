@@ -13,15 +13,17 @@ type StatusTabsProps<T extends string> = {
 };
 
 /**
- * Status bar that doubles as the table filter: one labelled cell per group with
- * its count, divided by hairlines. The selected cell is tinted and underlined.
+ * Compact status filter for tables: one pill per group with its count, in a
+ * single row beside the search. Empty groups (count 0) stay hidden unless
+ * selected, so a long status list doesn't crowd the bar.
  * Same props as Tabs, so any tab row can switch to it.
  */
 export function StatusTabs<T extends string>({ items, value, onChange, className }: StatusTabsProps<T>) {
   const layoutId = useId();
+  const visible = items.filter((t, i) => i === 0 || t.value === value || t.count !== 0);
   return (
-    <div role="tablist" className={cn("scrollbar-none flex overflow-x-auto", className)}>
-      {items.map((t) => {
+    <div role="tablist" className={cn("flex flex-wrap items-center gap-1", className)}>
+      {visible.map((t) => {
         const active = t.value === value;
         return (
           <button
@@ -31,23 +33,22 @@ export function StatusTabs<T extends string>({ items, value, onChange, className
             aria-selected={active}
             onClick={() => onChange(t.value)}
             className={cn(
-              "group relative min-w-[120px] flex-1 border-r border-slate-100 px-5 py-3.5 text-left transition-colors duration-300 last:border-r-0",
-              active ? "bg-brand-50/50" : "hover:bg-slate-50/80",
+              "relative inline-flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-200",
+              active ? "text-white" : "text-ink-500 hover:bg-slate-100 hover:text-ink-900",
             )}
           >
-            <span
-              className={cn(
-                // Wraps to two lines on busy bars; the fixed height keeps counts aligned.
-                "line-clamp-2 block min-h-[26px] text-[10.5px] leading-[13px] font-medium tracking-[0.08em] uppercase transition-colors duration-300",
-                active ? "text-brand-700" : "text-ink-400 group-hover:text-ink-600",
-              )}
-            >
-              {t.label}
-            </span>
-            <span className={cn("mt-1 block text-[22px] leading-7 font-medium tracking-[-0.02em] tabular-nums", active ? "text-ink-900" : t.count === 0 ? "text-ink-300" : "text-ink-700")}>
-              {t.count ?? "—"}
-            </span>
-            {active && <motion.span layoutId={layoutId} className="absolute inset-x-0 bottom-0 h-0.5 bg-brand-600" transition={{ type: "spring", stiffness: 450, damping: 36 }} />}
+            {active && <motion.span layoutId={layoutId} className="absolute inset-0 rounded-full bg-ink-900 shadow-sm" transition={{ type: "spring", stiffness: 450, damping: 36 }} />}
+            <span className="relative">{t.label}</span>
+            {t.count !== undefined && (
+              <span
+                className={cn(
+                  "relative min-w-5 rounded-full px-1.5 text-center text-[11.5px] leading-5 font-semibold tabular-nums",
+                  active ? "bg-white/20 text-white" : "bg-slate-100 text-ink-600",
+                )}
+              >
+                {t.count}
+              </span>
+            )}
           </button>
         );
       })}

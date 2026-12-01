@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Building2, CarFront, Check, ClipboardList, PencilLine, Ship, ShieldCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
+import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { useWorkspace } from "@/hooks/useWorkspace";
@@ -179,10 +180,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
-      <Link href={`/orders/${order.id}`} className="group mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-ink-900">
-        <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-0.5" />
-        {order.id}
-      </Link>
+      <BackLink href={`/orders/${order.id}`}>{order.id}</BackLink>
       <div className="mb-6">
         <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Edit order</h2>
       </div>
@@ -323,7 +321,6 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           ) : (
             <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
               <h3 className="text-section-title">Review your changes</h3>
-              <p className="text-caption mt-0.5">Every change is recorded with your name and the time.</p>
               {changed.length === 0 ? (
                 <p className="mt-5 rounded-xl bg-slate-50 px-4 py-8 text-center text-[13px] text-ink-500">Nothing has changed yet.</p>
               ) : (

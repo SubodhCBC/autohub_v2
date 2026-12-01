@@ -1,6 +1,7 @@
 "use client";
 
 import { can } from "@/domain/permissions";
+import { actionLabel } from "@/domain/workflow";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { Download, Fingerprint, ScrollText } from "lucide-react";
@@ -123,7 +124,7 @@ function AuditView({ db }: { db: Database }) {
                     </div>
                   </TD>
                   <TD className="max-w-[380px]">
-                    <p className="font-medium text-ink-800">{e.action}</p>
+                    <p className="font-medium text-ink-800">{actionLabel(e.action)}</p>
                     {e.detail && <p className="text-caption mt-0.5">{e.detail}</p>}
                   </TD>
                   <TD>

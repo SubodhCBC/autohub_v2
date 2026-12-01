@@ -65,10 +65,11 @@ export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
   exception_override: "Release before payment",
   order_change: "Order change",
   stock_check: "Stock check",
+  cancellation: "Cancellation",
 };
 
 export function ApprovalKindBadge({ kind }: { kind: ApprovalKind }) {
-  return <Badge variant={kind === "release" ? "brand" : "violet"}>{APPROVAL_LABEL[kind]}</Badge>;
+  return <Badge variant={kind === "release" || kind === "charge_override" ? "violet" : "neutral"}>{APPROVAL_LABEL[kind]}</Badge>;
 }
 
 const USER_STATUS: Record<StaffUser["status"], [string, BadgeVariant]> = {
@@ -88,7 +89,7 @@ export function UserStatusBadge({ status }: { status: StaffUser["status"] }) {
 
 const ADAPTER: Record<AdapterMode, [string, BadgeVariant]> = {
   live: ["Live", "success"],
-  mock: ["Mock", "info"],
+  mock: ["Sandbox", "info"],
   disabled: ["Disabled", "neutral"],
 };
 

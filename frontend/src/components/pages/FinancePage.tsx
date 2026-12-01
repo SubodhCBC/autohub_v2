@@ -3,7 +3,7 @@
 import { PaymentFields } from "@/components/domain/OrderPanels";
 import { NoAccess } from "./NoAccess";
 import { can } from "@/domain/permissions";
-import { ACTIONS } from "@/domain/workflow";
+import { ACTIONS, billingOf } from "@/domain/workflow";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
@@ -14,7 +14,6 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -119,10 +118,10 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="To invoice" value={moneyCompact(sum(groups.to_invoice))} icon={<FileText />} tone="sky" />
+        <StatCard label="To invoice" value={moneyCompact(sum(groups.to_invoice))} icon={<FileText />} tone="neutral" />
         <StatCard label="Unpaid" value={moneyCompact(sum(groups.awaiting))} icon={<CircleDollarSign />} tone="amber" />
-        <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="red" />
-        <StatCard label="Cleared · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
+        <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="brand" />
+        <StatCard label="Paid · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
       </div>
 
       <TableCard
@@ -184,23 +183,27 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                     {money(total(o))}
                   </TD>
                   <TD align="right">{money(o.invoice?.balance ?? total(o))}</TD>
-                  <TD>{o.stage === "invoice_requested" ? <Badge variant="info" dot>Instruction received</Badge> : <PaymentBadge status={o.paymentStatus} />}</TD>
+                  <TD><PaymentBadge status={o.paymentStatus} /></TD>
                   <TD align="right">
                     {isFinance && o.stage === "invoice_requested" ? (
                       <Button size="sm" onClick={() => openPost(o)}>
-                        Record invoice
+                        Create invoice
                       </Button>
                     ) : isFinance && o.stage === "invoiced" ? (
                       <div className="flex justify-end gap-2">
                         {o.paymentStatus !== "held" && (
                           <Button size="sm" variant="secondary" onClick={() => setHolding(o)}>
-                            Hold
+                            Put on hold
                           </Button>
                         )}
                         <Button size="sm" variant="success" onClick={() => openPay(o)}>
                           Record payment
                         </Button>
                       </div>
+                    ) : isFinance && o.stage === "paid" && billingOf(o).status === "po_approved" ? (
+                      <Button size="sm" onClick={() => run("clear_for_dispatch", o.id, undefined, "Ready for release — the team is notified")}>
+                        {ACTIONS.clear_for_dispatch.label}
+                      </Button>
                     ) : (
                       <span className="text-caption">{relative(o.updatedAt)}</span>
                     )}
@@ -224,7 +227,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
               Cancel
             </Button>
             <Button onClick={confirmPost} disabled={!invoiceNo.trim()}>
-              Record invoice
+              Create invoice
             </Button>
           </>
         }

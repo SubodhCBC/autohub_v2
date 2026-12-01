@@ -3,10 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, LogOut, UserRound } from "lucide-react";
+import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { Avatar } from "@/components/ui/Avatar";
-import { Badge } from "@/components/ui/Badge";
 import { authService } from "@/services/auth";
 import { setSession } from "@/store/session";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
@@ -48,20 +48,20 @@ export function UserMenu({ user, compact }: { user: SessionUser; compact?: boole
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]",
+          "flex w-full items-center gap-3 rounded-xl bg-gradient-to-b from-[#16274a] to-[#112038] p-2.5 text-left shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_4px_12px_-6px_rgb(0_0_0/0.6)] ring-1 ring-[#2a3f66] transition-colors ring-inset hover:from-[#1b2e55] hover:to-[#142543]",
           compact && "justify-center",
         )}
       >
-        <Avatar name={user.name} size="md" status="online" className="[&>span]:ring-[#141b2b]" />
+        <Avatar name={user.name} size="md" status="online" className="[&>span]:ring-[#14243f]" />
         {!compact && (
           <>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-sm font-semibold text-white">{user.name}</span>
-              <span className="block truncate text-[11px] font-semibold tracking-[0.06em] text-white/45 uppercase">
+              <span className="block truncate text-[11.5px] font-medium text-[#8494b2]">
                 {ROLE_LABELS[user.role]}
               </span>
             </span>
-            <ChevronsUpDown className="size-4 text-white/40" />
+            <ChevronsUpDown className="size-4 text-[#5d6f92]" />
           </>
         )}
       </button>
@@ -70,30 +70,66 @@ export function UserMenu({ user, compact }: { user: SessionUser; compact?: boole
         {open && (
           <motion.div
             role="menu"
-            className="absolute bottom-[calc(100%+8px)] left-0 z-50 w-64 origin-bottom-left rounded-2xl border border-line bg-white p-1.5 shadow-modal"
-            initial={{ opacity: 0, scale: 0.96, y: 4 }}
+            className="absolute bottom-[calc(100%+10px)] left-0 z-50 w-[288px] origin-bottom-left overflow-hidden rounded-2xl border border-line bg-white p-1.5 shadow-modal"
+            initial={{ opacity: 0, scale: 0.96, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 4 }}
+            exit={{ opacity: 0, scale: 0.97, y: 6 }}
             transition={{ type: "spring", stiffness: 500, damping: 34 }}
           >
-            <div className="flex items-center gap-3 px-3 py-3">
-              <Avatar name={user.name} size="lg" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-ink-900">{user.name}</p>
-                <p className="text-caption truncate">{user.email}</p>
-                <Badge variant="brand" className="mt-1.5">
-                  {user.title}
-                </Badge>
+            {/* Identity band — the sidebar's navy, with a red hairline and soft glow */}
+            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-[#16274a] to-[#0b1628] px-4 pt-4 pb-3.5">
+              <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-600 via-brand-500/60 to-transparent" />
+              <span aria-hidden className="pointer-events-none absolute -top-10 -right-8 size-28 rounded-full bg-brand-600/25 blur-2xl" />
+              <div className="relative flex items-center gap-3">
+                <Avatar name={user.name} size="lg" status="online" className="[&>span]:ring-[#16274a]" />
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold text-white">{user.name}</p>
+                  <p className="truncate text-[12px] text-[#8494b2]">{user.email}</p>
+                </div>
+              </div>
+              <div className="relative mt-3 flex flex-wrap gap-1.5">
+                <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/10 ring-inset">{user.title}</span>
+                <span className="rounded-md bg-brand-600/90 px-2 py-0.5 text-[11px] font-semibold text-white">{ROLE_LABELS[user.role]}</span>
               </div>
             </div>
-            <div className="my-1 h-px bg-line" />
+
+            {/* Profile settings shortcuts */}
+            <nav className="px-1 pt-2 pb-1.5" aria-label="Profile settings">
+              {[
+                { href: "/profile#profile", icon: UserRound, label: "Profile settings" },
+              ].map(({ href, icon: Icon, label }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  className="group flex items-center gap-2.5 rounded-xl px-2 py-2 transition-colors hover:bg-slate-50"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-500 ring-1 ring-slate-200/70 transition-colors ring-inset group-hover:bg-white group-hover:text-brand-600 group-hover:ring-brand-100">
+                    <Icon className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-semibold text-ink-800">{label}</span>
+                  </span>
+                  <ChevronRight className="size-4 text-ink-300 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-500" />
+                </Link>
+              ))}
+            </nav>
+
+            <div className="mx-1.5 h-px bg-line" />
+
             <button
               role="menuitem"
               onClick={signOut}
-              className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-ink-700 transition-colors hover:bg-brand-50 hover:text-brand-700"
+              className="group mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-brand-50"
             >
-              <LogOut className="size-4" />
-              Sign out
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset transition-colors group-hover:bg-brand-600 group-hover:text-white">
+                <LogOut className="size-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-semibold text-ink-800 group-hover:text-brand-700">Sign out</span>
+              </span>
+              <ChevronRight className="size-4 text-ink-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
             </button>
           </motion.div>
         )}

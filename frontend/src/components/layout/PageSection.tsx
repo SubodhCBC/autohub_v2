@@ -26,11 +26,11 @@ export function PageIntro({
 export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNode; toolbar?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <section className={cardSurface}>
-      {/* Status bar: group counts that also filter the table */}
-      {tabs && <div className="border-b border-line">{tabs}</div>}
-      {toolbar && (
-        <div className={cn("flex flex-col gap-3 border-b border-line px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between", tabs && "lg:justify-end")}>
-          {toolbar}
+      {/* One bar: status filters on the left, search and tools on the right */}
+      {(tabs || toolbar) && (
+        <div className="flex flex-col gap-2.5 border-b border-line px-3 py-2.5 sm:px-4 lg:flex-row lg:items-start lg:justify-between">
+          {tabs && <div className="min-w-0 flex-1">{tabs}</div>}
+          {toolbar && <div className={cn("flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center lg:justify-end", !tabs && "lg:w-full lg:justify-between")}>{toolbar}</div>}
         </div>
       )}
       {children}
@@ -42,13 +42,11 @@ export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNod
 /** Panel card with a title row. */
 export function Panel({
   title,
-  subtitle,
   action,
   className,
   children,
 }: {
   title: ReactNode;
-  subtitle?: ReactNode;
   action?: ReactNode;
   className?: string;
   children: ReactNode;
@@ -58,7 +56,6 @@ export function Panel({
       <div className="mb-5 flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h3 className="text-section-title">{title}</h3>
-          {subtitle && <p className="text-caption mt-0.5">{subtitle}</p>}
         </div>
         {action}
       </div>
@@ -78,7 +75,7 @@ export function TableSearch({
   placeholder: string;
 }) {
   return (
-    <label className="relative block w-full lg:w-72">
+    <label className="relative block w-full lg:w-64">
       <span className="sr-only">{placeholder}</span>
       <svg
         className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400"

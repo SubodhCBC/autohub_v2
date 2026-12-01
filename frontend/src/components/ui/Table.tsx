@@ -17,11 +17,11 @@ export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>)
 }
 
 export function THead({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn("bg-slate-50/60", className)} {...props} />;
+  return <thead className={cn("bg-slate-50/80", className)} {...props} />;
 }
 
 export function TBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <tbody className={cn("divide-y divide-slate-100", className)} {...props} />;
+  return <tbody className={cn("divide-y divide-line", className)} {...props} />;
 }
 
 /** Soft tint for a row that another user just changed (fades out when removed). */
@@ -39,7 +39,7 @@ export function TR({ interactive, selected, highlight, className, ...props }: TR
     <tr
       className={cn(
         "transition-[background-color,box-shadow] duration-700",
-        interactive && "cursor-pointer hover:bg-slate-50/70",
+        interactive && "cursor-pointer hover:bg-brand-50/30",
         selected && "bg-brand-50/50",
         highlight && liveRowHighlight,
         className,
@@ -57,7 +57,7 @@ export function TH({ align = "left", className, ...props }: ThHTMLAttributes<HTM
     <th
       scope="col"
       className={cn(
-        "text-overline border-b border-slate-100 px-4 py-3 whitespace-nowrap first:pl-6 last:pr-6",
+        "text-overline border-b border-line px-4 py-2.5 whitespace-nowrap first:pl-5 last:pr-5",
         alignCls[align],
         className,
       )}
@@ -70,7 +70,7 @@ export function TD({ align = "left", className, ...props }: TdHTMLAttributes<HTM
   return (
     <td
       className={cn(
-        "px-4 py-4 align-middle text-ink-600 first:pl-6 last:pr-6",
+        "px-4 py-2.5 align-middle text-ink-600 first:pl-5 last:pr-5",
         align === "right" && "tabular-nums",
         alignCls[align],
         className,

@@ -109,7 +109,7 @@ export function IconButton({ icon, label, variant = "ghost", size = "md", classN
 const controlBase = cn(
   "w-full rounded-control border border-line-strong bg-surface text-sm text-ink-900 placeholder:text-slate-400",
   "transition-[border-color,box-shadow] duration-200",
-  "hover:border-slate-300 focus:border-brand-500 focus:shadow-focus focus:outline-none",
+  "hover:border-ink-300 focus:border-brand-500 focus:shadow-focus focus:outline-none",
   "disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500",
   "aria-[invalid=true]:border-red-400 aria-[invalid=true]:focus:shadow-[0_0_0_4px_rgb(220_38_38/0.12)]",
 );
@@ -177,7 +177,7 @@ export function Input({ leftIcon, rightSlot, invalid, className, ...props }: Inp
       )}
       <input
         aria-invalid={invalid || undefined}
-        className={cn(controlBase, "h-10 px-3", leftIcon && "pl-9", rightSlot && "pr-10", className)}
+        className={cn(controlBase, "h-11 px-3.5", leftIcon && "pl-9", rightSlot && "pr-10", className)}
         {...props}
       />
       {rightSlot && <span className="absolute inset-y-0 right-2 flex items-center">{rightSlot}</span>}
@@ -215,7 +215,7 @@ export function Select({ options, placeholder, invalid, className, ...props }: S
     <div className="relative">
       <select
         aria-invalid={invalid || undefined}
-        className={cn(controlBase, "h-10 appearance-none pr-9 pl-3", className)}
+        className={cn(controlBase, "h-11 appearance-none pr-9 pl-3.5", className)}
         {...props}
       >
         {placeholder && (
@@ -276,7 +276,7 @@ export function FormSection({ title, description, columns = 2, className, childr
   return (
     <section className={cn("border-b border-line pb-6 last:border-b-0 last:pb-0", className)}>
       <div className="mb-4">
-        <h4 className="text-form-section">{title}</h4>
+        <h4 className="text-overline text-ink-800">{title}</h4>
         {description && <p className="text-caption mt-1">{description}</p>}
       </div>
       <div className={cn("grid gap-4", grid)}>{children}</div>

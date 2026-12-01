@@ -69,6 +69,8 @@ export function Pagination({
         )}
       </div>
 
+      {/* One page: the count is enough, no page buttons. */}
+      {pageCount > 1 && (
       <nav aria-label="Pagination" className="flex items-center gap-1">
         <button className={navBtn} onClick={() => onPageChange(page - 1)} disabled={page <= 1} aria-label="Previous page">
           <ChevronLeft className="size-4" />
@@ -101,6 +103,7 @@ export function Pagination({
           <ChevronRight className="size-4" />
         </button>
       </nav>
+      )}
     </div>
   );
 }

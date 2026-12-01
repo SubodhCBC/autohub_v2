@@ -3,18 +3,18 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, CircleCheck, ClipboardList, FileCheck2, FileSpreadsheet, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ClipboardList, FileCheck2, FileSpreadsheet, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
+import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
-import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
+import { Button, buttonClasses, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { EvidenceSlot, toEvidence } from "@/components/domain/EvidenceSlot";
 import { NoAccess } from "./NoAccess";
-import { BulkUpload } from "./ImportOrdersPage";
+import { BulkUpload, CsvDropZone, UploadResult, useCsvUpload } from "./ImportOrdersPage";
 import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
 import { buildOrderInput, fieldErrors, isRequired, isYes, matchCustomer, ORDER_FIELDS, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
@@ -38,21 +38,9 @@ export function NewOrderPage({ initialMode = null }: { initialMode?: Mode | null
 
 /* ----------------------------------------------------------- Page + modes */
 
-const OPTIONS: { mode: Mode; title: string; description: string; cta: string; icon: ReactNode }[] = [
-  {
-    mode: "manual",
-    title: "Create order",
-    description: "Fill one form for a single order.",
-    cta: "Open the form",
-    icon: <PencilLine />,
-  },
-  {
-    mode: "bulk",
-    title: "Bulk upload (CSV)",
-    description: "Upload one file for many orders and customers.",
-    cta: "Upload a file",
-    icon: <FileSpreadsheet />,
-  },
+const OPTIONS: { mode: Mode; title: string; icon: ReactNode }[] = [
+  { mode: "manual", title: "Create order", icon: <PencilLine /> },
+  { mode: "bulk", title: "Bulk upload (CSV)", icon: <FileSpreadsheet /> },
 ];
 
 function CreateOrder({ db, user, initialMode }: { db: Database; user: SessionUser; initialMode: Mode | null }) {
@@ -72,52 +60,29 @@ function CreateOrder({ db, user, initialMode }: { db: Database; user: SessionUse
   const options = OPTIONS.filter((o) => o.mode === "manual" || canBulk);
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
-      <Link href="/orders" className="group mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-ink-900">
-        <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-0.5" />
-        Orders
-      </Link>
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn(mode === "manual" && "mx-auto w-full max-w-5xl")}>
+      <BackLink href="/orders">Orders</BackLink>
 
       {mode === null ? (
         <>
-          <div className="mb-7">
+          <div className="mb-6">
             <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Create order</h2>
-            <p className="mt-1 text-sm text-ink-500">How would you like to add orders? Both use the same fields, and every new order goes straight to Finance for billing verification.</p>
           </div>
-          <div className="grid gap-5 md:grid-cols-2">
-            {options.map((o, i) => (
-              <motion.div key={o.mode} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.06 * i }}>
-                <ChoiceCard option={o} onSelect={() => choose(o.mode)} />
-              </motion.div>
-            ))}
-          </div>
+          <ChoiceScreen db={db} user={user} onManual={() => choose("manual")} />
         </>
       ) : (
         <>
-          <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{mode === "manual" ? "Create order" : "Bulk upload (CSV)"}</h2>
-            </div>
-            {canBulk && (
-              <div role="tablist" aria-label="Create orders by" className="inline-flex shrink-0 self-start rounded-full bg-slate-100 p-1 ring-1 ring-slate-200/70 ring-inset lg:self-auto">
-                {options.map((o) => (
-                  <button
-                    key={o.mode}
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === o.mode}
-                    onClick={() => choose(o.mode)}
-                    className={cn(
-                      "inline-flex h-9 items-center gap-2 rounded-full px-4 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-300 ease-out [&_svg]:size-4",
-                      mode === o.mode ? "bg-white text-ink-900 shadow-sm ring-1 ring-slate-900/5" : "text-ink-500 hover:text-ink-900",
-                    )}
-                  >
-                    {o.icon}
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{mode === "manual" ? "Create order" : "Bulk upload (CSV)"}</h2>
+            {/* Switch to the other way of adding orders. */}
+            {canBulk &&
+              options
+                .filter((o) => o.mode !== mode)
+                .map((o) => (
+                  <Button key={o.mode} variant="secondary" leftIcon={o.icon} onClick={() => choose(o.mode)}>
                     {o.title}
-                  </button>
+                  </Button>
                 ))}
-              </div>
-            )}
           </div>
           <motion.div key={mode} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
             {mode === "manual" ? <ManualForm db={db} user={user} /> : <BulkUpload db={db} user={user} />}
@@ -128,60 +93,133 @@ function CreateOrder({ db, user, initialMode }: { db: Database; user: SessionUse
   );
 }
 
-/** Large option on the choice screen. */
-function ChoiceCard({ option, onSelect }: { option: (typeof OPTIONS)[number]; onSelect: () => void }) {
+/**
+ * Choice screen: Create order (opens the form) beside Bulk upload, whose card
+ * takes the CSV directly. Upload results show under the cards.
+ */
+function ChoiceScreen({ db, user, onManual }: { db: Database; user: SessionUser; onManual: () => void }) {
+  const { batchId, busy, upload } = useCsvUpload(user);
+  const batch = batchId ? db.imports?.find((x) => x.id === batchId) : undefined;
+  const importOpen = db.settings.integrations.file_import !== "disabled";
+
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className="group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-[0_2px_12px_rgba(0,0,0,0.03)] transition-[border-color,box-shadow] duration-300 ease-out hover:border-brand-200 hover:shadow-[0_14px_36px_-20px_rgb(190_42_46/0.4)] focus-visible:ring-2 focus-visible:ring-brand-600/30 focus-visible:outline-none sm:p-7"
+    <div className="space-y-5">
+      <div className="grid gap-5 md:grid-cols-2 xl:gap-6">
+        <ChoiceCard option={OPTIONS[0]} index={0}>
+          <button
+            type="button"
+            onClick={onManual}
+            className="group flex h-full w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-gradient-to-b from-slate-50/80 to-white px-6 py-10 text-center transition-colors hover:border-brand-300 hover:bg-brand-50/40 focus-visible:shadow-focus focus-visible:outline-none"
+          >
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-brand-600 shadow-[0_6px_20px_-8px_rgb(229_39_26/0.35)] ring-1 ring-slate-200">
+              <PencilLine className="size-6" />
+            </span>
+            <span className="mt-4 text-[13.5px] text-ink-500">Fill the form for one order</span>
+            <span className={cn(buttonClasses("primary", "md"), "mt-4")}>
+              Open form <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+            </span>
+            <span className="mt-4 text-caption">Step by step</span>
+          </button>
+        </ChoiceCard>
+        <ChoiceCard option={OPTIONS[1]} index={1}>
+          <CsvDropZone open={importOpen} busy={busy} onPick={upload} className="h-full" />
+        </ChoiceCard>
+      </div>
+      {batch && <UploadResult db={db} user={user} batch={batch} />}
+    </div>
+  );
+}
+
+/** Option card on the choice screen: icon + title, then its action area. */
+function ChoiceCard({ option, index, children }: { option: (typeof OPTIONS)[number]; index: number; children: ReactNode }) {
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: 0.06 * index }}
+      className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] sm:p-6"
     >
-      <span aria-hidden className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-brand-100/0 blur-3xl transition-colors duration-500 group-hover:bg-brand-100/60" />
-      <span className="relative flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-900/20 [&_svg]:size-6">{option.icon}</span>
-      <span className="relative mt-5 text-[19px] font-medium tracking-[-0.015em] text-ink-900">{option.title}</span>
-      <span className="relative mt-1 text-[13.5px] text-ink-500">{option.description}</span>
-      <span className="relative mt-auto pt-6">
-        <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-brand-600 transition-colors duration-300 group-hover:text-brand-700">
-          {option.cta}
-          <ArrowRight className="size-4 transition-transform duration-300 ease-out group-hover:translate-x-0.5" />
-        </span>
-      </span>
-    </button>
+      <div className="mb-5 flex items-center gap-3.5">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand [&_svg]:size-5">{option.icon}</span>
+        <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-ink-900">{option.title}</h3>
+      </div>
+      <div className="flex-1">{children}</div>
+    </motion.section>
   );
 }
 
 /* ------------------------------------------------------------ Manual form */
 
-const SECTION_META: Record<OrderFieldSection, { description: string; icon: ReactNode }> = {
-  order: { description: "Reference, notes and stock check", icon: <ClipboardList /> },
-  customer: { description: "Buyer / consignee — an existing customer is matched by name", icon: <Building2 /> },
-  vehicle: { description: "Identity is checked for format and duplicates", icon: <CarFront /> },
-  freight: { description: "Vessel, voyage, ports and inland delivery", icon: <Ship /> },
-  evidence: { description: "Attach the document, or enter its reference", icon: <FileCheck2 /> },
+/** Section icons. Sections and fields follow the CSV template's column order. */
+const SECTION_ICON: Record<OrderFieldSection, ReactNode> = {
+  order: <ClipboardList />,
+  customer: <Building2 />,
+  vehicle: <CarFront />,
+  freight: <Ship />,
+  evidence: <FileCheck2 />,
 };
 const SECTIONS = Object.keys(SECTION_LABEL) as OrderFieldSection[];
-const WIDE = new Set(["source_ref", "notes", "customer_name", "vin", "delivery_address", "stock_check"]);
-const CUSTOMER_KEYS = ["customer_type", "contact", "email", "phone", "region"] as const;
-
-function CheckRow({ ok, warn, label, detail }: { ok: boolean; warn?: boolean; label: string; detail?: string }) {
-  return (
-    <li className="flex items-start gap-2.5">
-      {ok ? (
-        <CircleCheck className="mt-px size-4 shrink-0 text-sage-600" />
-      ) : warn ? (
-        <TriangleAlert className="mt-px size-4 shrink-0 text-amber-500" />
-      ) : (
-        <CircleAlert className="mt-px size-4 shrink-0 text-slate-300" />
-      )}
-      <span>
-        <span className={cn("block text-[13px] font-medium", ok ? "text-ink-800" : warn ? "text-amber-800" : "text-ink-500")}>{label}</span>
-        {detail && <span className="text-caption block">{detail}</span>}
-      </span>
-    </li>
-  );
-}
+/** Fields that take the full row. */
+const FULL = new Set(["notes", "stock_check", "delivery_address"]);
+const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
 const DEFAULTS: Record<string, string> = { customer_type: "dealer", region: "Auckland", make: "Toyota", year: String(new Date().getFullYear() - 5), origin_port: "Nagoya", destination_port: "Auckland", transporter: "KiwiHaul Logistics", stock_check: "no" };
+
+type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stockCheck: boolean };
+
+/** Shown after Create order: what was created, where it went, and what to do next. */
+function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: () => void; onNew: () => void }) {
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: 8, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.35, ease: "easeOut" }}
+      className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-center shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+    >
+      <div className="px-6 pt-10 pb-8 sm:px-10">
+        <motion.span
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.1 }}
+          className="mx-auto flex size-16 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-8 ring-sage-50/60"
+        >
+          <CircleCheck className="size-8" />
+        </motion.span>
+        <h3 className="mt-5 text-[22px] font-semibold tracking-[-0.02em] text-ink-900">Order created</h3>
+        <p className="mt-1 font-mono text-[14px] font-medium text-brand-700">{c.id}</p>
+
+        <dl className="mx-auto mt-6 max-w-md divide-y divide-slate-100 rounded-xl border border-slate-200 text-left text-[13.5px]">
+          {[
+            ["Vehicle", c.vehicle],
+            ["Chassis / VIN", c.vin],
+            ["Customer", c.customer],
+            ["Next step", c.stockCheck ? "Finance billing check · stock check sent to the Maker-Checker" : "Finance billing check"],
+          ].map(([label, value]) => (
+            <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+              <dt className="shrink-0 text-ink-400">{label}</dt>
+              <dd className={cn("min-w-0 truncate text-right text-ink-800", label === "Chassis / VIN" && "font-mono text-[12.5px]")}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        {c.exceptions.length > 0 && (
+          <p className="mx-auto mt-4 flex max-w-md items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-left text-[13px] text-amber-800">
+            <TriangleAlert className="mt-px size-4 shrink-0" />
+            {c.exceptions.length} exception{c.exceptions.length > 1 ? "s" : ""} raised: {c.exceptions.join(", ")}
+          </p>
+        )}
+      </div>
+      <footer className="flex flex-col-reverse items-center justify-center gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row">
+        <Button variant="secondary" size="lg" leftIcon={<PencilLine />} onClick={onNew}>
+          Create another order
+        </Button>
+        <Button size="lg" rightIcon={<ArrowRight />} onClick={onView}>
+          View order
+        </Button>
+      </footer>
+    </motion.section>
+  );
+}
 
 function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
@@ -190,10 +228,12 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const [files, setFiles] = useState<{ export_certificate: Evidence | null; biosecurity: Evidence | null }>({ export_certificate: null, biosecurity: null });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** Current step: 0–4 are the sections, 5 is Review & create. */
+  const [created, setCreated] = useState<Created | null>(null);
+  /** Current step: 0–4 are the sections (CSV order), 5 is Review. */
   const [step, setStep] = useState(0);
   const [reached, setReached] = useState(0);
   const [touched, setTouched] = useState<Set<OrderFieldSection>>(new Set());
+  const REVIEW = SECTIONS.length;
 
   const v = (k: string) => (data[k] ?? "").trim();
   const set = (k: string, value: string) => setData((d) => ({ ...d, [k]: value }));
@@ -201,7 +241,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const sectionOf = (k: string) => ORDER_FIELDS.find((f) => f.key === k)?.section;
   const err = (k: string) => (submitted || touched.has(sectionOf(k)!) ? errors[k] : undefined);
   const sectionErrors = (sec: OrderFieldSection) => ORDER_FIELDS.filter((f) => f.section === sec && errors[f.key]).length;
-  const REVIEW = SECTIONS.length;
 
   function go(i: number) {
     setStep(i);
@@ -211,9 +250,10 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
 
   function next() {
     const sec = SECTIONS[step];
-    if (sectionErrors(sec)) {
+    const n = sectionErrors(sec);
+    if (n) {
       setTouched((t) => new Set(t).add(sec));
-      toast.error(`Check ${SECTION_LABEL[sec].toLowerCase()}`, `${sectionErrors(sec)} field${sectionErrors(sec) > 1 ? "s" : ""} to fix before you continue.`);
+      toast.error(`Check ${SECTION_LABEL[sec].toLowerCase()}`, `${n} field${n > 1 ? "s" : ""} to fix before you continue.`);
       return;
     }
     go(step + 1);
@@ -245,16 +285,16 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   function autoFill() {
     setData(sampleOrder(db, vessels));
     setFiles({ export_certificate: null, biosecurity: null });
-    setTouched(new Set());
     setSubmitted(false);
+    setTouched(new Set());
     setReached(REVIEW);
-    toast.success("Details filled", "All sections are filled — check them, then create the order.");
+    toast.success("Details filled", "All steps are filled — check them, then create the order.");
   }
 
   function submit() {
     setSubmitted(true);
-    if (Object.keys(errors).length) {
-      const first = SECTIONS.findIndex((sec) => sectionErrors(sec) > 0);
+    const first = SECTIONS.findIndex((sec) => sectionErrors(sec) > 0);
+    if (first >= 0) {
       toast.error("Some details are missing", `Check ${SECTION_LABEL[SECTIONS[first]].toLowerCase()}.`);
       go(first);
       return;
@@ -263,34 +303,41 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     const actor = { id: user.id, role: user.role };
     const docs = [files.export_certificate, files.biosecurity].filter((d): d is Evidence => !!d);
     const id = captureOrder(actor, buildOrderInput(db, data, actor, "manual", docs));
-    toast.success(
-      `${id} created`,
-      `Sent to Finance for billing verification${willRaise.length ? ` · ${willRaise.length} exception${willRaise.length > 1 ? "s" : ""} raised` : ""}${isYes(data.stock_check) ? " · stock check sent to the checker" : ""}.`,
-    );
-    // Next.js keeps this page's state between visits — start the next order clean.
+    // Stay here and confirm, instead of jumping to the order page.
+    setCreated({
+      id,
+      vehicle: `${v("year")} ${v("make")} ${v("model")}`,
+      vin: v("vin").toUpperCase(),
+      customer: v("customer_name"),
+      exceptions: willRaise,
+      stockCheck: isYes(data.stock_check),
+    });
+    setSaving(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  /** Start the next order clean (Next.js keeps this page's state between visits). */
+  function startNew() {
     setData({ ...DEFAULTS, vessel: vessels[0] ?? "" });
     setFiles({ export_certificate: null, biosecurity: null });
     setSubmitted(false);
-    setSaving(false);
     setStep(0);
     setReached(0);
     setTouched(new Set());
-    router.push(`/orders/${id}`);
+    setCreated(null);
   }
 
   function renderField(f: CsvColumn) {
     const id = `f-${f.key}`;
-    const required = isRequired(db, f);
-    const wide = WIDE.has(f.key);
     if (f.type === "yesno") {
       return (
-        <div key={f.key} className="sm:col-span-2">
+        <div key={f.key} className={cn(FULL_SPAN, "rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3.5")}>
           <Checkbox
             id={id}
             checked={isYes(data[f.key])}
             onChange={(e) => set(f.key, e.target.checked ? "yes" : "no")}
             label={f.label}
-            description="Vehicle not showing in stock? A checker will look and mark it Found or Not found — you’ll see the answer on the order."
+            description="A checker confirms whether the vehicle is in stock."
           />
         </div>
       );
@@ -298,32 +345,35 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     if (f.section === "evidence") {
       const kind = f.key === "export_certificate_ref" ? "export_certificate" : "biosecurity";
       return (
-        <div key={f.key} className="space-y-2 sm:col-span-2">
+        <div key={f.key} className="space-y-2">
           <EvidenceSlot
             label={f.label}
-            description={kind === "export_certificate" ? "Deregistration / export certificate from the origin country" : "BMSB treatment and inspection clearance"}
+            description={kind === "export_certificate" ? "Deregistration / export certificate" : "BMSB treatment and inspection clearance"}
             file={files[kind]}
             onAttach={(file) => setFiles((x) => ({ ...x, [kind]: toEvidence(file, kind, user.id) }))}
             onRemove={() => setFiles((x) => ({ ...x, [kind]: null }))}
           />
           {!files[kind] && (
-            <Input id={id} aria-label={`${f.label} reference`} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder={`or enter the reference, e.g. ${f.example}`} className="h-9 text-[13px]" />
+            <Input id={id} aria-label={`${f.label} reference`} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder={`or enter the reference, e.g. ${f.example}`} className="h-10 text-[13px]" />
           )}
         </div>
       );
     }
+    const suggestions = f.key === "vessel" ? vessels : f.suggestions;
     let control: ReactNode;
     if (f.type === "select") {
       control = <Select id={id} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} options={f.options ?? []} />;
     } else if (f.key === "notes") {
-      control = <Textarea id={id} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder="Anything Finance or the team should know" />;
+      control = <Textarea id={id} rows={2} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder="Anything Finance or the team should know" />;
     } else {
       control = (
-        <Input
+        <>
+          <Input
             id={id}
             type={f.type === "date" ? "date" : f.type === "email" ? "email" : "text"}
             inputMode={f.type === "number" ? "numeric" : undefined}
             autoComplete="off"
+            list={suggestions ? `${id}-list` : undefined}
             value={data[f.key] ?? ""}
             invalid={!!err(f.key) || (f.key === "vin" && !!v("vin") && !vinOk)}
             placeholder={`e.g. ${f.example}`}
@@ -331,18 +381,19 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             onChange={(e) => (f.key === "customer_name" ? setCustomerName(e.target.value) : set(f.key, f.key === "vin" ? e.target.value.toUpperCase() : e.target.value))}
             rightSlot={f.key === "vin" && v("vin") ? vinOk ? <CircleCheck className="mr-1 size-4 text-sage-600" /> : <CircleAlert className="mr-1 size-4 text-amber-500" /> : undefined}
           />
+          {suggestions && (
+            <datalist id={`${id}-list`}>
+              {suggestions.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          )}
+        </>
       );
     }
+    const hint = f.key === "vin" ? (v("vin") && vinOk ? "Format looks right" : f.hint) : undefined;
     return (
-      <Field
-        key={f.key}
-        htmlFor={id}
-        label={f.label}
-        required={required}
-        error={err(f.key)}
-        hint={f.key === "customer_name" && existing ? undefined : f.key === "vin" && v("vin") ? (vinOk ? "Format looks right" : f.hint) : f.type === "date" ? undefined : f.hint}
-        className={cn(wide && "sm:col-span-2")}
-      >
+      <Field key={f.key} htmlFor={id} label={f.label} required={isRequired(db, f)} error={err(f.key)} hint={hint} className={cn(FULL.has(f.key) && FULL_SPAN)}>
         {control}
       </Field>
     );
@@ -353,280 +404,188 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       <Fragment key={f.key}>
         {renderField(f)}
         {f.key === "customer_name" && existing && (
-          <p className="-mt-2 flex items-center gap-1.5 text-[12.5px] text-sage-700 sm:col-span-2">
+          <p className="flex items-center gap-1.5 self-center text-[12.5px] text-sage-700 sm:pt-6 xl:col-span-2">
             <UserCheck className="size-3.5" /> Existing customer — details filled from their record
           </p>
         )}
         {f.key === "vin" && dupe && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-[13px] text-amber-800 sm:col-span-2">
+          <div className={cn(FULL_SPAN, "flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-[13px] text-amber-800")}>
             <TriangleAlert className="mt-px size-4 shrink-0" />
             <span>
               Same chassis as{" "}
               <Link href={`/orders/${dupe.id}`} className="font-medium underline underline-offset-2">
                 {dupe.id}
               </Link>{" "}
-              ({dupe.customer.name}). It will be created with a blocking duplicate exception — nothing is merged automatically.
+              ({dupe.customer.name}). It will be created with a blocking duplicate exception.
             </span>
           </div>
         )}
       </Fragment>
     ));
 
-  const steps = [...SECTIONS.map((sec) => SECTION_LABEL[sec]), "Review & create"];
+  if (created) return <CreatedCard created={created} onView={() => router.push(`/orders/${created.id}`)} onNew={startNew} />;
 
-  const pct = Math.round((step / (steps.length - 1)) * 100);
-  const preview = [
-    { label: "Customer", value: v("customer_name") },
-    { label: "Route", value: v("origin_port") && v("destination_port") ? `${v("origin_port")} → ${v("destination_port")}` : "" },
-    { label: "ETA", value: v("eta") },
-  ];
+  const steps = [...SECTIONS.map((sec) => ({ label: SECTION_LABEL[sec], icon: SECTION_ICON[sec] })), { label: "Review", icon: <ClipboardCheck /> }];
+  const isBad = (i: number) => i < REVIEW && (submitted || touched.has(SECTIONS[i])) && sectionErrors(SECTIONS[i]) > 0;
+  const isDone = (i: number) => i !== step && i <= reached && i < REVIEW && !sectionErrors(SECTIONS[i]);
+  const pct = (step / (steps.length - 1)) * 100;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[272px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
-      {/* Step rail */}
-      <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-        <nav aria-label="Order steps" className={cn(cardSurface, "p-5 hover:translate-y-0")}>
-          <p className="text-overline">New order</p>
-          <div className="mt-1 flex items-baseline justify-between gap-3">
-            <p className="text-[15px] font-medium tracking-[-0.01em] text-ink-900">
+    <div className="space-y-5">
+      {/* Stepper */}
+      <nav aria-label="Order steps" className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] sm:px-6 sm:py-5">
+        <div className="sm:hidden">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-[14px] font-semibold text-ink-900">{steps[step].label}</p>
+            <span className="text-[12px] text-ink-400 tabular-nums">
               Step {step + 1} of {steps.length}
-            </p>
-            <span className="text-[12px] text-ink-400 tabular-nums">{pct}%</span>
+            </span>
           </div>
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <motion.div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700" initial={false} animate={{ width: `${Math.max(pct, 4)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
+            <motion.div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
           </div>
+        </div>
 
-          <ol className="mt-5 space-y-1">
-            {steps.map((label, i) => {
-              const done = i < step || (i <= reached && i !== step && (i === REVIEW || !sectionErrors(SECTIONS[i])));
-              const current = i === step;
-              const open = i <= reached;
-              const bad = i < REVIEW && touched.has(SECTIONS[i]) && sectionErrors(SECTIONS[i]) > 0;
-              const description = i < REVIEW ? SECTION_META[SECTIONS[i]].description : "Check everything, then create";
-              return (
-                <li key={label} className="relative">
-                  {i < steps.length - 1 && (
-                    <span aria-hidden className={cn("absolute top-10 bottom-[-6px] left-[23px] w-px", i < reached ? "bg-sage-300" : "bg-slate-200")} />
-                  )}
-                  <button
-                    type="button"
-                    disabled={!open}
-                    onClick={() => go(i)}
-                    aria-current={current ? "step" : undefined}
+        <ol className="hidden items-center sm:flex">
+          {steps.map((s, i) => {
+            const current = i === step;
+            const done = isDone(i);
+            const bad = isBad(i);
+            const open = i <= reached;
+            return (
+              <li key={s.label} className={cn("flex items-center", i < steps.length - 1 && "flex-1")}>
+                <button
+                  type="button"
+                  disabled={!open}
+                  onClick={() => go(i)}
+                  aria-current={current ? "step" : undefined}
+                  className="group flex shrink-0 items-center gap-2.5 rounded-full focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-not-allowed"
+                >
+                  <span
                     className={cn(
-                      "relative flex w-full items-start gap-3 rounded-xl px-2 py-2.5 text-left transition-colors duration-300",
-                      current ? "bg-brand-50/70" : open ? "hover:bg-slate-50" : "cursor-not-allowed",
+                      "flex size-9 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums ring-1 transition-all duration-300 ring-inset",
+                      current
+                        ? "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand ring-brand-600"
+                        : bad
+                          ? "bg-red-50 text-red-600 ring-red-200"
+                          : done
+                            ? "bg-sage-50 text-sage-700 ring-sage-200"
+                            : open
+                              ? "bg-white text-ink-700 ring-slate-300 group-hover:ring-ink-400"
+                              : "bg-slate-50 text-ink-300 ring-slate-200",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "flex size-8 shrink-0 items-center justify-center rounded-full text-[12px] font-medium ring-1 transition-colors duration-300",
-                        current
-                          ? "bg-brand-600 text-white shadow-sm shadow-brand-900/20 ring-brand-600"
-                          : bad
-                            ? "bg-red-50 text-red-600 ring-red-200"
-                            : done
-                              ? "bg-sage-50 text-sage-700 ring-sage-200"
-                              : "bg-white text-ink-400 ring-slate-200",
-                      )}
-                    >
-                      {done && !current && !bad ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
-                    </span>
-                    <span className="min-w-0 pt-0.5">
-                      <span className={cn("block text-[13.5px]", current ? "font-medium text-ink-900" : open ? "text-ink-700" : "text-ink-400")}>{label}</span>
-                      <span className="text-caption hidden truncate lg:block">{bad ? `${sectionErrors(SECTIONS[i])} to fix` : description}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+                    {done && !bad ? <Check className="size-4" strokeWidth={3} /> : i + 1}
+                  </span>
+                  <span className={cn("hidden text-[13px] whitespace-nowrap lg:inline", current ? "font-semibold text-ink-900" : bad ? "font-medium text-red-600" : open ? "font-medium text-ink-600" : "text-ink-400")}>
+                    {s.label}
+                  </span>
+                </button>
+                {i < steps.length - 1 && (
+                  <span aria-hidden className="mx-3 h-0.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                    <motion.span className="block h-full bg-brand-500" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
-        {step === REVIEW ? (
-          // Review: the summary with Create order sits in the rail, beside the details.
-        <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
-          <p className="text-overline">Order summary</p>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-800 text-white shadow-md shadow-brand-900/20">
-              <CarFront className="size-6" />
-            </span>
+      {/* Current step */}
+      <motion.section
+        key={step}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: "easeOut" }}
+        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+      >
+        <header className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand [&_svg]:size-[22px]">{steps[step].icon}</span>
             <div className="min-w-0">
-              <p className="truncate text-[15px] font-medium tracking-[-0.01em] text-ink-900">{v("model") ? `${v("year")} ${v("make")} ${v("model")}` : "New vehicle"}</p>
-              <p className="truncate font-mono text-[12px] text-ink-500">{v("vin") || "Chassis not entered"}</p>
+              <p className="text-[12px] font-medium text-ink-400 tabular-nums">
+                Step {step + 1} of {steps.length}
+              </p>
+              <h3 className="truncate text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{step === REVIEW ? "Review & create" : steps[step].label}</h3>
             </div>
           </div>
-          <dl className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3.5 text-[13px]">
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-400">Customer</dt>
-              <dd className="truncate text-ink-800">{v("customer_name") || "—"}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-400">Route</dt>
-              <dd className="truncate text-ink-800">
-                {v("origin_port") || "—"} → {v("destination_port") || "—"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-400">Vessel</dt>
-              <dd className="truncate text-ink-800">{v("vessel").replace("MV ", "") || "—"}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-400">Created by</dt>
-              <dd className="text-ink-800">{user.name}</dd>
-            </div>
-          </dl>
-
-          <p className="text-overline mt-5 mb-3">Checks</p>
-          <ul className="space-y-2.5">
-            <CheckRow ok={!CUSTOMER_KEYS.some((k) => errors[k]) && !errors.customer_name} label={existing ? "Existing customer" : "Customer details"} />
-            <CheckRow ok={!!v("vin") && vinOk} warn={!!v("vin") && !vinOk} label="Chassis format" detail={v("vin") && !vinOk ? "Will raise a validation exception" : undefined} />
-            <CheckRow ok={!!v("vin") && !dupe} warn={!!dupe} label="Duplicate check" detail={dupe ? `Matches ${dupe.id}` : undefined} />
-            <CheckRow ok={hasExport && hasBio} warn={!hasExport || !hasBio} label="Evidence complete" detail={!hasExport || !hasBio ? "Missing evidence blocks release" : undefined} />
-          </ul>
-
-          {willRaise.length > 0 && (
-            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3 text-[12.5px] text-amber-800">
-              Creates with {willRaise.length} exception{willRaise.length > 1 ? "s" : ""}: {willRaise.join(", ")}.
-            </div>
-          )}
-
-          <Button className="mt-5" fullWidth size="lg" loading={saving} onClick={submit}>
-            Create order
+          <Button variant="secondary" size="sm" leftIcon={<Sparkles />} onClick={autoFill}>
+            Auto-fill
           </Button>
-          <Button className="mt-2" fullWidth variant="ghost" leftIcon={<ArrowLeft />} onClick={() => go(REVIEW - 1)}>
-            Back to {SECTION_LABEL[SECTIONS[REVIEW - 1]].toLowerCase()}
-          </Button>
-          <div className="mt-3 flex justify-center">
-            <Badge variant="warning">Not yet reconciled</Badge>
-          </div>
-        </section>
-        ) : (
-          <>
-            {/* Live draft preview */}
-        <div className={cn(cardSurface, "hidden p-5 hover:translate-y-0 lg:block")}>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-overline">Draft</p>
-            <Badge variant="warning">Not yet reconciled</Badge>
-          </div>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-800 text-white shadow-md shadow-brand-900/20">
-              <CarFront className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[14px] font-medium text-ink-900">{v("model") ? `${v("year")} ${v("make")} ${v("model")}` : "New vehicle"}</p>
-              <p className="truncate font-mono text-[11.5px] text-ink-400">{v("vin") || "Chassis not entered"}</p>
-            </div>
-          </div>
-          <dl className="mt-4 space-y-1.5 border-t border-slate-100 pt-3.5 text-[12.5px]">
-            {preview.map((x) => (
-              <div key={x.label} className="flex justify-between gap-3">
-                <dt className="text-ink-400">{x.label}</dt>
-                <dd className={cn("truncate text-right", x.value ? "text-ink-700" : "text-ink-300")}>{x.value || "—"}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-          </>
-        )}
-      </aside>
+        </header>
 
-      <motion.div key={step} className="min-w-0" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28 }}>
         {step < REVIEW ? (
-          <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-            <header className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-br from-slate-50 via-white to-white px-6 py-5 sm:px-8 sm:py-6">
-              <span aria-hidden className="pointer-events-none absolute -top-20 -right-16 size-56 rounded-full bg-brand-100/50 blur-3xl" />
-              <div className="relative flex items-start justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-900/20 [&_svg]:size-[22px]">
-                    {SECTION_META[SECTIONS[step]].icon}
-                  </span>
-                  <div>
-                    <p className="text-overline">
-                      Step {step + 1} of {steps.length}
-                    </p>
-                    <h3 className="mt-0.5 text-[19px] font-medium tracking-[-0.015em] text-ink-900">{SECTION_LABEL[SECTIONS[step]]}</h3>
-                    <p className="mt-0.5 text-[13px] text-ink-500">{SECTION_META[SECTIONS[step]].description}</p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="hidden text-[12px] text-ink-400 sm:inline">
-                    <span className="text-brand-600">*</span> Required
-                  </span>
-                  <Button variant="secondary" size="sm" leftIcon={<Sparkles />} onClick={autoFill}>
-                    Auto-fill
-                  </Button>
-                </div>
-              </div>
-            </header>
-
-            <div className="grid gap-x-5 gap-y-5 px-6 py-6 sm:grid-cols-2 sm:px-8 sm:py-7">{fieldsOf(SECTIONS[step])}</div>
-
-            <footer className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-8">
-              <Button variant="ghost" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>
-                Back
-              </Button>
-              <div className="flex items-center gap-3">
-                <span className="hidden text-caption sm:inline">{step === REVIEW - 1 ? "Last section" : `Next: ${SECTION_LABEL[SECTIONS[step + 1]]}`}</span>
-                <Button rightIcon={<ArrowRight />} onClick={next}>
-                  {step === REVIEW - 1 ? "Review order" : "Continue"}
-                </Button>
-              </div>
-            </footer>
-          </section>
+          <div className={cn("grid gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7", SECTIONS[step] !== "evidence" && "xl:grid-cols-3")}>{fieldsOf(SECTIONS[step])}</div>
         ) : (
-          <div>
-            {/* What will be created, section by section */}
-            <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
-              <h3 className="text-section-title">Review your order</h3>
-              <p className="text-caption mt-0.5">Check each section; edit any of them before you create the order.</p>
-              <div className="mt-5 divide-y divide-slate-100">
-                {SECTIONS.map((sec, i) => {
-                  const filled = ORDER_FIELDS.filter((f) => f.section === sec);
-                  return (
-                    <div key={sec} className="py-4 first:pt-0 last:pb-0">
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <p className="flex items-center gap-2 text-[13.5px] font-medium text-ink-800">
-                          <span className="text-ink-400 [&_svg]:size-4">{SECTION_META[sec].icon}</span>
-                          {SECTION_LABEL[sec]}
-                          {sectionErrors(sec) > 0 && <Badge variant="danger">{sectionErrors(sec)} to fix</Badge>}
-                        </p>
-                        <button type="button" onClick={() => go(i)} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                          <PencilLine className="size-3.5" /> Edit
-                        </button>
-                      </div>
-                      <dl className="grid gap-x-8 gap-y-1.5 sm:grid-cols-2">
-                        {filled.map((f) => {
-                          const kind = f.key === "export_certificate_ref" ? "export_certificate" : f.key === "biosecurity_ref" ? "biosecurity" : null;
-                          const value = kind
-                            ? files[kind]?.fileName ?? (v(f.key) ? `Ref ${v(f.key)}` : "")
-                            : f.type === "yesno"
-                              ? isYes(data[f.key])
-                                ? "Yes"
-                                : "No"
-                              : f.options
-                                ? f.options.find((o) => o.value === v(f.key))?.label ?? v(f.key)
-                                : v(f.key);
-                          return (
-                            <div key={f.key} className="flex items-baseline justify-between gap-3 text-[13px]">
-                              <dt className="shrink-0 text-ink-400">{f.label}</dt>
-                              <dd className={cn("min-w-0 truncate text-right", value ? "text-ink-800" : errors[f.key] ? "text-red-600" : "text-ink-300", f.key === "vin" && "font-mono text-[12px]")}>
-                                {value || (errors[f.key] ? "Missing" : "—")}
-                              </dd>
-                            </div>
-                          );
-                        })}
-                      </dl>
-                    </div>
-                  );
-                })}
+          <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
+            {willRaise.length > 0 && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-800">
+                <TriangleAlert className="mt-px size-4 shrink-0" />
+                <span>
+                  Creates with {willRaise.length} exception{willRaise.length > 1 ? "s" : ""}: {willRaise.join(", ")}.
+                </span>
               </div>
-            </section>
-
+            )}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {SECTIONS.map((sec, i) => (
+                <div key={sec} className={cn("rounded-xl border bg-slate-50/50 p-4", sectionErrors(sec) ? "border-red-200" : "border-slate-200")}>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900">
+                      <span className="text-ink-400 [&_svg]:size-4">{SECTION_ICON[sec]}</span>
+                      {SECTION_LABEL[sec]}
+                      {sectionErrors(sec) > 0 && <Badge variant="danger">{sectionErrors(sec)} to fix</Badge>}
+                    </p>
+                    <button type="button" onClick={() => go(i)} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
+                      <PencilLine className="size-3.5" /> Edit
+                    </button>
+                  </div>
+                  <dl className="space-y-1.5">
+                    {ORDER_FIELDS.filter((f) => f.section === sec).map((f) => {
+                      const kind = f.key === "export_certificate_ref" ? "export_certificate" : f.key === "biosecurity_ref" ? "biosecurity" : null;
+                      const value = kind
+                        ? files[kind]?.fileName ?? (v(f.key) ? `Ref ${v(f.key)}` : "")
+                        : f.type === "yesno"
+                          ? isYes(data[f.key])
+                            ? "Yes"
+                            : "No"
+                          : f.options
+                            ? f.options.find((o) => o.value === v(f.key))?.label ?? v(f.key)
+                            : v(f.key);
+                      return (
+                        <div key={f.key} className="flex items-baseline justify-between gap-3 text-[13px]">
+                          <dt className="shrink-0 text-ink-400">{f.label}</dt>
+                          <dd className={cn("min-w-0 truncate text-right", value ? "text-ink-800" : errors[f.key] ? "text-red-600" : "text-ink-300", f.key === "vin" && "font-mono text-[12px]")}>
+                            {value || (errors[f.key] ? "Missing" : "—")}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </div>
+              ))}
+            </div>
           </div>
         )}
-      </motion.div>
+
+        <footer className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-7">
+          <Button variant="ghost" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>
+            Back
+          </Button>
+          <div className="flex items-center gap-3">
+            {step < REVIEW && <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>}
+            {step < REVIEW ? (
+              <Button size="lg" rightIcon={<ArrowRight />} onClick={next}>
+                Continue
+              </Button>
+            ) : (
+              <Button size="lg" loading={saving} onClick={submit}>
+                Create order
+              </Button>
+            )}
+          </div>
+        </footer>
+      </motion.section>
     </div>
   );
 }

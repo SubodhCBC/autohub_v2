@@ -25,12 +25,11 @@ export function Card({ interactive, flush, className, ...props }: CardProps) {
 
 type CardHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   title: ReactNode;
-  description?: ReactNode;
   icon?: ReactNode;
   action?: ReactNode;
 };
 
-export function CardHeader({ title, description, icon, action, className, ...props }: CardHeaderProps) {
+export function CardHeader({ title, icon, action, className, ...props }: CardHeaderProps) {
   return (
     <div className={cn("flex items-start justify-between gap-4", className)} {...props}>
       <div className="flex min-w-0 items-start gap-3">
@@ -41,7 +40,6 @@ export function CardHeader({ title, description, icon, action, className, ...pro
         )}
         <div className="min-w-0">
           <h3 className="text-section-title truncate">{title}</h3>
-          {description && <p className="text-caption mt-0.5">{description}</p>}
         </div>
       </div>
       {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}

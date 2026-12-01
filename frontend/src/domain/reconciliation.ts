@@ -34,8 +34,9 @@ export function ledgerDifferences(db: Database, o: Order): string[] {
  * - difference: disagrees with the ledger (routed to Finance on the next run)
  * - ready:      paid and in agreement — matches on the next run
  * - awaiting:   invoiced, payment still outstanding
+ * - not_delivered: paid and in agreement, but not delivered yet — matches once delivered
  */
-export type MatchState = "matched" | "difference" | "ready" | "awaiting";
+export type MatchState = "matched" | "difference" | "ready" | "awaiting" | "not_delivered";
 
 /**
  * Delivered, paid and in agreement with the ledger — the next run marks it
@@ -49,7 +50,9 @@ export function readyToMatch(db: Database, o: Order) {
 export function matchState(db: Database, o: Order): MatchState {
   if (o.reconciled) return "matched";
   if (ledgerDifferences(db, o).length) return "difference";
-  return readyToMatch(db, o) ? "ready" : "awaiting";
+  if (readyToMatch(db, o)) return "ready";
+  // Paid orders are not "unpaid" — they wait for delivery before matching.
+  return o.paymentStatus === "cleared" ? "not_delivered" : "awaiting";
 }
 
 const ready = readyToMatch;

@@ -71,7 +71,7 @@ export function ColumnChart<K extends string>({ data, series, height = 300, aria
               {data.map((d, i) => (
                 <div
                   key={d.label}
-                  className="relative flex flex-1 items-end justify-center gap-[2px]"
+                  className="relative flex flex-1 items-end justify-center gap-1"
                   onMouseEnter={() => setHover(i)}
                   onMouseLeave={() => setHover(null)}
                 >
@@ -79,7 +79,7 @@ export function ColumnChart<K extends string>({ data, series, height = 300, aria
                   {series.map((s, si) => (
                     <motion.div
                       key={s.key}
-                      className="relative w-full max-w-6 rounded-t-[4px]"
+                      className="relative w-full max-w-5 rounded-t-md"
                       style={{ background: s.color, opacity: hover === null || hover === i ? 1 : 0.45 }}
                       initial={{ height: 0 }}
                       animate={{ height: `${(d[s.key] / max) * 100}%` }}

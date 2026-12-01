@@ -14,7 +14,7 @@ export type Phase = "order" | "price" | "quote" | "payment" | "release" | "deliv
 /** List filters = the 6 status steps (Order · Price · Quote · Payment · Release · Delivery). */
 export const PHASES: { id: Phase; label: string; step: number }[] = STATUS_STEPS.map((label, step) => ({ id: label.toLowerCase() as Phase, label, step }));
 
-export const inPhase = (o: Order, phase: Phase) => statusOf(o).step === PHASES.find((p) => p.id === phase)!.step;
+export const inPhase = (o: Order, phase: Phase) => !o.cancelled && statusOf(o).step === PHASES.find((p) => p.id === phase)!.step;
 
 
 /* --------------------------------------------------------- Validation */

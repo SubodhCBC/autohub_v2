@@ -28,7 +28,6 @@ export function ImportRowsPanel({
   highlight,
   batchId,
   title = "Import rows to fix",
-  subtitle = "CSV rows that failed validation — no order exists until they are re-processed",
   stay,
 }: {
   db: Database;
@@ -37,7 +36,6 @@ export function ImportRowsPanel({
   /** Only this upload's rows. */
   batchId?: string;
   title?: string;
-  subtitle?: string;
   /** Stay on the page after a row is re-processed (upload results). */
   stay?: boolean;
 }) {
@@ -97,10 +95,7 @@ export function ImportRowsPanel({
           <span className="flex size-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100 ring-inset">
             <FileSpreadsheet className="size-[18px]" />
           </span>
-          <div>
-            <h3 className="text-section-title">{title}</h3>
-            <p className="text-caption">{subtitle}</p>
-          </div>
+          <h3 className="text-section-title">{title}</h3>
         </div>
         <Badge variant="warning">{rows.length} open</Badge>
       </div>

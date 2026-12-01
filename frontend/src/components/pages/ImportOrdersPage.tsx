@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck, Download, FileSpreadsheet, FileUp, Lock } from "lucide-react";
+import { CircleCheck, Download, FileUp, Lock } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
@@ -32,16 +32,13 @@ export function downloadTemplate() {
 }
 
 
-/** Bulk CSV upload: same fields as the Create order form, one row per order. */
-export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
+/** Reads a picked CSV and runs the import; keeps the batch for the results view. */
+export function useCsvUpload(user: SessionUser) {
   const [batchId, setBatchId] = useState<string | null>(null);
-  // Read live from the data, so fixes and billing progress show without re-uploading.
-  const batch = batchId ? db.imports?.find((x) => x.id === batchId) : undefined;
   const [busy, setBusy] = useState(false);
-  const open = db.settings.integrations.file_import !== "disabled";
 
   async function upload(file: File) {
-    if (!/\.csv$/i.test(file.name)) {
+    if (!/.csv$/i.test(file.name)) {
       toast.error("CSV files only", "Save the sheet as .csv and try again.");
       return;
     }
@@ -61,45 +58,75 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
     }
   }
 
-  return (
-    <div>
-      <div className="space-y-5">
-        <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
-          {open ? (
-            <div className="relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-gradient-to-b from-slate-50/80 to-white px-6 py-12 text-center">
-              <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-white text-brand-600 shadow-[0_6px_20px_-8px_rgb(190_42_46/0.35)] ring-1 ring-slate-200">
-                <FileSpreadsheet className="size-7" />
-              </span>
-              <p className="mt-5 text-[16px] font-medium tracking-[-0.01em] text-ink-900">Upload your order file</p>
-              <p className="mx-auto mt-1.5 max-w-md text-[13px] text-ink-500">
-                One row per order, any number of customers. Every row is checked with the same rules as the form before an order is created.
-              </p>
-              <div className="mt-6 flex flex-col items-center justify-center gap-2 sm:flex-row">
-                <FilePickButton onPick={upload} className={cn(buttonClasses("primary", "md"), busy && "pointer-events-none opacity-60")}>
-                  <FileUp /> {busy ? "Processing…" : "Choose CSV file"}
-                </FilePickButton>
-                <button type="button" onClick={downloadTemplate} className={buttonClasses("secondary", "md")}>
-                  <Download /> Download template
-                </button>
-              </div>
-              <p className="mt-4 text-caption">Recorded with your name, the time and the file name · up to 2 MB</p>
-            </div>
-          ) : (
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/60 px-4 py-4">
-              <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
-              <div>
-                <p className="text-sm font-medium text-amber-900">Controlled file import is switched off</p>
-                <p className="mt-0.5 text-[13px] text-amber-800">An admin switched CSV intake off under Integrations. You can still prepare your file with the template.</p>
-                <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("secondary", "sm"), "mt-3")}>
-                  <Download /> Download template
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
+  return { batchId, busy, upload };
+}
 
-        {batch && <UploadResult db={db} user={user} batch={batch} />}
+/** Dashed CSV drop area: choose or drag a file, or download the template. */
+export function CsvDropZone({ open, busy, onPick, className }: { open: boolean; busy: boolean; onPick: (file: File) => void; className?: string }) {
+  const [over, setOver] = useState(false);
+  if (!open) {
+    return (
+      <div className={cn("flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/60 px-4 py-4", className)}>
+        <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+        <div>
+          <p className="text-sm font-medium text-amber-900">Controlled file import is switched off</p>
+          <p className="mt-0.5 text-[13px] text-amber-800">An admin switched CSV intake off under Integrations. You can still prepare your file with the template.</p>
+          <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("secondary", "sm"), "mt-3")}>
+            <Download /> Download template
+          </button>
+        </div>
       </div>
+    );
+  }
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) onPick(file);
+      }}
+      className={cn(
+        "flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+        over ? "border-brand-300 bg-brand-50/50" : "border-slate-200 bg-gradient-to-b from-slate-50/80 to-white",
+        className,
+      )}
+    >
+      <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-brand-600 shadow-[0_6px_20px_-8px_rgb(229_39_26/0.35)] ring-1 ring-slate-200">
+        <FileUp className="size-6" />
+      </span>
+      <p className="mt-4 text-[13.5px] text-ink-500">Drag your CSV file here, or</p>
+      <div className="mt-4 flex flex-col items-center justify-center gap-2 sm:flex-row">
+        <FilePickButton onPick={onPick} className={cn(buttonClasses("primary", "md"), busy && "pointer-events-none opacity-60")}>
+          <FileUp /> {busy ? "Processing…" : "Choose CSV file"}
+        </FilePickButton>
+        <button type="button" onClick={downloadTemplate} className={buttonClasses("secondary", "md")}>
+          <Download /> Download template
+        </button>
+      </div>
+      <p className="mt-4 text-caption">Up to 2 MB</p>
+    </div>
+  );
+}
+
+/** Bulk CSV upload: same fields as the Create order form, one row per order. */
+export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
+  const { batchId, busy, upload } = useCsvUpload(user);
+  // Read live from the data, so fixes and billing progress show without re-uploading.
+  const batch = batchId ? db.imports?.find((x) => x.id === batchId) : undefined;
+  const open = db.settings.integrations.file_import !== "disabled";
+
+  return (
+    <div className="space-y-5">
+      <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
+        <CsvDropZone open={open} busy={busy} onPick={upload} className="py-12" />
+      </section>
+      {batch && <UploadResult db={db} user={user} batch={batch} />}
     </div>
   );
 }
@@ -107,7 +134,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
 /* --------------------------------------------------------------- Results */
 
 /** After an upload: the orders it created, and the rows that became exceptions. */
-function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; batch: ImportBatch }) {
+export function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; batch: ImportBatch }) {
   const rows = (db.importRows ?? []).filter((r) => r.batchId === batch.id);
   const reprocessed = rows.filter((r) => r.status === "processed" && r.orderId).map((r) => r.orderId!);
   const ids = [...(batch.orderIds ?? []), ...reprocessed];
@@ -125,9 +152,6 @@ function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; ba
             </span>
             <div>
               <h3 className="text-section-title">Created orders</h3>
-              <p className="text-caption">
-                {batch.fileName} · sent to Finance for billing verification
-              </p>
             </div>
           </div>
           <div className="flex gap-2">
@@ -196,7 +220,6 @@ function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; ba
           batchId={batch.id}
           stay
           title="Exceptions"
-          subtitle="Rows with missing or invalid data — fix and re-process here, or later from the Exceptions page"
         />
       ) : (
         rows.length > 0 && (

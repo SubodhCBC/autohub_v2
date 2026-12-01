@@ -1,52 +1,62 @@
+/* eslint-disable @next/next/no-img-element -- small static brand PNGs; next/image adds nothing here */
 import { cn } from "@/lib/cn";
 
-/** Autohub mark: a stylised hub — route lines converging on a central node. */
-export function LogoMark({ className }: { className?: string }) {
+/**
+ * Autohub brand artwork (public/brand):
+ * - autohub-logo(-white).png — the AUTOHUB wordmark with the arrow, 668×99
+ * - autohub-mark(-white).png — the italic "A" from the wordmark, used where the
+ *   full wordmark can't fit (collapsed sidebar, app tiles), 90×52
+ */
+const LOGO = { red: "/brand/autohub-logo.png", white: "/brand/autohub-logo-white.png", ratio: 668 / 99 };
+const MARK = { red: "/brand/autohub-mark.png", white: "/brand/autohub-mark-white.png" };
+
+/** The "A" monogram on a rounded tile. brand = white A on red; white = red A on white. */
+export function LogoMark({ className, tone = "brand" }: { className?: string; tone?: "brand" | "white" }) {
   return (
     <span
       className={cn(
-        "relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 via-brand-600 to-brand-800 text-white shadow-md shadow-brand-900/25 ring-1 ring-white/10 ring-inset",
+        "relative flex size-9 shrink-0 items-center justify-center rounded-xl",
+        tone === "brand" ? "bg-brand-600 shadow-brand" : "bg-white shadow-[0_4px_12px_-2px_rgb(0_0_0/0.18)]",
         className,
       )}
     >
-      <svg viewBox="0 0 24 24" fill="none" className="size-[58%]" aria-hidden>
-        <path
-          d="M4 18.5 12 5.5l8 13"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path d="M7.4 13.2h9.2" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" opacity="0.55" />
-        <circle cx="12" cy="13.2" r="2.1" fill="currentColor" />
-      </svg>
+      <img src={tone === "brand" ? MARK.white : MARK.red} alt="" aria-hidden className="w-[62%] select-none" draggable={false} />
     </span>
   );
 }
 
 type LogoProps = {
   compact?: boolean;
-  tone?: "dark" | "light";
+  /** dark = on white (red wordmark), light = on navy (red wordmark), brand = on red (white wordmark). */
+  tone?: "dark" | "light" | "brand";
+  /** Caption under the wordmark, e.g. "Admin portal". */
+  caption?: string;
+  /** Wordmark height in px. */
+  size?: number;
   className?: string;
 };
 
-export function Logo({ compact, tone = "dark", className }: LogoProps) {
+export function Logo({ compact, tone = "dark", caption, size = 22, className }: LogoProps) {
+  if (compact) return <LogoMark className={className} />;
   return (
-    <div className={cn("flex items-center gap-2.5", className)}>
-      <LogoMark />
-      {!compact && (
-        <span className="flex min-w-0 flex-col leading-none">
-          <span className={cn("text-[15px] font-bold tracking-tight", tone === "dark" ? "text-ink-900" : "text-white")}>
-            Autohub
-          </span>
-          <span
-            className={cn(
-              "mt-1 text-[10px] font-semibold tracking-[0.14em] uppercase",
-              tone === "dark" ? "text-ink-500" : "text-white/55",
-            )}
-          >
-            Continuity
-          </span>
+    <div className={cn("flex min-w-0 flex-col items-start", className)}>
+      <img
+        src={tone === "brand" ? LOGO.white : LOGO.red}
+        alt="Autohub"
+        width={Math.round(size * LOGO.ratio)}
+        height={size}
+        className="block h-auto max-w-full select-none"
+        style={{ width: Math.round(size * LOGO.ratio) }}
+        draggable={false}
+      />
+      {caption && (
+        <span
+          className={cn(
+            "mt-1.5 pl-[3px] text-[10px] leading-none font-bold tracking-[0.16em] uppercase",
+            tone === "dark" ? "text-ink-500" : tone === "brand" ? "text-white/85" : "text-[#8494b2]",
+          )}
+        >
+          {caption}
         </span>
       )}
     </div>

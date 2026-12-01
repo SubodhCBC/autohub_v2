@@ -1,11 +1,12 @@
 "use client";
 
 import { ledgerDifferences, matchState, type MatchState } from "@/domain/reconciliation";
-import { userName } from "@/domain/selectors";
+import { unpaidValue, userName } from "@/domain/selectors";
 import { reconcile } from "@/store/db";
 import { NoAccess } from "./NoAccess";
 import { can } from "@/domain/permissions";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "@/components/layout/PortalLink";
 import { ArrowRight, CircleCheck, Clock, Database as DbIcon, Download, GitCompareArrows, Play, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -33,6 +34,7 @@ const MATCH: Record<Match, [string, BadgeVariant]> = {
   difference: ["Mismatch", "danger"],
   ready: ["Ready to match", "info"],
   awaiting: ["Unpaid", "warning"],
+  not_delivered: ["Paid · not delivered", "neutral"],
 };
 
 /** Compared on instruction, ledger invoice, balance and payment status — see domain/reconciliation. */
@@ -49,6 +51,7 @@ function resultNote(db: Database, o: Order, m: Match) {
   }
   if (m === "ready") return "Paid and in agreement — matched on the next run";
   if (m === "awaiting") return `${money(o.invoice?.balance ?? 0)} outstanding`;
+  if (m === "not_delivered") return "Paid — matched once the vehicle is delivered";
   const paid = o.invoice?.payments?.at(-1);
   return paid ? `Paid · ref ${paid.reference}` : "Matched to the interim ledger";
 }
@@ -62,7 +65,9 @@ export function ReconciliationPage() {
 
 function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
   const [filter, setFilter] = useState<Match | "all">("all");
-  const [q, setQ] = useState("");
+  // Opened from an order ("?q=AH-…"): start filtered to it.
+  const params = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
   const live = useRecentlyChanged();
 
   const posted = db.orders.filter((o) => o.invoice?.invoiceNo);
@@ -120,12 +125,12 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
 
       <div className="mb-5 grid gap-5 xl:grid-cols-3">
         <div className="grid grid-cols-2 gap-4 xl:col-span-2">
-          <StatCard label="Match rate" value={`${rate}%`} icon={<GitCompareArrows />} tone="sky" />
+          <StatCard label="Match rate" value={`${rate}%`} icon={<GitCompareArrows />} tone="neutral" />
           <StatCard label="Matched value" value={moneyCompact(valueOf("matched", (o) => o.invoice?.total ?? 0))} icon={<CircleCheck />} tone="sage" />
-          <StatCard label="Mismatch value" value={moneyCompact(valueOf("difference", (o) => o.invoice?.balance ?? 0))} icon={<TriangleAlert />} tone="red" />
-          <StatCard label="Unpaid value" value={moneyCompact(valueOf("awaiting", (o) => o.invoice?.balance ?? 0))} icon={<Clock />} tone="amber" />
+          <StatCard label="Mismatch value" value={moneyCompact(valueOf("difference", (o) => o.invoice?.balance ?? 0))} icon={<TriangleAlert />} tone="brand" />
+          <StatCard label="Unpaid value" value={moneyCompact(unpaidValue(db))} icon={<Clock />} tone="amber" />
         </div>
-        <Panel title="Ledgers" subtitle={lastRun ? `Last run ${dateTime(lastRun.at)} · ${userName(db, lastRun.actorId)}` : "Not run yet"}>
+        <Panel title="Ledgers" action={<span className="text-caption shrink-0">{lastRun ? `Last run ${dateTime(lastRun.at)} · ${userName(db, lastRun.actorId)}` : "Not run yet"}</span>}>
           <div className="space-y-4">
             <div className="flex items-center gap-3">
               <span className="flex size-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
@@ -166,6 +171,7 @@ function ReconciliationView({ db, user }: { db: Database; user: SessionUser }) {
               { value: "difference", label: "Mismatches", count: count("difference") },
               { value: "ready", label: "Ready to match", count: count("ready") },
               { value: "awaiting", label: "Unpaid", count: count("awaiting") },
+              { value: "not_delivered", label: "Paid · not delivered", count: count("not_delivered") },
               { value: "matched", label: "Matched", count: count("matched") },
             ]}
           />

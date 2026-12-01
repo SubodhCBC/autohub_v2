@@ -42,10 +42,10 @@ type Result = {
 };
 
 const SCOPES: { id: Scope; label: string; icon: LucideIcon; chip: string; permission?: Permission }[] = [
-  { id: "orders", label: "Orders", icon: ClipboardList, chip: "bg-sky-50 text-sky-700 ring-sky-100 hover:bg-sky-100" },
-  { id: "vehicles", label: "Vehicles", icon: CarFront, chip: "bg-violet-50 text-violet-700 ring-violet-100 hover:bg-violet-100" },
-  { id: "customers", label: "Customers", icon: Building2, chip: "bg-amber-50 text-amber-800 ring-amber-100 hover:bg-amber-100" },
-  { id: "invoices", label: "Invoices", icon: ReceiptText, chip: "bg-sage-50 text-sage-700 ring-sage-100 hover:bg-sage-100", permission: "finance.view" },
+  { id: "orders", label: "Orders", icon: ClipboardList, chip: "bg-slate-100 text-ink-700 ring-slate-200 hover:bg-slate-200/70" },
+  { id: "vehicles", label: "Vehicles", icon: CarFront, chip: "bg-slate-100 text-ink-700 ring-slate-200 hover:bg-slate-200/70" },
+  { id: "customers", label: "Customers", icon: Building2, chip: "bg-slate-100 text-ink-700 ring-slate-200 hover:bg-slate-200/70" },
+  { id: "invoices", label: "Invoices", icon: ReceiptText, chip: "bg-slate-100 text-ink-700 ring-slate-200 hover:bg-slate-200/70", permission: "finance.view" },
   { id: "exceptions", label: "Exceptions", icon: TriangleAlert, chip: "bg-brand-50 text-brand-700 ring-brand-100 hover:bg-brand-100" },
   { id: "people", label: "People", icon: UserRound, chip: "bg-slate-100 text-ink-700 ring-slate-200 hover:bg-slate-200/70", permission: "users.manage" },
 ];

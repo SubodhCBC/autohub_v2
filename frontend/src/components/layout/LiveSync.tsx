@@ -6,6 +6,7 @@ import { markChanged, useLastRemoteAt } from "@/store/live";
 import { useSession } from "@/store/session";
 import { toast } from "@/components/ui/Toast";
 import { userName, vehicleName } from "@/domain/selectors";
+import { actionLabel } from "@/domain/workflow";
 import { cn } from "@/lib/cn";
 import { ROLE_LABELS } from "@/types/auth";
 import type { Database } from "@/types/domain";
@@ -39,7 +40,7 @@ export function LiveSync() {
       const others = fresh.filter((e) => e.actorId !== myId);
       others.slice(0, MAX_TOASTS).forEach((e) => {
         const role = e.actorRole === "system" ? "System" : ROLE_LABELS[e.actorRole];
-        toast.info(`${userName(next, e.actorId)} · ${e.action}`, describe(next, e.orderId, role));
+        toast.info(`${userName(next, e.actorId)} · ${actionLabel(e.action)}`, describe(next, e.orderId, role));
       });
       if (others.length > MAX_TOASTS) toast.info(`${others.length - MAX_TOASTS} more updates`, "Lists and statuses are already up to date.");
     });

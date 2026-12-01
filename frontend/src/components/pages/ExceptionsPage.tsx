@@ -83,7 +83,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   return (
     <>
       <PageIntro
-        title="Exception queue"
+        title="Exceptions"
         actions={
           canRaise && (
             <Button leftIcon={<Plus />} onClick={() => setRaising(true)}>
@@ -96,8 +96,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Orders affected" value={new Set(open.map((e) => e.orderId)).size} icon={<TriangleAlert />} tone="amber" />
-        <StatCard label="Oldest open" value={open.length ? age(Math.max(...open.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="red" />
-        <StatCard label="Average age" value={`${avgAgeH}h`} icon={<Clock />} tone="sky" />
+        <StatCard label="Oldest open" value={open.length ? age(Math.max(...open.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="brand" />
+        <StatCard label="Average age" value={`${avgAgeH}h`} icon={<Clock />} tone="neutral" />
         <StatCard label="Resolved · 7 days" value={resolved7} icon={<CircleCheck />} tone="sage" />
       </div>
 
@@ -168,7 +168,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                           <p className="font-medium text-ink-800">{e.reason}</p>
                           <p className="text-caption mt-0.5 flex flex-wrap items-center gap-1.5">
                             {EXCEPTION_TYPE_LABEL[e.type]}
-                            {e.blocking && e.status === "open" && <Badge variant="danger">Blocks release</Badge>}
+                            {e.blocking && e.status === "open" && <Badge variant="danger">Blocking</Badge>}
                           </p>
                         </div>
                       </div>

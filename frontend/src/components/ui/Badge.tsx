@@ -2,11 +2,11 @@ import type { HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 const variants = {
-  neutral: { box: "bg-slate-100 text-slate-700 ring-slate-200", dot: "bg-slate-400" },
-  brand: { box: "bg-brand-50 text-brand-700 ring-brand-200", dot: "bg-brand-500" },
+  neutral: { box: "bg-slate-50 text-ink-600 ring-slate-200", dot: "bg-ink-300" },
+  brand: { box: "bg-brand-50 text-brand-700 ring-brand-200", dot: "bg-brand-600" },
   success: { box: "bg-sage-50 text-sage-700 ring-sage-200", dot: "bg-sage-500" },
-  warning: { box: "bg-amber-50 text-amber-800 ring-amber-200", dot: "bg-amber-500" },
-  danger: { box: "bg-red-50 text-red-700 ring-red-200", dot: "bg-red-500" },
+  warning: { box: "bg-amber-50 text-amber-700 ring-amber-200", dot: "bg-amber-500" },
+  danger: { box: "bg-brand-50 text-brand-700 ring-brand-200", dot: "bg-brand-600" },
   info: { box: "bg-sky-50 text-sky-700 ring-sky-200", dot: "bg-sky-500" },
   violet: { box: "bg-violet-50 text-violet-700 ring-violet-200", dot: "bg-violet-500" },
 } as const;
@@ -29,7 +29,7 @@ export function Badge({ variant = "neutral", dot, pulse, icon, size = "sm", clas
     <span
       className={cn(
         "text-badge inline-flex items-center gap-1.5 rounded-full whitespace-nowrap ring-1 ring-inset",
-        size === "sm" ? "h-5.5 px-2" : "h-6.5 px-2.5 text-xs",
+        size === "sm" ? "h-6 px-2.5" : "h-7 px-3 text-xs",
         "[&_svg]:size-3",
         v.box,
         className,

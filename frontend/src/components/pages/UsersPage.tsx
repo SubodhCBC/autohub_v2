@@ -1,10 +1,8 @@
 "use client";
 
 import { can, type Permission } from "@/domain/permissions";
-import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { useMemo, useState } from "react";
-import { BadgeCheck, Check, ClipboardList, Copy, Landmark, Link2, MailCheck, Minus, Pencil, RotateCcw, ShieldCheck, UserPlus, Users } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { Check, Copy, Link2, MailCheck, Minus, Pencil, RotateCcw, ShieldCheck, UserPlus } from "lucide-react";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, Panel, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatusTabs } from "@/components/ui/StatusTabs";
@@ -22,13 +20,6 @@ import { update } from "@/store/db";
 import { relative } from "@/lib/format";
 import { ROLES, ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
 import type { Database, StaffUser } from "@/types/domain";
-
-const ROLE_INFO: Record<Role, { icon: typeof Users; blurb: string; tone: string }> = {
-  admin: { icon: ShieldCheck, blurb: "Users, rules, integrations and oversight. Cannot approve.", tone: "bg-brand-50 text-brand-600" },
-  employee: { icon: ClipboardList, blurb: "Captures orders, resolves exceptions, requests release.", tone: "bg-sky-50 text-sky-600" },
-  finance: { icon: Landmark, blurb: "Invoices, payment status and reconciliation.", tone: "bg-amber-50 text-amber-600" },
-  checker: { icon: BadgeCheck, blurb: "Second sign-off on releases and charge overrides.", tone: "bg-violet-50 text-violet-600" },
-};
 
 /** Admins invite operational roles; admin accounts are provisioned separately. */
 const INVITABLE: Role[] = ["employee", "finance", "checker"];
@@ -165,26 +156,6 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         }
       />
 
-      {/* Role summary */}
-      <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {ROLES.map((r) => {
-          const { icon: Icon, blurb, tone } = ROLE_INFO[r];
-          const n = db.users.filter((u) => u.role === r && u.status !== "suspended").length;
-          return (
-            <div key={r} className={cn(cardSurface, cardPadding)}>
-              <div className="flex items-center justify-between">
-                <span className={cn("flex size-9 items-center justify-center rounded-full", tone)}>
-                  <Icon className="size-4" />
-                </span>
-                <span className="text-[22px] font-semibold text-ink-900 tabular-nums">{n}</span>
-              </div>
-              <p className="mt-3 text-sm font-semibold text-ink-900">{ROLE_LABELS[r]}</p>
-              <p className="text-caption mt-0.5">{blurb}</p>
-            </div>
-          );
-        })}
-      </div>
-
       <div className="grid gap-5 2xl:grid-cols-3">
         <div className="2xl:col-span-2">
           <TableCard
@@ -276,7 +247,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         </div>
 
         {/* Permission matrix */}
-        <Panel title="Permissions" subtitle="One workflow, enforced the same way for every role">
+        <Panel title="Permissions">
           <div className="scrollbar-thin -mx-4 overflow-x-auto sm:-mx-5">
             <table className="w-full min-w-[420px] text-[13px]">
               <thead>
@@ -284,7 +255,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                   <th className="text-overline px-4 py-2.5 text-left sm:px-5">Action</th>
                   {(["employee", "finance", "checker"] as Role[]).map((r) => (
                     <th key={r} className="text-overline px-2 py-2.5 text-center">
-                      {r === "checker" ? "Checker" : ROLE_LABELS[r]}
+                      {ROLE_LABELS[r]}
                     </th>
                   ))}
                 </tr>
@@ -319,7 +290,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                   <th className="text-overline px-4 py-2.5 text-left sm:px-5">Area</th>
                   {(["admin", "employee", "finance", "checker"] as Role[]).map((r) => (
                     <th key={r} className="text-overline px-2 py-2.5 text-center">
-                      {r === "checker" ? "Checker" : ROLE_LABELS[r]}
+                      {ROLE_LABELS[r]}
                     </th>
                   ))}
                 </tr>

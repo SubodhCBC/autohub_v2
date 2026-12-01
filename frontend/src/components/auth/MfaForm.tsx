@@ -18,12 +18,8 @@ import { CtaButton } from "./CtaButton";
 const EASE = [0.22, 1, 0.36, 1] as const;
 const CODE_LENGTH = 6;
 
-// Autohub mark for the centre of the QR code.
-const QR_LOGO =
-  "data:image/svg+xml;utf8," +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="#be2a2e"/><g transform="translate(8 8)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18.5 12 5.5l8 13"/><path d="M7.4 13.2h9.2" opacity=".55"/></g><circle cx="20" cy="21.2" r="2.1" fill="#fff"/></svg>`,
-  );
+// Autohub "A" monogram (from the brand wordmark) for the centre of the QR code.
+const QR_LOGO = "/brand/autohub-mark.png";
 
 function QrCard({ value }: { value?: string }) {
   const reduce = useReducedMotion();
@@ -43,10 +39,10 @@ function QrCard({ value }: { value?: string }) {
                 value={value}
                 size={168}
                 level="Q"
-                fgColor="#0f172a"
+                fgColor="#111318"
                 bgColor="#ffffff"
                 marginSize={0}
-                imageSettings={{ src: QR_LOGO, height: 34, width: 34, excavate: true }}
+                imageSettings={{ src: QR_LOGO, height: 21, width: 36, excavate: true }}
                 title="Authenticator setup QR code"
               />
             </motion.div>

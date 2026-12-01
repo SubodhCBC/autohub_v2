@@ -68,7 +68,11 @@ export type ActionId =
   | "confirm_stock_unmatched"
   | "resolve_exception"
   | "raise_exception"
-  | "edit_charges";
+  | "edit_charges"
+  | "cancel_order"
+  | "request_cancellation"
+  | "approve_cancellation"
+  | "reject_cancellation";
 
 type ActionRule = { roles: Role[]; from?: OrderStage[]; label: string };
 
@@ -89,7 +93,7 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   confirm_delivery: { roles: ["employee"], from: ["released"], label: "Mark delivered" },
   request_funding_exception: { roles: ["employee"], from: ["invoiced"], label: "Ask to release before payment" },
   approve_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Approve release before payment" },
-  reject_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Decline release before payment" },
+  reject_funding_exception: { roles: ["checker"], from: ["invoiced"], label: "Return release before payment" },
   approve_change: { roles: ["checker"], label: "Approve change" },
   reject_change: { roles: ["checker"], label: "Return change" },
   attach_evidence: { roles: ["employee", "finance"], label: "Document added" },
@@ -103,6 +107,11 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve" },
   raise_exception: { roles: ["employee", "finance", "checker"], label: "Raise exception" },
   edit_charges: { roles: ["employee"], from: ["validated"], label: "Edit charges" },
+  // Before an invoice exists the employee cancels directly; after it, the Maker-Checker decides.
+  cancel_order: { roles: ["employee"], from: ["captured", "validated", "charges_review", "priced", "invoice_requested"], label: "Cancel order" },
+  request_cancellation: { roles: ["employee"], from: ["invoiced", "paid", "release_review", "released"], label: "Ask to cancel" },
+  approve_cancellation: { roles: ["checker"], label: "Approve cancellation" },
+  reject_cancellation: { roles: ["checker"], label: "Return cancellation" },
 };
 
 export type Actor = { id: string; role: Role };
@@ -181,7 +190,7 @@ export const BILLING_LABEL: Record<Billing["status"], string> = {
   po_sent: "PO with customer",
   po_approved: "PO approved",
   po_declined: "PO declined",
-  cleared_for_dispatch: "Ready for release",
+  cleared_for_dispatch: "Cleared by Finance",
 };
 
 /** In stock: landed at the NZ port, or confirmed by a checker. */
@@ -207,7 +216,8 @@ export type StatusKey =
   | "delivery"
   | "out_for_delivery"
   | "delivered"
-  | "completed";
+  | "completed"
+  | "cancelled";
 
 /** Who has the order now. "customer" = waiting on the customer's PO answer. */
 export type StatusOwner = Role | "customer" | "none";
@@ -231,6 +241,8 @@ const S = (key: StatusKey, label: string, owner: StatusOwner, todo: string, step
 
 /** The one status of an order, as every role sees it. */
 export function statusOf(o: Order): OrderStatus {
+  // A cancelled order keeps the step it reached, so its history still reads correctly.
+  if (o.cancelled) return S("cancelled", "Cancelled", "none", `Cancelled — ${o.cancelled.reason}`, statusOf({ ...o, cancelled: undefined }).step, "neutral");
   const b = billingOf(o);
   switch (o.stage) {
     case "captured":
@@ -252,7 +264,7 @@ export function statusOf(o: Order): OrderStatus {
         : S("payment", "Awaiting payment", "finance", "Record the customer's payment when it arrives.", 3, "warning");
     case "paid":
       return b.status === "cleared_for_dispatch"
-        ? S("release_request", "Ready for release", "employee", "Ask the checker to release the vehicle.", 4, "brand")
+        ? S("release_request", "Ready for release", "employee", "Ask the Maker-Checker to release the vehicle.", 4, "brand")
         : S("payment_received", "Payment received", "finance", "Mark the order ready for release.", 3, "success");
     case "release_review":
       return S("release_approval", "Release approval", "checker", "Approve the release or send it back.", 4, "violet");
@@ -296,7 +308,7 @@ const STATUS_GATE: Partial<Record<ActionId, StatusKey[]>> = {
   confirm_delivery: ["out_for_delivery"],
 };
 
-const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Checker", customer: "the customer", none: "nobody" };
+const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Maker-Checker", customer: "the customer", none: "nobody" };
 
 /** Why a main-path action is still locked, or null when its turn has come. */
 export function statusGate(o: Order, action: ActionId): string | null {
@@ -319,6 +331,7 @@ export function pendingApproval(db: Database, orderId: string, kind: Approval["k
 /** Can this actor perform the action on this order right now? Returns a reason when not. */
 export function canRun(db: Database, actor: Actor, action: ActionId, order?: Order): string | null {
   const rule = ACTIONS[action];
+  if (order?.cancelled && action !== "resolve_exception") return "This order is cancelled.";
   if (!rule.roles.includes(actor.role)) return "Your role can't perform this action.";
   if (order && rule.from && !rule.from.includes(order.stage)) return "Not available at this stage.";
   // Strict hand-off: a step unlocks only once the role before has finished theirs.
@@ -336,6 +349,8 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
     reject_change: "order_change",
     confirm_stock_matched: "stock_check",
     confirm_stock_unmatched: "stock_check",
+    approve_cancellation: "cancellation",
+    reject_cancellation: "cancellation",
   };
   const kind = decides[action];
   if (order && kind) {
@@ -375,8 +390,9 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   if (order && action === "request_stock_check") {
     if (order.stage === "delivered") return "Already delivered.";
     if (inStock(order)) return "The vehicle is already in stock.";
-    if (pendingApproval(db, order.id, "stock_check")) return "A stock check is already with the checker.";
+    if (pendingApproval(db, order.id, "stock_check")) return "A stock check is already with the Maker-Checker.";
   }
+  if (order && action === "request_cancellation" && pendingApproval(db, order.id, "cancellation")) return "A cancellation request is already waiting for a decision.";
   if (order && action === "issue_delivery" && order.delivery?.instructedAt) return "The delivery instruction has already been issued.";
   if (order && action === "confirm_delivery" && !order.delivery?.instructedAt) return "Issue the delivery instruction first.";
   if (order && action === "request_funding_exception") {
@@ -391,6 +407,17 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
 
 let seq = 0;
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+/**
+ * Display name for a recorded audit action. Older entries were written with
+ * earlier button names; show them with today's names (the record itself is unchanged).
+ */
+const LEGACY_ACTION: Record<string, string> = {
+  "Mark as checked": ACTIONS.validate.label,
+  "Send to Finance": ACTIONS.request_invoice.label,
+  "Add invoice number": ACTIONS.post_invoice.label,
+};
+export const actionLabel = (action: string) => LEGACY_ACTION[action] ?? action;
 
 export function audit(db: Database, actor: Actor | "system", action: string, detail: string, orderId?: string): AuditEvent {
   const ev: AuditEvent = {
@@ -492,10 +519,15 @@ export function runAction(
         request("charge_override");
       } else move("priced");
       break;
-    case "approve_charges":
+    case "approve_charges": {
       decide("charge_override", "approved");
       move("priced");
+      // Approving the price settles the open pricing exception too — one decision, not two.
+      const settled = draft.exceptions.filter((e) => e.orderId === orderId && e.type === "pricing" && e.status === "open");
+      for (const e of settled) Object.assign(e, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: "Price approved" });
+      if (settled.length) detail = `Price approved · ${settled.length} pricing exception${settled.length > 1 ? "s" : ""} resolved`;
       break;
+    }
     case "reject_charges":
       // Back to the employee to correct the package and resubmit.
       decide("charge_override", "rejected");
@@ -708,6 +740,36 @@ export function runAction(
       detail = `${payload.reason!.trim()} · ${ex.severity} · owner ${ex.ownerRole}${blocking ? " · blocks release" : ""}`;
       break;
     }
+    case "cancel_order":
+    case "approve_cancellation": {
+      if (action === "approve_cancellation") decide("cancellation", "approved");
+      const req = action === "approve_cancellation" ? draft.approvals.find((x) => x.orderId === orderId && x.kind === "cancellation" && x.decidedAt === now) : undefined;
+      const reason = (req?.requestNote ?? payload.reason ?? "").trim();
+      order.cancelled = { at: now, by: req?.requestedBy ?? actor.id, reason };
+      order.updatedAt = now;
+      // Nothing is left to decide or fix on a cancelled order.
+      for (const a of draft.approvals) if (a.orderId === orderId && a.status === "pending") Object.assign(a, { status: "rejected", decidedBy: actor.id, decidedAt: now, reason: "Order cancelled" });
+      for (const e of draft.exceptions) if (e.orderId === orderId && e.status === "open") Object.assign(e, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: "Order cancelled" });
+      // Cancelled after an invoice: Finance must close it in the ledger (credit note, and a refund if paid).
+      const inv = order.invoice;
+      if (inv?.invoiceNo) {
+        const paid = (inv.payments ?? []).reduce((t, p) => t + p.amount, 0);
+        const what = paid > 0 ? `Issue a credit note for ${inv.invoiceNo} and refund ${paid.toLocaleString("en-NZ")} paid` : `Issue a credit note for ${inv.invoiceNo}`;
+        draft.exceptions.unshift({ id: `exc_${crypto.randomUUID().slice(0, 8)}`, orderId, type: "payment", reason: `Order cancelled after invoice — ${what}`, severity: "high", blocking: false, ownerRole: "finance", status: "open", createdAt: now });
+        notify(draft, orderId, "Finance team", "in_app", `${orderId} cancelled after invoice — ${what.toLowerCase()}`);
+      }
+      detail = `Order cancelled · ${reason}`;
+      break;
+    }
+    case "request_cancellation":
+      request("cancellation", { requestNote: payload.reason?.trim() });
+      order.updatedAt = now;
+      detail = `Cancellation requested · ${payload.reason?.trim() ?? ""}`;
+      break;
+    case "reject_cancellation":
+      decide("cancellation", "rejected");
+      order.updatedAt = now;
+      break;
     case "resolve_exception": {
       const ex = draft.exceptions.find((e) => e.id === payload.exceptionId);
       if (ex) Object.assign(ex, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: payload.reason!.trim() });
@@ -829,7 +891,7 @@ export function customerDecidePo(db: Database, token: string, approve: boolean, 
   const ev: AuditEvent = {
     id: uid("evt"),
     at: now,
-    actorId: `customer:${name.trim()} (${order.customer.name})`,
+    actorId: name.trim().toLowerCase() === order.customer.name.toLowerCase() ? `customer:${order.customer.name}` : `customer:${name.trim()} (${order.customer.name})`,
     actorRole: "system",
     orderId: order.id,
     action: approve ? "PO approved by customer" : "PO declined by customer",

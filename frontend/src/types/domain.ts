@@ -181,6 +181,8 @@ export type StockCheck = {
 
 export type Order = {
   id: ID;
+  /** Set once the order is cancelled — it stays on record but leaves every queue. */
+  cancelled?: { at: ISODate; by: ID; reason: string };
   createdAt: ISODate;
   updatedAt: ISODate;
   source: RecordSource;
@@ -234,7 +236,7 @@ export type OrderException = {
   evidenceIds?: ID[];
 };
 
-export type ApprovalKind = "release" | "charge_override" | "exception_override" | "order_change" | "stock_check";
+export type ApprovalKind = "release" | "charge_override" | "exception_override" | "order_change" | "stock_check" | "cancellation";
 
 export type Approval = {
   id: ID;

@@ -2,11 +2,10 @@
 
 import { can } from "@/domain/permissions";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
-import { ArrowDownLeft, ArrowUpRight, Bell, Database as DbIcon, FileUp, Keyboard, Link2, Server, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Bell, Database as DbIcon, FileUp, Keyboard, Link2, Server, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { PageIntro } from "@/components/layout/PageSection";
-import { AdapterBadge } from "@/components/domain/badges";
 import { toast } from "@/components/ui/Toast";
 import { NoAccess } from "./NoAccess";
 import { update } from "@/store/db";
@@ -34,7 +33,7 @@ const INTEGRATIONS: Integration[] = [
   { id: "notifications", name: "Notifications", icon: Bell, description: "Delivery instructions and stakeholder updates by email.", direction: "Outbound", contract: "Notification v1", modes: ["disabled", "mock"] },
 ];
 
-const MODE_LABEL: Record<AdapterMode, string> = { disabled: "Disabled", mock: "Mock", live: "Live" };
+const MODE_LABEL: Record<AdapterMode, string> = { disabled: "Disabled", mock: "Sandbox", live: "Live" };
 
 export function IntegrationsPage() {
   const { db, user } = useWorkspace();
@@ -57,25 +56,15 @@ function IntegrationsView({ db, me }: { db: Database; me: SessionUser }) {
         title="Integrations"
       />
 
-      <div className="mb-5 flex items-start gap-3 rounded-card border border-sage-200 bg-sage-50/60 px-4 py-3.5">
-        <ShieldCheck className="mt-0.5 size-[18px] shrink-0 text-sage-600" />
-        <p className="text-[13px] text-sage-700">
-          <span className="font-semibold">No trust path to affected systems.</span> Bitrix is isolated, and Hubnet stays disconnected until security approval — this workspace runs fully on manual capture.
-        </p>
-      </div>
-
       <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
         {INTEGRATIONS.map((i) => {
           const mode = db.settings.integrations[i.id];
           const Icon = i.icon;
           return (
             <section key={i.id} className={cn("flex flex-col", cardSurface, cardPadding)}>
-              <div className="flex items-start justify-between gap-3">
-                <span className="flex size-11 items-center justify-center rounded-2xl bg-slate-50 text-ink-700 ring-1 ring-line">
-                  <Icon className="size-5" />
-                </span>
-                <AdapterBadge mode={mode} />
-              </div>
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-slate-50 text-ink-700 ring-1 ring-line">
+                <Icon className="size-5" />
+              </span>
               <h3 className="text-section-title mt-4">{i.name}</h3>
               <p className="mt-1 text-[13px] leading-relaxed text-ink-500">{i.description}</p>
 

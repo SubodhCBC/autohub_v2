@@ -7,10 +7,12 @@ import { STAGES, blockingExceptions } from "./workflow";
 
 const DAY = 86_400_000;
 
-export const isActive = (o: Order) => o.stage !== "delivered";
+export const isActive = (o: Order) => o.stage !== "delivered" && !o.cancelled;
 export const vehicleName = (o: Order) => `${o.vehicle.year} ${o.vehicle.make} ${o.vehicle.model}`;
+/** "Mark Davidson (Mark Davidson)" → "Mark Davidson" (older records repeated the name). */
+const customerName = (s: string) => s.replace(/^(.+) \((\1)\)$/, "$1");
 export const userName = (db: Database, id: string) =>
-  id === "system" ? "System" : id.startsWith("customer:") ? id.slice(9) : (db.users.find((u) => u.id === id)?.name ?? "Unknown");
+  id === "system" ? "System" : id.startsWith("customer:") ? customerName(id.slice(9)) : (db.users.find((u) => u.id === id)?.name ?? "Unknown");
 
 export function adminKpis(db: Database, now = Date.now()) {
   const active = db.orders.filter(isActive);
@@ -19,7 +21,7 @@ export function adminKpis(db: Database, now = Date.now()) {
   const atSea = active.filter((o) => !o.voyage.arrivedAt);
   const arrivingWeek = atSea.filter((o) => Date.parse(o.voyage.eta) - now < 7 * DAY).length;
 
-  const awaiting = db.orders.filter((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "held");
+  const awaiting = unpaidOrders(db);
   const awaitingTotal = awaiting.reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
   const held = awaiting.filter((o) => o.paymentStatus === "held").length;
 
@@ -121,3 +123,11 @@ export function blockedReleases(db: Database) {
 export function deliveredAt(o: Order): string | undefined {
   return o.stage === "delivered" ? (o.delivery?.deliveredAt ?? o.delivery?.instructedAt) : undefined;
 }
+
+/**
+ * Unpaid = invoiced and not cleared (awaiting or on hold). One definition for
+ * every page, so the dashboard, Orders, Finance and Reconciliation agree.
+ */
+export const isUnpaid = (o: Order) => !o.cancelled && (o.paymentStatus === "awaiting" || o.paymentStatus === "held");
+export const unpaidOrders = (db: Database) => db.orders.filter(isUnpaid);
+export const unpaidValue = (db: Database) => unpaidOrders(db).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);

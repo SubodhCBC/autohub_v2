@@ -23,13 +23,13 @@ import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { inPhase, PHASES, type Phase } from "@/domain/orders";
 import { blockingExceptions, stageMeta, statusOf } from "@/domain/workflow";
-import { isActive, userName, vehicleName, deliveredAt } from "@/domain/selectors";
+import { isActive, unpaidValue, userName, vehicleName, deliveredAt } from "@/domain/selectors";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, OrderStage } from "@/types/domain";
 
-type Filter = "all" | "attention" | Phase;
+type Filter = "all" | "attention" | "cancelled" | Phase;
 
 export function OrdersPage() {
   const { db, user } = useWorkspace();
@@ -60,7 +60,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((o) => (stageParam ? o.stage === stageParam : true))
       .filter((o) =>
-        filter === "all" ? true : filter === "attention" ? blockedIds.has(o.id) || o.paymentStatus === "held" : inPhase(o, filter),
+        filter === "all" ? true : filter === "attention" ? !o.cancelled && (blockedIds.has(o.id) || o.paymentStatus === "held") : filter === "cancelled" ? !!o.cancelled : inPhase(o, filter),
       )
       .filter((o) => !port || o.voyage.destinationPort === port)
       .filter(
@@ -75,8 +75,10 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     f === "all"
       ? db.orders.length
       : f === "attention"
-        ? db.orders.filter((o) => blockedIds.has(o.id) || o.paymentStatus === "held").length
-        : db.orders.filter((o) => inPhase(o, f)).length;
+        ? db.orders.filter((o) => !o.cancelled && (blockedIds.has(o.id) || o.paymentStatus === "held")).length
+        : f === "cancelled"
+          ? db.orders.filter((o) => !!o.cancelled).length
+          : db.orders.filter((o) => inPhase(o, f)).length;
 
   const active = db.orders.filter(isActive);
   const atSea = active.filter((o) => !o.voyage.arrivedAt).length;
@@ -117,9 +119,9 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <StatCard label="Active orders" value={active.length} icon={<ClipboardList />} tone="sky" />
-        <StatCard label="Vehicles at sea" value={atSea} icon={<Ship />} tone="violet" />
-        <StatCard label="Unpaid value" value={moneyCompact(db.orders.filter((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "held").reduce((s, o) => s + (o.invoice?.balance ?? 0), 0))} icon={<FileWarning />} tone="red" />
+        <StatCard label="Active orders" value={active.length} icon={<ClipboardList />} tone="neutral" />
+        <StatCard label="Vehicles at sea" value={atSea} icon={<Ship />} tone="neutral" />
+        <StatCard label="Unpaid value" value={moneyCompact(unpaidValue(db))} icon={<FileWarning />} tone="brand" />
         <StatCard label="Delivered · 7 days" value={delivered7} icon={<Truck />} tone="sage" />
       </div>
 
@@ -135,6 +137,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
               { value: "all", label: "All", count: count("all") },
               { value: "attention", label: "Needs attention", count: count("attention") },
               ...PHASES.map((p) => ({ value: p.id, label: p.label, count: count(p.id) })),
+              { value: "cancelled", label: "Cancelled", count: count("cancelled") },
             ]}
           />
         }
@@ -184,7 +187,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                 <TH>Order</TH>
                 <TH>Vehicle</TH>
                 <TH>Customer</TH>
-                <TH>Voyage</TH>
+                <TH className="hidden 2xl:table-cell">Voyage</TH>
                 <TH>Progress</TH>
                 <TH>Payment</TH>
                 <TH>Owner</TH>
@@ -228,7 +231,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                         {o.customer.type === "dealer" ? "Dealer" : "Private"} · {o.customer.region}
                       </p>
                     </TD>
-                    <TD className="whitespace-nowrap">
+                    <TD className="hidden whitespace-nowrap 2xl:table-cell">
                       <p className="text-ink-700">{o.voyage.vessel.replace("MV ", "")}</p>
                       <p className="text-caption">
                         {o.voyage.originPort} → {o.voyage.destinationPort} · {o.voyage.arrivedAt ? "landed" : `ETA ${date(o.voyage.eta)}`}
@@ -242,7 +245,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     </TD>
                     <TD>
                       <PaymentBadge status={o.paymentStatus} />
-                      {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Release blocked</p>}
+                      {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Blocked</p>}
                     </TD>
                     <TD>
                       <div className="flex items-center gap-2" title={userName(db, o.ownerId)}>

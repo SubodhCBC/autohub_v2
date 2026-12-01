@@ -61,7 +61,6 @@ function RulesView({ db, me }: { db: Database; me: SessionUser }) {
           <div className={cn("flex items-start justify-between gap-4", cardPadding)}>
             <div>
               <h3 className="text-section-title">Charge catalogue</h3>
-              <p className="text-caption mt-0.5">Rates used to assemble each order&apos;s charge package (NZD, excl. GST)</p>
             </div>
             <Badge variant="success" dot>
               Confirmed by finance
@@ -95,7 +94,7 @@ function RulesView({ db, me }: { db: Database; me: SessionUser }) {
         </section>
 
         <div className="space-y-5">
-          <Panel title="Approval rules" subtitle="When a second person must sign off">
+          <Panel title="Approval rules">
             <label className="block">
               <span className="text-label">Charge override threshold</span>
               <div className="mt-1.5 flex items-center gap-3">
@@ -109,7 +108,7 @@ function RulesView({ db, me }: { db: Database; me: SessionUser }) {
                   rightSlot={<Percent className="mr-1 size-4 text-slate-400" />}
                   className="w-28"
                 />
-                <span className="text-caption">Overrides above this need maker-checker approval.</span>
+                <span className="text-caption">Overrides above this need Maker-Checker approval.</span>
               </div>
             </label>
             <div className="mt-5 space-y-3 border-t border-line pt-5">
@@ -126,13 +125,12 @@ function RulesView({ db, me }: { db: Database; me: SessionUser }) {
                     <p className="text-[13px] font-medium text-ink-800">{t}</p>
                     <p className="text-caption">{d}</p>
                   </div>
-                  <Badge variant="neutral">Policy</Badge>
                 </div>
               ))}
             </div>
           </Panel>
 
-          <Panel title="Required fields" subtitle="Validation applied at capture" action={<SlidersHorizontal className="size-4 text-ink-500" />}>
+          <Panel title="Required fields" action={<SlidersHorizontal className="size-4 text-ink-500" />}>
             <ul className="space-y-3.5">
               {Object.entries(REQUIRED_FIELD_LABELS).map(([key, label]) => (
                 <li key={key} className="flex items-center justify-between gap-3">

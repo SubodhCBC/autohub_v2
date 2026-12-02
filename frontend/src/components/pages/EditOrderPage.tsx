@@ -304,7 +304,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-brand [&_svg]:size-[22px]">{steps[step].icon}</span>
               <h3 className="min-w-0 truncate text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{step === REVIEW ? "Review & save" : steps[step].label}</h3>
             </div>
-            <span className="shrink-0 text-[12px] font-medium whitespace-nowrap text-ink-400 tabular-nums">
+            <span className="hidden sm:inline shrink-0 text-[12px] font-medium whitespace-nowrap text-ink-400 tabular-nums">
               Step {step + 1} of {steps.length}
             </span>
           </header>

@@ -803,7 +803,10 @@ function storyOf(db: Database, o: Order): StoryEntry[] {
   if (shipEv) out.push({ key: "shipping", icon: <Ship />, title: "Shipping details saved", text: "For the release", by: userName(db, shipEv.actorId), at: shipEv.at });
   const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release" && a.status === "approved").sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))[0];
   if (rel?.decidedAt) out.push({ key: "clearance", icon: <ShieldCheck />, title: "Cleared for release", text: "Verified by the Checker", by: rel.decidedBy && userName(db, rel.decidedBy), at: rel.decidedAt });
-  if (o.releasedAt) out.push({ key: "released", icon: <Truck />, title: "Vehicle released", text: o.delivery?.transporter ?? "Handed over", at: o.releasedAt });
+  if (o.releasedAt) {
+    const relEv = lastBy(ACTIONS.release_vehicle.label);
+    out.push({ key: "released", icon: <Truck />, title: "Vehicle released", text: o.delivery?.transporter ?? "Handed over", by: relEv && userName(db, relEv.actorId), at: o.releasedAt });
+  }
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -1735,12 +1738,21 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
                       s === "skipped" && "opacity-50",
                     )}
                   />
-                  <p className={cn("mt-2 truncate text-[12px] font-semibold", s === "current" ? (held ? "text-red-700" : "text-brand-700") : s === "done" ? "text-ink-800" : "text-ink-400")}>{t.label}</p>
-                  <p className="truncate text-[11px] text-ink-400">{s === "current" ? st.label : s === "skipped" ? "Not needed" : s === "done" ? "Done" : ROLE_LABELS[TAB_OWNER[t.id]]}</p>
+                  <p className={cn("mt-2 truncate text-[12px] font-semibold max-sm:hidden", s === "current" ? (held ? "text-red-700" : "text-brand-700") : s === "done" ? "text-ink-800" : "text-ink-400")}>{t.label}</p>
+                  <p className="truncate text-[11px] text-ink-400 max-sm:hidden">{s === "current" ? st.label : s === "skipped" ? "Not needed" : s === "done" ? "Done" : ROLE_LABELS[TAB_OWNER[t.id]]}</p>
                 </li>
               );
             })}
           </ol>
+          {/* Phones: five captions don't fit — name the current stage once instead. */}
+          {(() => {
+            const cur = tabs.slice(1).find((t) => stateOf(t.id) === "current");
+            return cur ? (
+              <p className="mt-2.5 text-[12px] text-ink-500 sm:hidden">
+                <span className="font-semibold text-ink-800">{cur.label}</span> · {st.label}
+              </p>
+            ) : null;
+          })()}
         </div>
 
         {/* People & times */}
@@ -1987,7 +1999,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         ),
       body: <StepFieldsBody db={db} order={o} step={step} columns />,
     })),
-    ...(record.length ? [{ id: "record", tab: "order" as const, icon: <ScrollText />, title: "Added after creation", meta: `${record.reduce((n, g) => n + g.fields.length, 0)} fields`, body: <RecordBody groups={record} cards /> }] : []),
+    ...(record.length ? [{ id: "record", tab: "order" as const, icon: <ScrollText />, title: "Added after creation", meta: plural(record.reduce((n, g) => n + g.fields.length, 0), "field"), body: <RecordBody groups={record} cards /> }] : []),
     {
       id: "pricing",
       tab: "pricing",
@@ -2600,4 +2612,9 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
       <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} onRaised={() => router.push(backTo.href)} run={run} orderId={o.id} />
     </motion.div>
   );
+}
+
+/** "1 field" · "4 fields". */
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

@@ -394,7 +394,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             <h3 className="min-w-0 truncate text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{step === REVIEW ? "Review & create" : steps[step].label}</h3>
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <span className="text-[12px] font-medium whitespace-nowrap text-ink-400 tabular-nums">
+            <span className="hidden sm:inline text-[12px] font-medium whitespace-nowrap text-ink-400 tabular-nums">
               Step {step + 1} of {steps.length}
             </span>
             <Button variant="secondary" size="sm" leftIcon={<Sparkles />} onClick={autoFill}>

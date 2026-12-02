@@ -10,7 +10,7 @@
  * Malware scanning and transport security sit in the MVP's intake service; the
  * prototype covers format, validation, provenance and operator identity.
  */
-import type { Customer, Database, Evidence, ImportBatch, ImportRow } from "@/types/domain";
+import type { Customer, Database, ImportBatch, ImportRow } from "@/types/domain";
 import { createOrder, findDuplicate, isValidChassis, type NewOrderInput } from "./orders";
 import { assertCan } from "./permissions";
 import { plural } from "@/lib/format";
@@ -60,8 +60,8 @@ export function matchCustomer(db: Database, name: string): Customer | undefined 
   return n ? db.orders.find((o) => o.customer.name.toLowerCase() === n)?.customer : undefined;
 }
 
-/** Turn checked field values (+ any attached files) into the capture input. */
-export function buildOrderInput(db: Database, data: Record<string, string>, actor: Actor, source: "manual" | "import", files: Evidence[] = []): NewOrderInput {
+/** Turn checked field values into the capture input. */
+export function buildOrderInput(db: Database, data: Record<string, string>, actor: Actor, source: "manual" | "import"): NewOrderInput {
   const v = (k: string) => (data[k] ?? "").trim();
   const customer: Customer = matchCustomer(db, v("customer_name")) ?? {
     id: `cus_${crypto.randomUUID().slice(0, 8)}`,
@@ -79,14 +79,6 @@ export function buildOrderInput(db: Database, data: Record<string, string>, acto
         .at(-1) ?? v("destination"),
     address: v("buyer_address"),
   };
-  const now = new Date().toISOString();
-  const ref = (kind: Evidence["kind"], value: string): Evidence => ({ id: `evd_${crypto.randomUUID().slice(0, 8)}`, kind, fileName: `Reference ${value}`, sizeKb: 0, at: now, by: actor.id });
-  const has = (kind: Evidence["kind"]) => files.some((x) => x.kind === kind);
-  const documents = [
-    ...files,
-    ...(v("export_certificate_ref") && !has("export_certificate") ? [ref("export_certificate", v("export_certificate_ref"))] : []),
-    ...(v("biosecurity_ref") && !has("biosecurity") ? [ref("biosecurity", v("biosecurity_ref"))] : []),
-  ];
   // Everything else from the record, kept under its source column name.
   const record = Object.fromEntries(
     ORDER_FIELDS.filter((f) => !CORE_KEYS.has(f.key) && v(f.key)).map((f) => [columnOf(f), f.type === "date" ? normDate(v(f.key)) : v(f.key)]),
@@ -110,7 +102,6 @@ export function buildOrderInput(db: Database, data: Record<string, string>, acto
       eta: new Date(normDate(v("eta"))).toISOString(),
     },
     delivery: { transporter: "To be arranged", address: v("buyer_address") },
-    documents,
     sourceRef: v("source_ref") || undefined,
     notes: v("notes") || undefined,
     record: Object.keys(record).length ? record : undefined,

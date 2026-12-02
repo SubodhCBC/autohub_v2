@@ -9,7 +9,7 @@ import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
-import { FilePickButton } from "@/components/domain/EvidenceSlot";
+import { FilePickButton } from "@/components/domain/FilePickButton";
 import { csvTemplate } from "@/domain/imports";
 import { WorkflowError } from "@/domain/workflow";
 import { StatusBadge } from "@/components/domain/badges";

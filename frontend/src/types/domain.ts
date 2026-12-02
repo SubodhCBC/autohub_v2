@@ -178,6 +178,10 @@ export type Order = {
   releasedAt?: ISODate;
   /** Physical stock check, when one was requested. */
   stock?: StockCheck;
+  /** Marked "highest risk" at Create order: the Checker inspects it (maker-checker) before Generate PO. */
+  highRisk?: boolean;
+  /** The Checker's inspection of a highest-risk order. */
+  riskInspection?: RiskInspection;
 };
 
 export type ExceptionType = "validation" | "duplicate" | "missing_evidence" | "pricing" | "payment" | "reconciliation" | "other";
@@ -204,8 +208,14 @@ export type OrderException = {
   evidenceIds?: ID[];
 };
 
-/** release = the checker's vehicle clearance; order_change = high-risk field edits; stock_check = is the vehicle physically in stock? */
-export type ApprovalKind = "release" | "order_change" | "stock_check";
+/**
+ * release = the checker's vehicle clearance; order_change = high-risk field edits; stock_check = is the vehicle
+ * physically in stock?; inspection = the checker inspects an order marked "highest risk" at Create order.
+ */
+export type ApprovalKind = "release" | "order_change" | "stock_check" | "inspection";
+
+/** Inspection of an order marked highest risk; the checker records the inspection fields and passes or fails it. */
+export type RiskInspection = { status: "requested" | "passed" | "failed"; requestedBy: ID; requestedAt: ISODate; checkedBy?: ID; checkedAt?: ISODate; note?: string };
 
 /** Stock check the employee asks for at Create order; the checker answers Found / Not found. */
 export type StockCheck = { status: "requested" | "found" | "not_found"; requestedBy: ID; requestedAt: ISODate; checkedBy?: ID; checkedAt?: ISODate; note?: string };

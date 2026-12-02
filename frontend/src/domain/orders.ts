@@ -3,10 +3,10 @@
  * capture screens. The NestJS service implements the same rules server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Customer, Database, Evidence, FieldChange, Order, OrderException, Provenance } from "@/types/domain";
+import type { Customer, Database, FieldChange, Order, OrderException, Provenance } from "@/types/domain";
 import { ACTIONS, applyChanges, audit, canRun, describeChanges, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
-import { columnOf, CORE_KEYS, normDate, ORDER_FIELDS, type OrderFieldSection } from "./orderFields";
+import { columnOf, CORE_KEYS, CREATE_FIELDS, normDate, ORDER_FIELDS, type CsvColumn, type OrderFieldSection } from "./orderFields";
 
 /* ------------------------------------------------------------- Phases */
 
@@ -39,8 +39,6 @@ export type NewOrderInput = {
   vehicle: Order["vehicle"];
   voyage: Order["voyage"];
   delivery: { transporter: string; address: string };
-  /** Documents attached at capture (file details). */
-  documents: Evidence[];
   /** Reference in the source system, when known. */
   sourceRef?: string;
   /** Internal notes. */
@@ -51,6 +49,8 @@ export type NewOrderInput = {
   source?: Order["source"];
   /** Ask a checker to confirm the vehicle is physically in stock. */
   requestStockCheck?: boolean;
+  /** Marked "highest risk": the Checker inspects the order (maker-checker) before Generate PO. */
+  highRisk?: boolean;
 };
 
 /** Field paths that carry provenance on an order. */
@@ -93,6 +93,8 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
   const next = Math.max(24800, ...draft.orders.map((o) => Number(o.id.slice(3)))) + 1;
   const id = `AH-${next}`;
   const now = new Date().toISOString();
+  // Filled by the system when not given (Create order doesn't ask for them): Ref. no. and AH ref. no. = the order ID, Order date = today.
+  const record = { ...input.record, "AH REF.NO.": input.record?.["AH REF.NO."] || id, "ORDER DATE": input.record?.["ORDER DATE"] || now.slice(0, 10) };
 
   const order: Order = {
     id,
@@ -108,10 +110,9 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     paymentStatus: "not_invoiced",
     delivery: input.delivery,
     reconciled: false,
-    sourceRef: input.sourceRef?.trim() || undefined,
+    sourceRef: input.sourceRef?.trim() || id,
     notes: input.notes?.trim() || undefined,
-    record: input.record,
-    evidence: input.documents,
+    record,
     provenance: Object.fromEntries(PROVENANCE_FIELDS.map((f) => [f, { by: actor.id, at: now, source: input.source ?? ("manual" as const) }])),
   };
   draft.orders.push(order);
@@ -119,9 +120,17 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     draft,
     actor,
     input.source === "import" ? "Order imported" : "Order captured",
-    `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} for ${order.customer.name}${order.sourceRef ? ` · ref ${order.sourceRef}` : ""}`,
+    `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} for ${order.customer.name}${input.sourceRef?.trim() ? ` · ref ${input.sourceRef.trim()}` : ""}`,
     id,
   );
+
+  if (input.highRisk) {
+    order.highRisk = true;
+    order.riskInspection = { status: "requested", requestedBy: actor.id, requestedAt: now };
+    draft.approvals.unshift({ id: `apr_${crypto.randomUUID().slice(0, 8)}`, orderId: id, kind: "inspection", requestedBy: actor.id, requestedAt: now, status: "pending" });
+    audit(draft, actor, "Marked highest risk", "Risk check (inspection) requested from the Checker — Generate PO waits for it", id);
+    notify(draft, id, "Checker team", "in_app", `${id} — highest risk, risk check requested`);
+  }
 
   if (input.requestStockCheck) {
     order.stock = { status: "requested", requestedBy: actor.id, requestedAt: now };
@@ -149,14 +158,6 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
   if (dupe) {
     raise({ type: "duplicate", reason: `Possible duplicate of ${dupe.id} — same chassis number`, severity: "high", blocking: true });
   }
-  const req = draft.settings.requiredFields;
-  const has = (kind: Evidence["kind"]) => input.documents.some((d) => d.kind === kind);
-  if (req.exportCertificate && !has("export_certificate")) {
-    raise({ type: "missing_evidence", reason: "Export certificate not attached", severity: "medium", blocking: true });
-  }
-  if (req.biosecurity && !has("biosecurity")) {
-    raise({ type: "missing_evidence", reason: "Biosecurity clearance document pending", severity: "high", blocking: true });
-  }
 
   return { db: draft, id };
 }
@@ -166,8 +167,8 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
 export type AvailableAction = { id: ActionId; label: string; blocked: string | null };
 
 /** Actions this user's role could take on the order now (with the reason when blocked). */
-/** Actions offered elsewhere on the page (exceptions, charges, evidence, pending change) — not as header buttons. */
-const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "raise_exception", "edit_charges", "attach_evidence", "approve_change", "reject_change"];
+/** Actions offered elsewhere on the page (exceptions, charges, pending change) — not as header buttons. */
+const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "raise_exception", "edit_charges", "save_shipping", "approve_change", "reject_change"];
 
 export function actionsFor(db: Database, actor: Actor, order: Order): AvailableAction[] {
   return (Object.keys(ACTIONS) as ActionId[])
@@ -181,6 +182,7 @@ export function actionsFor(db: Database, actor: Actor, order: Order): AvailableA
     // Main steps stay hidden until it's this role's turn — the page shows "Waiting on …" instead.
     .filter((id) => !(isStatusAction(id) && statusGate(order, id)))
     .filter((id) => !((id === "confirm_stock_found" || id === "confirm_stock_not_found") && !pendingApproval(db, order.id, "stock_check")))
+    .filter((id) => !((id === "pass_inspection" || id === "fail_inspection") && !pendingApproval(db, order.id, "inspection")))
     .map((id) => ({ id, label: ACTIONS[id].label, blocked: canRun(db, actor, id, order) }));
 }
 
@@ -201,6 +203,8 @@ export type EditableField = {
   /** Changes to these need a second person's sign-off (maker-checker). */
   highRisk?: boolean;
   required?: boolean;
+  /** Required on Create order, but older orders may not have it: it can't be cleared once filled. */
+  requiredIfSet?: boolean;
   type?: "text" | "number" | "date" | "email" | "select";
   options?: { value: string; label: string }[];
   get: (o: Order) => string;
@@ -211,9 +215,8 @@ const day = (iso?: string) => (iso ? iso.slice(0, 10) : "");
 /** The order's own fields, labelled like the source record (same names as Create order). */
 const MODEL_FIELDS: EditableField[] = [
   { key: "sourceRef", label: "Ref. no.", group: "Record", get: (o) => o.sourceRef ?? "" },
-  { key: "notes", label: "Note", group: "Record", get: (o) => o.notes ?? "" },
   { key: "customer.name", label: "Buyer name", group: "Customer", highRisk: true, required: true, get: (o) => o.customer.name },
-  { key: "customer.address", label: "Buyer address", group: "Customer", get: (o) => o.customer.address ?? "" },
+  { key: "customer.address", label: "Buyer address", group: "Customer", requiredIfSet: true, get: (o) => o.customer.address ?? "" },
   { key: "customer.phone", label: "Buyer phone number", group: "Customer", get: (o) => o.customer.phone },
   { key: "customer.email", label: "Buyer email", group: "Customer", type: "email", required: true, get: (o) => o.customer.email },
   { key: "customer.type", label: "Buyer type", group: "Customer", highRisk: true, type: "select", options: [{ value: "dealer", label: "Dealer" }, { value: "private", label: "Private buyer" }], get: (o) => o.customer.type },
@@ -232,6 +235,7 @@ const MODEL_FIELDS: EditableField[] = [
   { key: "voyage.destinationPort", label: "POD (port of discharge)", group: "Voyage", required: true, get: (o) => o.voyage.destinationPort },
   { key: "voyage.eta", label: "ETA", group: "Voyage", type: "date", required: true, get: (o) => day(o.voyage.eta) },
   { key: "voyage.arrivedAt", label: "Arrived", group: "Voyage", type: "date", get: (o) => day(o.voyage.arrivedAt) },
+  { key: "notes", label: "Note", group: "Voyage", get: (o) => o.notes ?? "" },
   { key: "delivery.transporter", label: "Transporter", group: "Delivery", get: (o) => o.delivery?.transporter ?? "" },
   { key: "delivery.address", label: "Delivery address", group: "Delivery", get: (o) => o.delivery?.address ?? "" },
 ];
@@ -242,7 +246,6 @@ const RECORD_GROUP: Record<OrderFieldSection, EditableField["group"] | null> = {
   vehicle: "Vehicle",
   freight: "Voyage",
   inspection: "Inspection",
-  evidence: null,
 };
 /** Price and currency set the customs value, so they need a checker like the value itself. */
 const RECORD_HIGH_RISK = new Set(["PRICE", "CURRENCY"]);
@@ -255,6 +258,7 @@ const RECORD_FIELDS: EditableField[] = ORDER_FIELDS.filter((f) => !CORE_KEYS.has
     label: f.label,
     group: RECORD_GROUP[f.section]!,
     highRisk: RECORD_HIGH_RISK.has(column) || undefined,
+    requiredIfSet: f.required || undefined,
     type: f.type === "number" || f.type === "date" || f.type === "email" || f.type === "select" ? f.type : undefined,
     options: f.options,
     get: (o: Order) => (f.type === "date" ? normDate(o.record?.[column] ?? "") : (o.record?.[column] ?? "")),
@@ -267,18 +271,55 @@ export const EDITABLE_FIELDS: EditableField[] = (["Record", "Customer", "Vehicle
   ...RECORD_FIELDS.filter((f) => f.group === g),
 ]);
 
+/** Create order field key → Edit order key (the order's own fields; the rest live in `record`). */
+const MODEL_KEY: Record<string, string> = {
+  customer_name: "customer.name",
+  buyer_address: "customer.address",
+  phone: "customer.phone",
+  email: "customer.email",
+  vin: "vehicle.vin",
+  make: "vehicle.make",
+  model: "vehicle.model",
+  year: "vehicle.year",
+  colour: "vehicle.colour",
+  odometer_km: "vehicle.odometerKm",
+  vessel: "voyage.vessel",
+  voyage_no: "voyage.voyageNo",
+  origin_port: "voyage.originPort",
+  destination_port: "voyage.destinationPort",
+  eta: "voyage.eta",
+  notes: "notes",
+};
+
+export type EditStepField = EditableField & { column: CsvColumn };
+
+/**
+ * Edit order shows exactly what Create order asks — the same steps (Buyer · Vehicle · Shipping),
+ * fields, labels and order. Fields filled by the system or later by a role (refs, invoice no.,
+ * logistics, inspection) are changed at that role's own step, not here.
+ */
+export const EDIT_STEPS: { section: OrderFieldSection; fields: EditStepField[] }[] = (["customer", "vehicle", "freight"] as const).map((section) => ({
+  section,
+  fields: CREATE_FIELDS.filter((c) => c.section === section).flatMap((c) => {
+    const f = EDITABLE_FIELDS.find((e) => e.key === (MODEL_KEY[c.key] ?? `record.${columnOf(c)}`));
+    return f ? [{ ...f, label: c.label, column: c }] : [];
+  }),
+}));
+
 /** Check edited values; returns field → message for anything invalid. */
 export function validateEdits(db: Database, order: Order, values: Record<string, string>): Record<string, string> {
   const errors: Record<string, string> = {};
+  // Only the fields being sent are checked, so a value the page doesn't show never blocks a save.
   for (const f of EDITABLE_FIELDS) {
-    const v = (values[f.key] ?? f.get(order)).trim();
-    if (f.required && !v) errors[f.key] = "Required";
+    if (values[f.key] === undefined) continue;
+    const v = values[f.key].trim();
+    if ((f.required || (f.requiredIfSet && f.get(order).trim())) && !v) errors[f.key] = "Required";
     else if (f.type === "number" && v && (Number.isNaN(Number(v)) || Number(v) < 0)) errors[f.key] = "Enter a valid number";
     else if (f.type === "email" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors[f.key] = "Enter a valid email";
     else if (f.type === "date" && v && Number.isNaN(Date.parse(v))) errors[f.key] = "Enter a valid date";
   }
   const year = Number(values["vehicle.year"] ?? order.vehicle.year);
-  if (!errors["vehicle.year"] && (year < 1980 || year > new Date().getFullYear() + 1)) errors["vehicle.year"] = "Check the year";
+  if (values["vehicle.year"] !== undefined && !errors["vehicle.year"] && (year < 1980 || year > new Date().getFullYear() + 1)) errors["vehicle.year"] = "Check the year";
   const vin = (values["vehicle.vin"] ?? order.vehicle.vin).trim().toUpperCase();
   if (!errors["vehicle.vin"] && vin !== order.vehicle.vin.toUpperCase()) {
     if (!isValidChassis(vin)) errors["vehicle.vin"] = "Japanese chassis (e.g. NHP10-1234567) or a 17-character VIN";

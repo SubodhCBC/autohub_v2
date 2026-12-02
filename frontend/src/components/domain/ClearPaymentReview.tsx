@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AlertTriangle, BadgeCheck, BellRing, BookCheck, Check, CircleCheck, Mail, ReceiptText, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Field, Textarea } from "@/components/ui/FormControls";
-import { ISSUER, quotesPo } from "@/domain/pricing";
+import { quotesPo } from "@/domain/pricing";
 import { userName, vehicleName } from "@/domain/selectors";
 import { blockingExceptions } from "@/domain/workflow";
 import { date, dateTime, moneyExact } from "@/lib/format";
@@ -94,7 +94,7 @@ export function ClearPaymentReview({
   const passed = checks.filter((c) => c.ok).length;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
       {/* What came in */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
         <div className="h-1 bg-sage-500" />
@@ -113,7 +113,8 @@ export function ClearPaymentReview({
 
         <div className="space-y-4 px-5 py-4 text-[13px]">
           <div>
-            <p className="font-bold text-ink-900">{o.customer.name}</p>
+            {/* Billed to the document consignee when one is set (as on the invoice), else the buyer. */}
+            <p className="font-bold text-ink-900">{o.record?.["DOCUMENT CONSIGNEE NAME"] || o.customer.name}</p>
             <p className="text-ink-500">
               {vehicleName(o)} · <span className="font-mono text-[12px]">{o.vehicle.vin}</span>
             </p>
@@ -172,10 +173,7 @@ export function ClearPaymentReview({
               </thead>
               <tbody>
                 <tr>
-                  <td className="px-3.5 py-1.5 text-ink-800">
-                    Bank · {ISSUER.bank.name}
-                    <span className="block font-mono text-[11px] text-ink-400">{ISSUER.bank.account}</span>
-                  </td>
+                  <td className="px-3.5 py-1.5 text-ink-800">Bank</td>
                   <td className="px-3.5 py-1.5 text-right font-semibold text-ink-900 tabular-nums">{moneyExact(received)}</td>
                   <td className="px-3.5 py-1.5 text-right text-ink-300">—</td>
                 </tr>
@@ -229,7 +227,7 @@ export function ClearPaymentReview({
             <span className="text-[13px]">
               <span className="block font-semibold text-ink-900">I&apos;ve confirmed the funds are in the bank account</span>
               <span className="block text-ink-500">
-                {moneyExact(received)} seen in {ISSUER.bank.name} {ISSUER.bank.account}. Recorded with your name and the time.
+                {moneyExact(received)} seen in the bank account. Recorded with your name and the time.
               </span>
             </span>
           </label>
@@ -237,13 +235,13 @@ export function ClearPaymentReview({
 
         <ol className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-[13px]">
           <Step icon={<BookCheck />} k="Ledger" v={`Receivable cleared · ${moneyExact(received)}`} />
-          <Step icon={<BellRing />} k="Employee team" v="Told to request the release" />
+          <Step icon={<BellRing />} k={o.highRisk ? "Checker" : "Employee team"} v={o.highRisk ? "Release clearance (highest risk)" : "Told it's ready for release"} />
           <Step icon={<Mail />} k="Customer" v={`Paid-in-full receipt to ${o.customer.email}`} />
-          <Step icon={<BadgeCheck />} k="Order moves to" v="Payment cleared" />
+          <Step icon={<BadgeCheck />} k="Order moves to" v={o.highRisk ? "Under clearance" : "Ready for release"} />
         </ol>
 
         <Field label="Note (optional)" hint="Recorded in the audit trail with your name and the time.">
-          <Textarea rows={2} value={note} onChange={(e) => onNote(e.target.value)} placeholder="e.g. Matched on the ANZ statement of 1 Dec" />
+          <Textarea rows={2} value={note} onChange={(e) => onNote(e.target.value)} placeholder="e.g. Matched on the bank statement of 1 Dec" />
         </Field>
       </section>
     </div>

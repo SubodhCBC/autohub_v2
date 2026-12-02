@@ -1,14 +1,11 @@
 "use client";
 
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
-import { ActionFlow } from "@/components/domain/ActionFlow";
+import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
-import { EvidenceViewer } from "@/components/domain/EvidenceViewer";
-import { chargesOnlyBreakdown, DEFAULT_TERMS } from "@/domain/pricing";
-import { InvoicePreview } from "@/components/domain/TaxInvoice";
+import { chargesOnlyBreakdown } from "@/domain/pricing";
 import { PaymentReview } from "@/components/domain/PaymentReview";
-import { ClearPaymentReview } from "@/components/domain/ClearPaymentReview";
 import { useState, type ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -21,8 +18,6 @@ import {
   Building2,
   CarFront,
   CircleCheck,
-  Plus,
-  FileCheck2,
   FileText,
   Mail,
   MapPin,
@@ -32,13 +27,13 @@ import {
   Ship,
   ShieldAlert,
   TriangleAlert,
-  Check,
   Info,
   PencilLine,
-  Trash2,
   Truck,
   UserRound,
   Workflow,
+  Plus,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
@@ -52,36 +47,39 @@ import { toast } from "@/components/ui/Toast";
 import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
 import { OrderProgress, OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
-import { approvalGroupOf, queueFor, type QueueGroup } from "@/domain/queue";
+import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, tabStep, type QueueGroup } from "@/domain/queue";
 import { actionsFor, nextStep, provenanceOf, type AvailableAction } from "@/domain/orders";
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { ClearanceHoldBanner, PaymentHoldBanner, StockCheckBanner, EvidenceList, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
-import { ACTIONS, actionLabel, blockingExceptions, catalogueCharges, invoiceNoFor, isOverride, statusOf, STATUS_STEPS, type ActionId } from "@/domain/workflow";
+import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
+import { ACTIONS, actionLabel, blockingExceptions, catalogueCharges, isOverride, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
+import { INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, moneyExact, relative } from "@/lib/format";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
-import type { Database, Evidence, Order, OrderException, Provenance } from "@/types/domain";
+import type { Database, Order, OrderException, Provenance } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 
-const GST = 0.15;
 
 /* Actions that ask for input before running. */
 const NEEDS_INPUT: Partial<Record<ActionId, { field: string; required: boolean; placeholder: string }>> = {
   hold_payment: { field: "Why is the payment on hold?", required: true, placeholder: "e.g. Payment received short" },
-  hold_release: { field: "Why is the clearance on hold?", required: true, placeholder: "e.g. Biosecurity certificate doesn't match the chassis number" },
-  resubmit_release: { field: "What was fixed? (optional)", required: false, placeholder: "e.g. Correct biosecurity certificate attached" },
+  hold_release: { field: "Why is the clearance on hold?", required: true, placeholder: "e.g. Chassis number doesn't match the vehicle" },
+  resubmit_release: { field: "What was fixed? (optional)", required: false, placeholder: "e.g. Chassis number corrected" },
   reject_change: { field: "Reason", required: true, placeholder: "Why is this change being returned?" },
   confirm_stock_not_found: { field: "What didn't match?", required: true, placeholder: "e.g. Vehicle not in the yard; chassis differs" },
+  fail_inspection: { field: "Why did it fail?", required: true, placeholder: "e.g. Asbestos found in the brake pads; rust on the chassis rails" },
 };
 
 /* Sign-offs and hand-offs open a short confirm with an optional comment. */
 /** Steps where the role fills its after-creation fields: shipping (employee) or inspection (checker). */
-const RECORD_STEPS: ActionId[] = ["request_release", "resubmit_release", "approve_release"];
+const RECORD_STEPS: ActionId[] = ["resubmit_release", "approve_release", "pass_inspection", "fail_inspection"];
+/** Highest-risk inspection: the checker fills only the inspection fields. */
+const INSPECTION_STEPS: ActionId[] = ["pass_inspection", "fail_inspection"];
 
-const CONFIRM_ONLY: ActionId[] = ["validate", "generate_po", "generate_invoice", "clear_payment", "resume_payment", "request_release", "approve_release", "approve_change", "release_vehicle", "confirm_stock_found"];
+const CONFIRM_ONLY: ActionId[] = ["validate", "generate_po", "resume_payment", "approve_release", "approve_change", "release_vehicle", "confirm_stock_found", "pass_inspection"];
 
 /** What happens when the step is confirmed — shown at the top of every step's confirmation. */
 const CONFIRM_TEXT: Partial<Record<ActionId, string>> = {
@@ -89,10 +87,9 @@ const CONFIRM_TEXT: Partial<Record<ActionId, string>> = {
   generate_po: "The PO is generated from this price breakdown and sent to Finance, who raise the invoice.",
   generate_invoice: "The invoice is raised from the PO, posted to the ledger and emailed to the customer. The order moves to Awaiting payment.",
   record_payment: "The payment is recorded against the invoice. Once the balance is paid in full, the order moves to Clear payment.",
-  clear_payment: "The payment is cleared and the ledger is updated. The employee is told to request the release.",
+  clear_payment: "The payment is cleared and the ledger is updated. The order then moves on by itself: highest-risk orders go to the Checker for release clearance, the rest are ready for release.",
   hold_payment: "The payment goes on hold. Nothing moves until Finance resumes it.",
   resume_payment: "The hold is lifted and the order goes back to where it was with Finance.",
-  request_release: "The order is sent to the Checker for release clearance.",
   approve_release: "The vehicle is cleared for release. The employee is notified to release it.",
   hold_release: "The clearance goes on hold and the order goes back to the employee with your reason.",
   resubmit_release: "The order goes back to the Checker for release clearance.",
@@ -101,6 +98,8 @@ const CONFIRM_TEXT: Partial<Record<ActionId, string>> = {
   reject_change: "The requested change is returned and nothing on the order changes.",
   confirm_stock_found: "The vehicle is confirmed in stock and the employee is notified.",
   confirm_stock_not_found: "The vehicle is marked not found and the employee is notified with your note.",
+  pass_inspection: "The inspection is saved and passed. The employee is notified and can generate the PO.",
+  fail_inspection: "The inspection is saved and failed. A blocking exception goes to the employee with your note.",
 };
 
 const SUCCESS: Partial<Record<ActionId, string>> = {
@@ -109,10 +108,9 @@ const SUCCESS: Partial<Record<ActionId, string>> = {
   generate_po: "PO generated and sent to Finance",
   generate_invoice: "Invoice generated and sent to the customer",
   record_payment: "Payment recorded",
-  clear_payment: "Payment cleared — the employee can request the release",
+  clear_payment: "Payment cleared — the order has moved on",
   hold_payment: "Payment placed on hold",
   resume_payment: "Payment resumed",
-  request_release: "Release requested — sent to the Checker",
   approve_release: "Clearance approved — the employee can release the vehicle",
   hold_release: "Clearance on hold — sent back to the employee",
   resubmit_release: "Resubmitted for clearance",
@@ -120,6 +118,8 @@ const SUCCESS: Partial<Record<ActionId, string>> = {
   approve_change: "Order change approved and applied",
   confirm_stock_found: "Stock found — the employee is notified",
   confirm_stock_not_found: "Stock not found — the employee is notified",
+  pass_inspection: "Inspection passed — the employee is notified",
+  fail_inspection: "Inspection failed — blocking exception sent to the employee",
   reject_change: "Order change returned",
 };
 
@@ -195,6 +195,180 @@ function Sub({ title, icon, action, children }: { title?: string; icon?: ReactNo
   );
 }
 
+
+/**
+ * The price breakdown, the same in Pricing & PO (amounts editable) and everywhere
+ * else (read-only): fixed items, one total worked out by `breakdownOf`
+ * (subtotal, GST 15%, PO total — exact to the cent, as on the PO).
+ */
+function PriceBreakdownCard({
+  items,
+  breakdown,
+  threshold,
+  fixedCodes,
+  onAmount,
+  onLabel,
+  onRemove,
+  onAdd,
+}: {
+  items: { code: string; label: string; amount: string }[];
+  breakdown: { subtotal: number; gst: number; total: number };
+  threshold: number;
+  /** Editable mode: items already on the order — amount only; everything else was just added. */
+  fixedCodes?: Set<string>;
+  onAmount?: (index: number, amount: string) => void;
+  onLabel?: (index: number, label: string) => void;
+  onRemove?: (index: number) => void;
+  onAdd?: () => void;
+}) {
+  return (
+    <div className="px-5 py-5 sm:px-7 sm:py-6">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h4 className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">Price breakdown</h4>
+        <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11.5px] font-medium text-ink-600 tabular-nums">{items.length} items</span>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
+        <div className="flex items-center justify-between gap-4 border-b border-slate-200 bg-slate-50/80 px-4 py-2 text-[11px] font-semibold tracking-[0.06em] text-ink-400 uppercase sm:px-5">
+          <span>Item</span>
+          <span className={cn("w-40 text-right", onRemove && "mr-12")}>Amount</span>
+        </div>
+        <ul className="divide-y divide-slate-100">
+          {items.map((c, i) => {
+            const off = c.amount !== "" && isOverride(c.code, Number(c.amount) || 0, threshold);
+            // Just added in this session (not saved yet): its description is typed and it can still be taken out.
+            const added = !!onAmount && !!fixedCodes && !fixedCodes.has(c.code);
+            return (
+              <li key={c.code} className={cn("flex items-center justify-between gap-4 px-4 py-3 transition-colors sm:px-5", onAmount && "focus-within:bg-brand-50/30 hover:bg-slate-50/60", added && "bg-brand-50/20")}>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold tabular-nums", added ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-ink-500")}>{i + 1}</span>
+                  {added ? (
+                    <Input
+                      aria-label={`Item ${i + 1} description`}
+                      value={c.label}
+                      autoFocus={!c.label && !c.amount}
+                      placeholder="Item description, e.g. Extra cleaning"
+                      onChange={(e) => onLabel?.(i, e.target.value)}
+                      invalid={!c.label.trim() && c.amount !== ""}
+                      className="h-10 font-medium"
+                    />
+                  ) : (
+                    <p className="flex min-w-0 items-center gap-2 truncate text-[14px] font-medium text-ink-900">
+                      {c.label}
+                      {off && <Badge variant="violet">Off price list</Badge>}
+                    </p>
+                  )}
+                </div>
+                <div className="w-40 shrink-0">
+                  {onAmount ? (
+                    <Input
+                      aria-label={`${c.label} amount`}
+                      inputMode="decimal"
+                      value={c.amount}
+                      placeholder="0.00"
+                      leftIcon={<span className="text-[13px] font-medium text-ink-400">$</span>}
+                      onChange={(e) => onAmount(i, e.target.value.replace(/[^\d.]/g, ""))}
+                      className={cn("h-10 text-right font-medium text-ink-900 tabular-nums", off && "border-violet-300")}
+                    />
+                  ) : (
+                    <p className="text-right text-[14px] font-medium text-ink-900 tabular-nums">{moneyExact(Number(c.amount) || 0)}</p>
+                  )}
+                </div>
+                {onRemove && (
+                  <span className="flex w-8 shrink-0 justify-center">
+                    {added && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${c.label || `item ${i + 1}`}`}
+                        title="Remove — only items you just added, before saving"
+                        onClick={() => onRemove(i)}
+                        className="flex size-8 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    )}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {onAdd && (
+          <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
+            <button
+              type="button"
+              onClick={onAdd}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+            >
+              <Plus className="size-4" /> Add item
+            </button>
+          </div>
+        )}
+
+        <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-4 sm:px-5">
+          <dl className="ml-auto max-w-sm space-y-2 text-[13px]">
+            <div className="flex items-center justify-between">
+              <dt className="text-ink-500">Subtotal</dt>
+              <dd className="font-medium text-ink-800 tabular-nums">{moneyExact(breakdown.subtotal)}</dd>
+            </div>
+            <div className="flex items-center justify-between">
+              <dt className="text-ink-500">GST 15%</dt>
+              <dd className="font-medium text-ink-800 tabular-nums">{moneyExact(breakdown.gst)}</dd>
+            </div>
+            <div className="flex items-baseline justify-between border-t border-dashed border-slate-300 pt-3">
+              <dt className="text-[13px] font-semibold text-ink-900">
+                PO total <span className="font-normal text-ink-400">NZD</span>
+              </dt>
+              <dd className="text-[22px] font-semibold tracking-[-0.025em] text-ink-900 tabular-nums">{moneyExact(breakdown.total)}</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Release request: the payment cleared and the order moved on by itself — no request to send.
+ * The employee keeps the shipping details here (forwarder, B/L, container…), any time until release.
+ */
+function ShippingPanel({ db, order: o, user, work, run }: { db: Database; order: Order; user: SessionUser; work: boolean; run: ReturnType<typeof useWorkspace>["run"] }) {
+  const canSave = work && ACTIONS.save_shipping.roles.includes(user.role) && !!ACTIONS.save_shipping.from?.includes(o.stage);
+  const saved = laterValues(o, "employee");
+  const [values, setValues] = useState<Record<string, string>>(saved);
+  const changed = Object.keys(saved).some((k) => (values[k] ?? "").trim() !== saved[k]);
+  const cleared = db.audit.find((e) => e.orderId === o.id && e.action === ACTIONS.clear_payment.label);
+  const filled = laterFieldsFor("employee").filter((f) => saved[columnOf(f)]);
+  return (
+    <Sub>
+      <div className="mb-5 flex items-start gap-3 rounded-xl border border-sage-200 bg-sage-50/60 px-4 py-3">
+        <CircleCheck className="mt-px size-4 shrink-0 text-sage-600" />
+        <p className="text-[13px] text-sage-800">
+          <span className="font-semibold">Payment confirmed{cleared ? ` by ${userName(db, cleared.actorId)} · ${dateTime(cleared.at)}` : ""}.</span>{" "}
+          {o.highRisk ? "Highest risk — sent to the Checker for release clearance automatically." : "Moved to Ready for release automatically — no request needed."}
+        </p>
+      </div>
+      {canSave ? (
+        <div className="space-y-3">
+          <LaterFieldsForm role="employee" values={values} onChange={setValues} />
+          <div className="flex justify-end">
+            <Button variant="secondary" disabled={!changed} onClick={() => run("save_shipping", o.id, { record: values }, "Shipping details saved")}>
+              Save shipping details
+            </Button>
+          </div>
+        </div>
+      ) : filled.length ? (
+        <SpecGroup title="Shipping details">
+          {filled.map((f) => (
+            <Spec key={f.key} label={f.label} value={f.options?.find((x) => x.value === saved[columnOf(f)])?.label ?? saved[columnOf(f)]} />
+          ))}
+        </SpecGroup>
+      ) : (
+        <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">No shipping details yet — the employee adds them here.</p>
+      )}
+    </Sub>
+  );
+}
 
 /** One line of a spec sheet: quiet label on the left, value on the right. */
 function Spec({ label, value, mono, prov, db, createdAt, dense }: { label: string; value: ReactNode; mono?: boolean; prov?: Provenance; db?: Database; createdAt?: string; dense?: boolean }) {
@@ -391,11 +565,13 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const [input, setInput] = useState("");
   /** Shipping (employee) or inspection (checker) fields filled on this step. */
   const [recordInput, setRecordInput] = useState<Record<string, string>>({});
+  /** Generate PO ran (one click): its success screen. */
+  const [poSent, setPoSent] = useState<FlowCopy | null>(null);
   const [resolving, setResolving] = useState<OrderException | null>(null);
   const [note, setNote] = useState("");
-  // Price & PO › Pricing: the price breakdown is edited inline and saved with "Generate PO".
-  // Shown as a read-only list first; "Edit" turns the lines into inputs.
-  const [priceEditing, setPriceEditing] = useState(false);
+  // Price & PO › Pricing: the existing items are fixed (no role removes or renames them) — only each amount is
+  // entered. New items can be added; until saved, an added item can still be taken out again.
+  // Saved with "Save draft" or "Generate PO".
   const [priceDraft, setPriceDraft] = useState<{ code: string; label: string; amount: string }[]>(() =>
     (o.charges.length ? o.charges : catalogueCharges()).map((c) => ({ code: c.code, label: c.label, amount: String(c.amount) })),
   );
@@ -404,24 +580,23 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const [payAmount, setPayAmount] = useState("");
   const [payRef, setPayRef] = useState("");
-  const [dueDays, setDueDays] = useState<number>(DEFAULT_TERMS);
-  const [fundsChecked, setFundsChecked] = useState(false);
-  const [viewingDoc, setViewingDoc] = useState<Evidence | null>(null);
-  const canViewEvidence = can(user.role, "evidence.view");
   const canEditDetails = work && can(user.role, "orders.edit") && o.stage !== "released";
   const p = (field: string) => ({ prov: provenanceOf(o, field), db, createdAt: o.createdAt });
   const threshold = db.settings.overrideThresholdPct;
   const canEditCharges = work && ACTIONS.edit_charges.roles.includes(user.role) && !!ACTIONS.edit_charges.from?.includes(o.stage);
 
   const draftCharges = priceDraft.map((c) => ({ code: c.code, label: c.label.trim(), amount: Number(c.amount) || 0 }));
+  /** Items already on the order (or the price list, for a new breakdown): fixed — amount only. */
+  const fixedCodes = new Set((o.charges.length ? o.charges : catalogueCharges()).map((c) => c.code));
   const draftBreakdown = chargesOnlyBreakdown({ ...o, charges: draftCharges });
-  const draftChanged = draftCharges.length !== o.charges.length || draftCharges.some((c, i) => o.charges[i]?.code !== c.code || o.charges[i]?.amount !== c.amount);
+  const draftChanged =
+    draftCharges.length !== o.charges.length || draftCharges.some((c, i) => o.charges[i]?.code !== c.code || o.charges[i]?.amount !== c.amount || o.charges[i]?.label !== c.label);
 
   /** Save the inline breakdown (only when it changed). Returns false if saving failed. */
   function savePriceDraft(quiet = false) {
     if (!draftChanged) return true;
     if (priceDraft.some((c) => !c.label.trim())) {
-      toast.error("Add a description", "Every item in the price breakdown needs a description.");
+      toast.error("Add a description", "Every added item needs a description.");
       return false;
     }
     const changed = draftCharges.filter((c) => isOverride(c.code, c.amount, threshold)).map((c) => c.label);
@@ -438,25 +613,43 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const events = db.audit.filter((e) => e.orderId === o.id);
   const next = nextStep(o);
   const releaseGate = (o.stage === "payment_cleared" || o.stage === "clearance" || o.stage === "clearance_hold") && blockers.length > 0;
-  const subtotal = o.charges.reduce((s, c) => s + c.amount, 0);
   const st = statusOf(o);
   // Tabs follow the order: they open on the current step, and move on when it does.
-  const [pick, setPick] = useState<{ step: number; from: number } | null>(null);
+  const [pick, setPick] = useState<{ tab: number; from: string } | null>(null);
   // Price & PO (Draft or Pricing, nothing blocking): only the price breakdown — no order tabs, banners or exceptions.
   const pricingView = canEditCharges && blockingExceptions(db, o.id).length === 0;
-  const sel = pricingView ? 1 : pick && pick.from === st.step ? pick.step : st.step;
-  const pickStep = (i: number) => setPick({ step: i, from: st.step });
-  const isCurrent = pricingView || sel === st.step;
-  const stepDone = sel < st.step || o.stage === "released";
+  // One lifecycle for every role (see ORDER_TABS); the status shows under the tab.
+  const tabs = ORDER_TABS;
+  const curTab = currentTab(tabs, o);
+  const selTab = pricingView ? Math.max(0, tabs.findIndex((t) => t.statuses.includes("pricing"))) : pick && pick.from === st.key ? pick.tab : curTab;
+  // Which step's details to show (0 Order … 4 Release) for the selected tab.
+  const sel = pricingView ? 1 : tabStep(tabs[selTab], o);
+  const pickStep = (i: number) => setPick({ tab: i, from: st.key });
+  const tabId = tabs[selTab].id;
+  /** Payment tab for anyone but Finance: read-only, no footer actions. */
+  const paymentWatchOnly = tabId === "payment" && user.role !== "finance";
+  const releaseIdx = tabs.findIndex((t) => t.id === "release");
+  // Release request is passed through automatically; Clearance only happens for highest-risk orders.
+  const tabNotes: Partial<Record<number, string>> =
+    curTab > tabs.findIndex((t) => t.id === "release_request")
+      ? {
+          [tabs.findIndex((t) => t.id === "release_request")]: "Automatic",
+          ...(curTab >= releaseIdx && !db.approvals.some((a) => a.orderId === o.id && a.kind === "release") ? { [tabs.findIndex((t) => t.id === "clearance")]: "Not needed" } : {}),
+        }
+      : {};
+  const isCurrent = pricingView || selTab === curTab;
+  const stepDone = selTab < curTab || o.stage === "released";
   // Whose turn it is on the current step: yours, or the team's that holds it.
   // Order changes and stock checks wait for the checker at any stage — while one is open it's
   // the checker's decision, even though the order itself is with another team.
   const sideRequests = user.role === "checker" ? db.approvals.filter((a) => a.orderId === o.id && a.status === "pending" && a.kind !== "release") : [];
   const sideTask = sideRequests.some((a) => a.kind === "order_change")
     ? "Approve or return the requested order change."
-    : sideRequests.some((a) => a.kind === "stock_check")
-      ? "Confirm the vehicle is in stock — or mark it not found with a note."
-      : null;
+    : sideRequests.some((a) => a.kind === "inspection")
+      ? "Risk check on a highest-risk vehicle — fill the inspection, then pass or fail it."
+      : sideRequests.some((a) => a.kind === "stock_check")
+        ? "Confirm the vehicle is in stock — or mark it not found with a note."
+        : null;
   const turnChip = sideTask ? "Your decision" : st.owner === user.role ? "Your step" : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
   // Where this role works on the order, when it has something to do now.
   const workHref = actions.some((a) => !a.blocked) ? (user.role === "checker" ? `/approvals/${o.id}` : can(user.role, "queue.view") ? `/queue/${o.id}` : undefined) : undefined;
@@ -472,34 +665,47 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       toast.error("Not available", a.blocked);
       return;
     }
+    // Generate invoice and Clear payment have their own pages (too big for a modal).
+    if (a.id === "generate_invoice" || a.id === "clear_payment") {
+      router.push(`/queue/${o.id}/${a.id === "generate_invoice" ? "invoice" : "clear"}`);
+      return;
+    }
+    // Generate PO is one click: save the breakdown, send the PO to Finance, then show "PO sent to Finance".
+    if (a.id === "generate_po") {
+      if (!priceOk() || !savePriceDraft(true)) return;
+      const words = flowCopy("generate_po");
+      if (run("generate_po", o.id)) setPoSent(words);
+      return;
+    }
     if (NEEDS_INPUT[a.id] || CONFIRM_ONLY.includes(a.id) || a.id === "record_payment") {
       setInput("");
       if (a.id === "record_payment") {
         setPayAmount(String(o.invoice?.balance ?? ""));
         setPayRef("");
       }
-      if (a.id === "generate_invoice") setDueDays(DEFAULT_TERMS);
-      if (a.id === "clear_payment") setFundsChecked(false);
-      if (RECORD_STEPS.includes(a.id)) setRecordInput(laterValues(o, user.role));
+      if (RECORD_STEPS.includes(a.id)) setRecordInput(laterValues(o, user.role, INSPECTION_STEPS.includes(a.id) ? INSPECTION_FIELDS : undefined));
       setPending(a);
       return;
     }
     run(a.id, o.id, undefined, SUCCESS[a.id]);
   }
 
-  /** Review screen check before the confirmation. */
-  function reviewOk() {
-    if (pending?.id === "generate_po") {
-      if (priceDraft.some((c) => !c.label.trim())) {
-        toast.error("Add a description", "Every item in the price breakdown needs a description.");
-        return false;
-      }
-      if (draftBreakdown.total <= 0) {
-        toast.error("Set the price breakdown", "The PO total must be more than zero.");
-        return false;
-      }
+  /** The price breakdown is ready to become a PO. */
+  function priceOk() {
+    if (priceDraft.some((c) => !c.label.trim())) {
+      toast.error("Add a description", "Every added item needs a description.");
+      return false;
+    }
+    if (draftBreakdown.total <= 0) {
+      toast.error("Set the price breakdown", "The PO total must be more than zero.");
+      return false;
     }
     return true;
+  }
+
+  /** Review screen check before the confirmation. */
+  function reviewOk() {
+    return pending?.id === "generate_po" ? priceOk() : true;
   }
 
   /** Final confirmation: perform the step. The success screen replaces the toast. */
@@ -509,9 +715,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
     const payload =
       pending.id === "record_payment"
         ? { amount: Number(payAmount), reference: payRef.trim(), reason: input.trim() || undefined }
-        : pending.id === "generate_invoice"
-          ? { dueDays, reason: input.trim() || undefined }
-          : RECORD_STEPS.includes(pending.id)
+        : RECORD_STEPS.includes(pending.id)
             ? { reason: input.trim() || undefined, record: recordInput }
             : input.trim()
               ? { reason: input.trim() }
@@ -521,7 +725,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
   /** Confirmation + success words for each step (shared with Invoices & payments and Approvals). */
   const flowCopy = (id: ActionId) =>
-    stepCopy(id, o, { total: draftBreakdown.total, lines: draftBreakdown.lines.length, amount: Number(payAmount) || 0, reference: payRef, reason: input, dueDays });
+    stepCopy(id, o, { total: draftBreakdown.total, lines: draftBreakdown.lines.length, amount: Number(payAmount) || 0, reference: payRef, reason: input });
 
   function resolve() {
     if (resolving && run("resolve_exception", o.id, { exceptionId: resolving.id, reason: note.trim() }, "Exception resolved")) {
@@ -567,8 +771,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       {queueGroup ? (
         <QueueOrderCard group={queueGroup} order={o} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
       ) : (
-        <section aria-label="Order progress" className={cn(cardSurface, "px-2 pt-4 hover:translate-y-0 sm:px-4")}>
-          <OrderStepper order={o} blocked={releaseGate || o.stage === "clearance_hold" || st.key === "payment_hold" || (o.stage === "draft" && blockers.length > 0)} selected={sel} onSelect={pickStep} />
+        <section aria-label="Order progress" className={cn(cardSurface, "p-2 hover:translate-y-0")}>
+          <OrderStepper order={o} blocked={releaseGate || o.stage === "clearance_hold" || st.key === "payment_hold" || (o.stage === "draft" && blockers.length > 0)} tabs={tabs} current={curTab} selected={selTab} onSelect={pickStep} notes={tabNotes} />
         </section>
       )}
 
@@ -576,7 +780,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         {/* The selected step: its details, and its action when it is the current step */}
         <div className="min-w-0">
           <motion.section
-            key={sel}
+            key={selTab}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, ease: "easeOut" }}
@@ -597,7 +801,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               >
                 {STEP_ICON[sel]}
               </span>
-              <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">{STATUS_STEPS[sel]}</h3>
+              <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">{tabs[selTab].label}</h3>
               {stepDone ? (
                 <Badge variant="success" icon={<CircleCheck />}>
                   Done
@@ -621,13 +825,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   </span>
                   <div>
                     <p className="text-sm font-medium text-red-700">{releaseGate ? "Release clearance blocked" : "Progress blocked"}</p>
-                    <ul className="mt-0.5 space-y-0.5 text-[13px] text-red-600/90">
-                      {blockers.map((b) => (
-                        <li key={b.id}>
-                          {b.reason} · owner {ROLE_LABELS[b.ownerRole]}
-                        </li>
-                      ))}
-                    </ul>
+                    <p className="mt-0.5 text-[13px] text-red-600/90">
+                      {blockers.length} blocking exception{blockers.length === 1 ? "" : "s"} · with {[...new Set(blockers.map((b) => ROLE_LABELS[b.ownerRole]))].join(", ")} — see Exceptions below
+                    </p>
                   </div>
                 </motion.div>
               )}
@@ -635,6 +835,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               <PendingChangeBanner db={db} order={o} user={user} readOnly={!work} onDecide={(approve) => start({ id: approve ? "approve_change" : "reject_change", label: approve ? "Approve order change" : "Return order change", blocked: null })} />
               <ClearanceHoldBanner db={db} order={o} />
               <PaymentHoldBanner db={db} order={o} />
+              <RiskInspectionBanner db={db} order={o} />
               <StockCheckBanner db={db} order={o} />
               </div>
             )}
@@ -645,25 +846,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   <li key={e.id} className={cn("rounded-xl border p-3", e.status === "open" ? (e.blocking ? "border-red-200 bg-red-50/50" : "border-amber-200 bg-amber-50/40") : "border-slate-200 bg-slate-50/60")}>
                     <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
                     {e.resolution && <p className="text-caption mt-1">Resolved: {e.resolution}</p>}
-                    {(e.evidenceIds?.length ?? 0) > 0 && (
-                      <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-sage-700">
-                        <FileCheck2 className="size-3.5" />
-                        {(o.evidence ?? [])
-                          .filter((x) => e.evidenceIds!.includes(x.id))
-                          .map((x) =>
-                            canViewEvidence ? (
-                              <button key={x.id} type="button" onClick={() => setViewingDoc(x)} className="underline decoration-sage-300 underline-offset-2 hover:text-sage-800" title="Open document">
-                                {x.fileName}
-                              </button>
-                            ) : (
-                              <span key={x.id}>{x.fileName}</span>
-                            ),
-                          )}
-                      </p>
-                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <Badge variant="neutral">{EXCEPTION_TYPE_LABEL[e.type]}</Badge>
                       <SeverityBadge severity={e.severity} />
+                      <Badge variant="neutral">Owner · {ROLE_LABELS[e.ownerRole]}</Badge>
                       {e.status === "resolved" ? <Badge variant="success">Resolved</Badge> : e.blocking && <Badge variant="danger">Blocking</Badge>}
                       {work && e.status === "open" && user.role === e.ownerRole && (
                         <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setResolving(e)}>
@@ -725,18 +911,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 {/* Source-record details (agent, B/L, inspection…) */}
                 <RecordCard record={o.record} />
 
-                {/* Evidence */}
-                <InfoCard
-                  className="lg:col-span-2"
-                  icon={<FileCheck2 />}
-                  title="Evidence"
-                  action={<Badge variant={(o.evidence?.length ?? 0) > 0 ? "success" : "neutral"}>{o.evidence?.length ?? 0} {(o.evidence?.length ?? 0) === 1 ? "document" : "documents"}</Badge>}
-                >
-                  <EvidenceList db={db} order={o} user={user} run={run} readOnly={!work} />
-                </InfoCard>
-
                 {/* Activity */}
-                <InfoCard icon={<ScrollText />} title="Activity">
+                <InfoCard className="lg:col-span-3" icon={<ScrollText />} title="Activity">
                   <ol className="relative space-y-3 before:absolute before:top-1.5 before:bottom-1.5 before:left-[5px] before:w-px before:bg-slate-200">
                     {events.slice(0, 6).map((ev, i) => (
                       <li key={ev.id} className="relative flex gap-3 pl-5">
@@ -760,152 +936,31 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </div>
             )}
 
-            {sel === 1 && canEditCharges && !priceEditing && (
-              <Sub
-                title="Price breakdown"
-                action={
-                  <Button size="sm" variant="secondary" leftIcon={<PencilLine />} onClick={() => setPriceEditing(true)}>
-                    Edit
-                  </Button>
-                }
-              >
-                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {priceDraft.map((c, i) => (
-                    <li key={c.code} className="flex items-baseline justify-between gap-4 px-4 py-3">
-                      <span className={cn("min-w-0 truncate text-[14px]", c.label.trim() ? "text-ink-800" : "text-ink-400 italic")}>{c.label.trim() || `Item ${i + 1} — no description`}</span>
-                      <span className="shrink-0 text-[14px] font-medium text-ink-900 tabular-nums">{moneyExact(Number(c.amount) || 0)}</span>
-                    </li>
-                  ))}
-                  {priceDraft.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-ink-400">No items yet — press Edit to add the price breakdown.</li>}
-                </ul>
-                <dl className="mt-4 ml-auto max-w-xs space-y-1 text-[13px]">
-                  <div className="flex justify-between">
-                    <dt className="text-ink-400">Subtotal</dt>
-                    <dd className="text-ink-700 tabular-nums">{moneyExact(draftBreakdown.subtotal)}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-ink-400">GST 15%</dt>
-                    <dd className="text-ink-700 tabular-nums">{moneyExact(draftBreakdown.gst)}</dd>
-                  </div>
-                  <div className="flex justify-between border-t border-slate-200 pt-2">
-                    <dt className="font-medium text-ink-800">PO total (NZD)</dt>
-                    <dd className="text-[18px] font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{moneyExact(draftBreakdown.total)}</dd>
-                  </div>
-                </dl>
-              </Sub>
+            {sel === 1 && canEditCharges && (
+              <PriceBreakdownCard
+                items={priceDraft}
+                breakdown={draftBreakdown}
+                threshold={threshold}
+                fixedCodes={fixedCodes}
+                onAmount={(i, amount) => setPriceDraft(priceDraft.map((x, j) => (j === i ? { ...x, amount } : x)))}
+                onLabel={(i, label) => setPriceDraft(priceDraft.map((x, j) => (j === i ? { ...x, label } : x)))}
+                onRemove={(i) => setPriceDraft(priceDraft.filter((_, j) => j !== i))}
+                onAdd={() => setPriceDraft([...priceDraft, { code: `ITEM-${Date.now().toString(36).toUpperCase()}`, label: "", amount: "" }])}
+              />
             )}
 
-            {sel === 1 && canEditCharges && priceEditing && (
-              <Sub
-                title="Price breakdown"
-                action={
-                  <Button size="sm" variant="secondary" leftIcon={<Check />} onClick={() => setPriceEditing(false)}>
-                    Done
-                  </Button>
-                }
-              >
-                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {priceDraft.map((c, i) => {
-                    const setLine = (patch: Partial<(typeof priceDraft)[number]>) => setPriceDraft(priceDraft.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-                    return (
-                      <li key={c.code} className="flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
-                        <div className="min-w-0 flex-1">
-                          <Input
-                            aria-label={`Item ${i + 1} description`}
-                            value={c.label}
-                            placeholder="Item description"
-                            onChange={(e) => setLine({ label: e.target.value })}
-                            className="font-medium"
-                          />
-                        </div>
-                        <div className="w-32 shrink-0 sm:w-36">
-                          <Input
-                            aria-label={`${c.label || `Item ${i + 1}`} amount`}
-                            inputMode="decimal"
-                            value={c.amount}
-                            placeholder="0"
-                            leftIcon={<span className="text-[13px] font-medium">$</span>}
-                            onChange={(e) => setLine({ amount: e.target.value.replace(/[^\d.]/g, "") })}
-                            className="text-right tabular-nums"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${c.label || `item ${i + 1}`}`}
-                          onClick={() => setPriceDraft(priceDraft.filter((_, j) => j !== i))}
-                          className="flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                  <li className="px-3 py-2.5 sm:px-4">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      leftIcon={<Plus />}
-                      onClick={() => setPriceDraft([...priceDraft, { code: `ITEM-${Date.now().toString(36)}`, label: "", amount: "" }])}
-                    >
-                      Add item
-                    </Button>
-                  </li>
-                </ul>
-                <dl className="mt-4 ml-auto max-w-xs space-y-1 text-[13px]">
-                  <div className="flex justify-between">
-                    <dt className="text-ink-400">Subtotal</dt>
-                    <dd className="text-ink-700 tabular-nums">{moneyExact(draftBreakdown.subtotal)}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-ink-400">GST 15%</dt>
-                    <dd className="text-ink-700 tabular-nums">{moneyExact(draftBreakdown.gst)}</dd>
-                  </div>
-                  <div className="flex justify-between border-t border-slate-200 pt-2">
-                    <dt className="font-medium text-ink-800">PO total (NZD)</dt>
-                    <dd className="text-[18px] font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{moneyExact(draftBreakdown.total)}</dd>
-                  </div>
-                </dl>
-              </Sub>
-            )}
-
-            {sel === 1 && !canEditCharges && (
-              <Sub action={o.charges.some((c) => c.overridden) ? <Badge variant="violet">Off price list</Badge> : o.charges.length ? <Badge variant="success">Price list rates</Badge> : null}>
-                {o.charges.length === 0 ? (
-                  <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">The price breakdown is set in Price & PO.</p>
-                ) : (
-                  <div className="-mx-5 sm:-mx-7">
-                    <table className="w-full text-sm">
-                      <tbody className="divide-y divide-slate-100">
-                        {o.charges.map((c) => (
-                          <tr key={c.code}>
-                            <td className="px-4 py-3 sm:px-6">
-                              <span className="mr-2.5 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-500">{c.code}</span>
-                              <span className="text-ink-700">{c.label}</span>
-                              {c.overridden && <Badge variant="violet" className="ml-2">Off price list</Badge>}
-                            </td>
-                            <td className="px-4 py-3 text-right text-ink-800 tabular-nums sm:px-6">{money(c.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot className="border-t border-slate-200 text-[13px]">
-                        <tr>
-                          <td className="px-4 pt-3.5 text-ink-400 sm:px-6">Subtotal</td>
-                          <td className="px-4 pt-3.5 text-right text-ink-700 tabular-nums sm:px-6">{money(subtotal)}</td>
-                        </tr>
-                        <tr>
-                          <td className="px-4 py-1 text-ink-400 sm:px-6">GST 15%</td>
-                          <td className="px-4 py-1 text-right text-ink-700 tabular-nums sm:px-6">{money(subtotal * GST)}</td>
-                        </tr>
-                        <tr>
-                          <td className="px-4 pt-2 text-[13.5px] font-medium text-ink-800 sm:px-6">Total (NZD)</td>
-                          <td className="px-4 pt-2 text-right text-[20px] font-medium tracking-[-0.02em] text-ink-900 tabular-nums sm:px-6">{money(subtotal * (1 + GST))}</td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                )}
-              </Sub>
-            )}
+            {/* Read-only: the same card as Price & PO, showing what the PO was generated with. */}
+            {sel === 1 && !canEditCharges &&
+              (o.charges.length === 0 && !o.billing?.po ? (
+                <Sub>
+                  <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">The price breakdown is set in Pricing &amp; PO.</p>
+                </Sub>
+              ) : (
+                (() => {
+                  const b = o.billing?.po?.breakdown ?? chargesOnlyBreakdown(o);
+                  return <PriceBreakdownCard items={b.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={b} threshold={threshold} />;
+                })()
+              ))}
 
             {sel === 2 && (
               <Sub>
@@ -914,7 +969,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </Sub>
             )}
 
-            {sel === 3 && (
+            {tabId === "release_request" && <ShippingPanel db={db} order={o} user={user} work={work} run={run} />}
+
+            {sel === 3 && tabId === "clearance" && (
               <Sub>
                 <SpecGroup>
                   <Spec label="Payment" value={<PaymentBadge status={o.paymentStatus} />} />
@@ -942,11 +999,11 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </Sub>
             )}
 
-            {/* On hold: fix it right here — edit the details or attach the missing document, then resubmit. */}
-            {sel === 3 && o.stage === "clearance_hold" && work && (
+            {/* On hold: fix it right here — edit the details, then resubmit. */}
+            {tabId === "clearance" && o.stage === "clearance_hold" && work && (
               <Sub
                 title="Fix and resubmit"
-                icon={<FileCheck2 />}
+                icon={<PencilLine />}
                 action={
                   canEditDetails ? (
                     <Button size="sm" variant="secondary" leftIcon={<PencilLine />} onClick={() => router.push(`/orders/${o.id}/edit${work ? "?back=queue" : ""}`)}>
@@ -955,7 +1012,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   ) : undefined
                 }
               >
-                <EvidenceList db={db} order={o} user={user} run={run} />
+                <p className="text-[13px] text-ink-600">Fix what the Checker flagged — edit the order details if needed — then resubmit for clearance.</p>
               </Sub>
             )}
 
@@ -977,8 +1034,11 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                     </>
                   )}
                 </p>
+                {/* Payment is Finance's step: everyone else just sees who it's waiting for — no actions. */}
+                {!paymentWatchOnly && (
                 <div className="flex shrink-0 flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-start">
-                {canRaise && (
+                {/* Not on Price & PO (only the price breakdown and the PO) and not on Payment, for any role. */}
+                {canRaise && !(sel === 1 && canEditCharges) && tabId !== "payment" && (
                   <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
                     Raise exception
                   </Button>
@@ -995,7 +1055,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   nextRole={next.role}
                   nextText={next.text}
                   role={user.role}
-                  canEditDetails={canEditDetails}
+                  // Price & PO is only the price breakdown and the PO — no Edit details here.
+                  canEditDetails={canEditDetails && !(sel === 1 && canEditCharges)}
                   onStart={start}
                   onEdit={() => router.push(`/orders/${o.id}/edit${work ? "?back=queue" : ""}`)}
                   done={
@@ -1007,6 +1068,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   }
                 />
                 </div>
+                )}
                   </footer>
             )}
           </motion.section>
@@ -1017,25 +1079,27 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
 
 
-      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} orderId={o.id} actorId={user.id} />}
+      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} orderId={o.id} />}
 
-      {canViewEvidence && <EvidenceViewer db={db} evidence={viewingDoc} onClose={() => setViewingDoc(null)} />}
 
-      {/* Every step: review → confirm → done (see ActionFlow). */}
+      {/* Generate PO: one click, straight to "PO sent to Finance". */}
+      <ActionFlow open={!!poSent} onClose={() => setPoSent(null)} startDone title="Generate PO" description={`${o.id} · ${vehicleName(o)}`} icon={<Workflow />} reviewLabel="" copy={poSent} onConfirm={() => true}>
+        {null}
+      </ActionFlow>
+
+      {/* Every other step: review → confirm → done (see ActionFlow). */}
       <ActionFlow
         open={!!pending}
         onClose={() => setPending(null)}
         title={pending?.label ?? ""}
         description={`${o.id} · ${vehicleName(o)}`}
         icon={<Workflow />}
-        size={pending?.id === "generate_invoice" ? "2xl" : pending?.id === "generate_po" || pending?.id === "record_payment" || pending?.id === "clear_payment" || (pending && RECORD_STEPS.includes(pending.id)) ? "xl" : "md"}
+        size={pending?.id === "generate_po" || pending?.id === "record_payment" || (pending && RECORD_STEPS.includes(pending.id)) ? "xl" : "md"}
         reviewLabel={pending?.label ?? "Continue"}
-        reviewVariant={pending?.id.startsWith("reject") || pending?.id.startsWith("hold") || pending?.id === "confirm_stock_not_found" ? "danger" : pending?.id.startsWith("approve") || pending?.id === "clear_payment" ? "success" : "primary"}
+        reviewVariant={pending?.id.startsWith("reject") || pending?.id.startsWith("hold") || pending?.id === "confirm_stock_not_found" || pending?.id === "fail_inspection" ? "danger" : pending?.id.startsWith("approve") || pending?.id === "pass_inspection" ? "success" : "primary"}
         reviewDisabled={
           pending?.id === "record_payment"
             ? !(Number(payAmount) > 0) || Number(payAmount) > (o.invoice?.balance ?? 0) + 0.005 || !payRef.trim()
-            : pending?.id === "clear_payment"
-              ? !fundsChecked
               : !!need?.required && !input.trim()
         }
         onReview={reviewOk}
@@ -1043,7 +1107,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         onConfirm={confirm}
       >
         {/* The PO preview has its own "what happens next" panel. */}
-        {pending && pending.id !== "generate_po" && pending.id !== "generate_invoice" && pending.id !== "record_payment" && pending.id !== "clear_payment" && CONFIRM_TEXT[pending.id] && (
+        {pending && pending.id !== "generate_po" && pending.id !== "record_payment" && CONFIRM_TEXT[pending.id] && (
           <p className="mb-4 flex items-start gap-2.5 rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-3 text-[13px] leading-snug text-sky-900">
             <Info className="mt-px size-4 shrink-0 text-sky-600" />
             {CONFIRM_TEXT[pending.id]}
@@ -1053,7 +1117,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           <PaymentReview db={db} order={o} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} note={input} onNote={setInput} />
         ) : need ? (
           <div className="space-y-4">
-          {pending && RECORD_STEPS.includes(pending.id) && <LaterFieldsForm role="employee" values={recordInput} onChange={setRecordInput} />}
+          {pending && RECORD_STEPS.includes(pending.id) && (
+            <LaterFieldsForm role={INSPECTION_STEPS.includes(pending.id) ? "checker" : "employee"} only={INSPECTION_STEPS.includes(pending.id) ? INSPECTION_FIELDS : undefined} values={recordInput} onChange={setRecordInput} />
+          )}
           <Field
             label={need.field}
             required={need.required}
@@ -1062,18 +1128,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             <Textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder={need.placeholder} />
           </Field>
           </div>
-        ) : pending?.id === "clear_payment" ? (
-          <ClearPaymentReview db={db} order={o} fundsChecked={fundsChecked} onFundsChecked={setFundsChecked} note={input} onNote={setInput} />
-        ) : pending?.id === "generate_invoice" ? (
-          <InvoicePreview
-            order={o}
-            breakdown={o.billing?.po?.breakdown ?? chargesOnlyBreakdown(o)}
-            invoiceNo={invoiceNoFor(o.id)}
-            dueDays={dueDays}
-            onDueDays={setDueDays}
-            comment={input}
-            onComment={setInput}
-          />
         ) : pending?.id === "generate_po" ? (
           <PoPreview order={o} breakdown={canEditCharges ? draftBreakdown : chargesOnlyBreakdown(o)} by={userName(db, user.id)} comment={input} onComment={setInput} />
         ) : (
@@ -1086,7 +1140,12 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </ul>
             )}
             {pending && RECORD_STEPS.includes(pending.id) && (
-              <LaterFieldsForm role={pending.id === "approve_release" ? "checker" : "employee"} values={recordInput} onChange={setRecordInput} />
+              <LaterFieldsForm
+                role={pending.id === "approve_release" || INSPECTION_STEPS.includes(pending.id) ? "checker" : "employee"}
+                only={INSPECTION_STEPS.includes(pending.id) ? INSPECTION_FIELDS : undefined}
+                values={recordInput}
+                onChange={setRecordInput}
+              />
             )}
             <Field label="Comment (optional)" hint="Recorded in the audit trail with your name and the time.">
               <Textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Anything the team should know?" />

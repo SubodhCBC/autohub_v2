@@ -3,7 +3,7 @@
 import { AlertTriangle, ArrowRight, BadgeCheck, CalendarClock, CircleCheck, Hash, Landmark, ReceiptText } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Field, Input, Textarea } from "@/components/ui/FormControls";
-import { ISSUER, invoiceDueAt, quotesPo } from "@/domain/pricing";
+import { invoiceDueAt, quotesPo } from "@/domain/pricing";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, moneyExact } from "@/lib/format";
 import { useNow } from "@/hooks/useWorkspace";
@@ -60,7 +60,7 @@ export function PaymentReview({
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
       {/* The invoice being paid */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
         <div className="h-1 bg-brand-600" />
@@ -79,7 +79,8 @@ export function PaymentReview({
 
         <div className="space-y-4 px-5 py-4 text-[13px]">
           <div>
-            <p className="font-bold text-ink-900">{o.customer.name}</p>
+            {/* Billed to the document consignee when one is set (as on the invoice), else the buyer. */}
+            <p className="font-bold text-ink-900">{o.record?.["DOCUMENT CONSIGNEE NAME"] || o.customer.name}</p>
             <p className="text-ink-500">
               {vehicleName(o)} · <span className="font-mono text-[12px]">{o.vehicle.vin}</span>
             </p>
@@ -99,12 +100,7 @@ export function PaymentReview({
             )}
           </div>
 
-          <dl className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-slate-200 px-3.5 py-3">
-              <dt className="text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Pay into</dt>
-              <dd className="mt-1 font-semibold text-ink-900">{ISSUER.bank.name}</dd>
-              <dd className="font-mono text-[11.5px] text-ink-500">{ISSUER.bank.account}</dd>
-            </div>
+          <dl>
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-3">
               <dt className="text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Reference to match</dt>
               <dd className="mt-1 font-mono text-[13px] font-bold text-brand-600">{poRef}</dd>
@@ -168,7 +164,7 @@ export function PaymentReview({
 
           <div className="mt-5">
             <Field label="Payment reference" required hint={refMatches ? undefined : `Bank or remittance reference — usually quotes ${poRef}.`}>
-              <Input leftIcon={<Hash />} value={reference} onChange={(e) => onReference(e.target.value)} placeholder={`e.g. ANZ-TT-554210 ${poRef}`} />
+              <Input leftIcon={<Hash />} value={reference} onChange={(e) => onReference(e.target.value)} placeholder={`e.g. TT-554210 ${poRef}`} />
             </Field>
             {ref && (
               <p className={cn("mt-1.5 flex items-center gap-1.5 text-[12px] font-medium", refMatches ? "text-sage-700" : "text-amber-700")}>
@@ -208,7 +204,7 @@ export function PaymentReview({
               <p className="text-ink-500">
                 {full ? (
                   <>
-                    Moves to <span className="font-semibold text-ink-700">Clear payment</span> <ArrowRight className="inline size-3" /> you verify it, then the employee requests the release.
+                    Moves to <span className="font-semibold text-ink-700">Clear payment</span> <ArrowRight className="inline size-3" /> you verify it, then the order moves on by itself{o.highRisk ? " to the Checker (highest risk)" : " — ready for release"}.
                   </>
                 ) : n > 0 && !over ? (
                   <>

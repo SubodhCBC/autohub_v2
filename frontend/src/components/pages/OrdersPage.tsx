@@ -7,7 +7,7 @@ import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { motion } from "framer-motion";
-import { CarFront, ClipboardList, Download, FileWarning, Ship, Truck, X } from "lucide-react";
+import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Ship, Truck, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -25,12 +25,13 @@ import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { inPhase, PHASES, type Phase } from "@/domain/orders";
 import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf, type StatusKey } from "@/domain/workflow";
 import { isActive, isProcurementOrder, unpaidValue, userName, vehicleName, releasedAt } from "@/domain/selectors";
+import { ordersPageTabs } from "@/domain/queue";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order, OrderStage } from "@/types/domain";
 
-type Filter = "all" | "attention" | Phase;
+type Filter = string;
 
 /** Blocked by an exception, or on hold (payment or clearance). */
 function needsAttention(o: Order, blockedIds: Set<string>) {
@@ -58,10 +59,16 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
   const [q, setQ] = useState(params.get("q") ?? "");
   const [port, setPort] = useState("");
 
-  // Orders lists procurement orders only (released); Admin keeps the full register.
-  // Work in progress lives in the role work queues.
-  const procurementOnly = user.role !== "admin";
-  const orders = useMemo(() => (procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders), [db, procurementOnly]);
+  // Employee and Finance: the orders in their work-queue groups plus finished ones, filtered by
+  // those groups (see ordersPageTabs). Other roles: procurement orders only. Admin: the full register.
+  const pageTabs = useMemo(() => ordersPageTabs(user.role), [user.role]);
+  const tabOf = (o: Order) => pageTabs?.find((t) => t.statuses.includes(statusOf(o).key));
+  const employeeView = !!pageTabs;
+  const procurementOnly = user.role !== "admin" && !employeeView;
+  const orders = useMemo(
+    () => (pageTabs ? db.orders.filter((o) => pageTabs.some((t) => t.statuses.includes(statusOf(o).key))) : procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders),
+    [db, procurementOnly, pageTabs],
+  );
 
   const blockedIds = useMemo(
     () => new Set(db.exceptions.filter((e) => e.status === "open" && e.blocking).map((e) => e.orderId)),
@@ -75,7 +82,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((o) => (stageParam ? o.stage === stageParam : true))
       .filter((o) =>
-        filter === "all" ? true : filter === "attention" ? needsAttention(o, blockedIds) : inPhase(o, filter),
+        filter === "all" ? true : filter === "attention" ? needsAttention(o, blockedIds) : employeeView ? tabOf(o)?.id === filter : inPhase(o, filter as Phase),
       )
       .filter((o) => !status || statusOf(o).key === status)
       .filter((o) => !port || o.voyage.destinationPort === port)
@@ -84,10 +91,18 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           !term ||
           [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.voyage.vessel, o.invoice?.invoiceNo].some((v) => v?.toLowerCase().includes(term)),
       );
-  }, [orders, filter, q, port, status, stageParam, blockedIds]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, filter, q, port, status, stageParam, blockedIds, employeeView, pageTabs]);
   const paged = usePaged(rows);
 
-  const count = (f: Filter) => (f === "all" ? orders.length : f === "attention" ? orders.filter((o) => needsAttention(o, blockedIds)).length : orders.filter((o) => inPhase(o, f)).length);
+  const count = (f: Filter) =>
+    f === "all"
+      ? orders.length
+      : f === "attention"
+        ? orders.filter((o) => needsAttention(o, blockedIds)).length
+        : employeeView
+          ? orders.filter((o) => tabOf(o)?.id === f).length
+          : orders.filter((o) => inPhase(o, f as Phase)).length;
 
   const active = orders.filter(isActive);
   const atSea = active.filter((o) => !o.voyage.arrivedAt).length;
@@ -124,7 +139,21 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       />
 
       <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        {procurementOnly ? (
+        {user.role === "finance" ? (
+          <>
+            <StatCard label="Generate invoice" value={count("invoice")} icon={<ClipboardList />} tone="brand" />
+            <StatCard label="Awaiting payment" value={count("payment")} icon={<Clock3 />} tone="neutral" />
+            <StatCard label="Clear payment" value={count("clear")} icon={<CircleDollarSign />} tone="neutral" />
+            <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
+          </>
+        ) : employeeView ? (
+          <>
+            <StatCard label="Awaiting payment" value={count("payment")} icon={<Clock3 />} tone="neutral" />
+            <StatCard label="Ready for release" value={count("ready")} icon={<CircleDollarSign />} tone="brand" />
+            <StatCard label="Awaiting checker" value={count("checker")} icon={<Hourglass />} tone="neutral" />
+            <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
+          </>
+        ) : procurementOnly ? (
           <>
             <StatCard label="Procurement orders" value={orders.length} icon={<ClipboardList />} tone="neutral" />
             <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
@@ -157,7 +186,20 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
             </div>
             <div className="flex flex-col gap-2 sm:flex-row lg:ml-auto">
               {/* Released orders have no further steps, so the step filter only makes sense on the full register. */}
-              {!procurementOnly && (
+              {employeeView && (
+                <StatusTabs
+                  value={filter}
+                  onChange={(v) => {
+                    setFilter(v);
+                    paged.setPage(1);
+                  }}
+                  items={[
+                    { value: "all" as Filter, label: "All", count: count("all") },
+                    ...(pageTabs ?? []).map((t) => ({ value: t.id as Filter, label: t.label, count: count(t.id) })),
+                  ]}
+                />
+              )}
+              {!procurementOnly && !employeeView && (
                 <StatusTabs
                   value={filter}
                   onChange={(v) => {
@@ -171,7 +213,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                   ]}
                 />
               )}
-              {!procurementOnly && <Select
+              {!procurementOnly && !employeeView && <Select
                 aria-label="Status"
                 className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-48"
                 value={status}
@@ -205,7 +247,11 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
         {firstRun ? (
-          <EmptyState icon={<CarFront />} title={procurementOnly ? "No procurement orders yet" : "No orders yet"} description={procurementOnly ? "An order shows up here once its vehicle is released." : "Orders you create or upload show up here."} />
+          <EmptyState
+            icon={<CarFront />}
+            title={procurementOnly ? "No procurement orders yet" : "No orders yet"}
+            description={procurementOnly ? "An order shows up here once its vehicle is released." : user.role === "finance" ? "An order shows up here once the employee sends its PO." : employeeView ? "An order shows up here once its PO is generated." : "Orders you create or upload show up here."}
+          />
         ) : paged.items.length === 0 ? (
           <EmptyState icon={<CarFront />} title="No orders found" description="Try a different filter or search term." />
         ) : (

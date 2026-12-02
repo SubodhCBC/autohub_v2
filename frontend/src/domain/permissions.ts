@@ -16,10 +16,6 @@
  *                  generates the PO, requests and performs the release.
  * - Finance:       checks and clears payments (ledger + invoice), reconciliation.
  * - Checker:       release clearance (approve / put on hold) and order-change sign-off.
- *
- * Evidence documents: every role can open them (`evidence.view`) — checkers
- * need them to sign off releases, finance for billing and remittances, admin
- * for oversight. Only employees and finance attach them (`attach_evidence`).
  */
 import type { Role } from "@/types/auth";
 
@@ -32,7 +28,6 @@ export type Permission =
   | "orders.import"
   | "orders.export"
   | "exceptions.view"
-  | "evidence.view"
   | "approvals.view"
   | "approvals.decide"
   | "finance.view"
@@ -52,7 +47,6 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "orders.view",
     "orders.export",
     "exceptions.view",
-    "evidence.view",
     "approvals.view",
     "finance.view",
     "finance.export",
@@ -64,14 +58,13 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "rules.manage",
     "integrations.manage",
   ],
-  employee: ["dashboard.view", "queue.view", "orders.view", "orders.capture", "orders.edit", "orders.import", "orders.export", "exceptions.view", "evidence.view", "audit.view", "audit.export"],
+  employee: ["dashboard.view", "queue.view", "orders.view", "orders.capture", "orders.edit", "orders.import", "orders.export", "exceptions.view", "audit.view", "audit.export"],
   finance: [
     "dashboard.view",
     "queue.view",
     "orders.view",
     "orders.export",
     "exceptions.view",
-    "evidence.view",
     "finance.view",
     "finance.export",
     "reconciliation.view",
@@ -80,7 +73,7 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "audit.view",
     "audit.export",
   ],
-  checker: ["dashboard.view", "orders.view", "orders.export", "exceptions.view", "evidence.view", "approvals.view", "approvals.decide", "audit.view", "audit.export"],
+  checker: ["dashboard.view", "orders.view", "orders.export", "exceptions.view", "approvals.view", "approvals.decide", "audit.view", "audit.export"],
 };
 
 export function can(role: Role | undefined, permission: Permission): boolean {

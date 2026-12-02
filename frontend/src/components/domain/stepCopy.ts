@@ -89,9 +89,11 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
       const paid = (o.invoice?.payments ?? []).reduce((s, p) => s + p.amount, 0);
       return {
         title: `Clear the payment for ${o.id}?`,
-        body: "You confirm the payment is verified. The ledger is updated and the employee is told to request the release.",
+        body: o.highRisk
+          ? "You confirm the payment is verified. The ledger is updated and the order goes to the Checker for release clearance (highest risk)."
+          : "You confirm the payment is verified. The ledger is updated and the order is ready for release.",
         cta: "Clear payment",
-        to: "Employee team",
+        to: o.highRisk ? "Checker" : "Employee team",
         tone: "success",
         facts: [
           { label: "Invoice", value: o.invoice?.invoiceNo ?? "—" },
@@ -99,15 +101,13 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
           { label: "Payments", value: o.invoice?.payments?.length ?? 0 },
         ],
         doneTitle: "Payment cleared",
-        doneBody: `${o.id} is paid and cleared. The employee has been asked to request the release.`,
+        doneBody: o.highRisk ? `${o.id} is paid and cleared, and is now with the Checker for release clearance.` : `${o.id} is paid and cleared, and ready for release.`,
       };
     }
     case "hold_payment":
       return { title: "Put the payment on hold?", body: "Nothing moves on this order until Finance resumes the payment.", cta: "Put on hold", tone: "danger", facts: [{ label: "Purchase order", value: po }, { label: "Reason", value: reason }], doneTitle: "Payment on hold", doneBody: `${o.id} is on hold in Finance. Resume it once it's sorted out.` };
     case "resume_payment":
       return { title: "Resume the payment?", body: "The hold is lifted and the order goes back to where it was with Finance.", cta: "Resume payment", facts: [{ label: "Purchase order", value: po }, { label: "Outstanding", value: moneyExact(balance) }], doneTitle: "Payment resumed", doneBody: balance > 0.005 ? `${po} is back in Awaiting payment.` : `${po} is back in Clear payment.` };
-    case "request_release":
-      return { title: "Send for release clearance?", body: `The Checker is asked to verify the ${v} before it's released.`, cta: "Send to Checker", to: "Checker", doneTitle: "Sent to the Checker", doneBody: `${o.id} is now under release clearance.` };
     case "approve_release":
       return { title: `Clear ${o.id} for release?`, body: "You confirm the vehicle details are verified. The employee is told to release the vehicle.", cta: "Approve clearance", to: "Employee team", tone: "success", doneTitle: "Cleared for release", doneBody: `${o.id} is cleared. The employee can now release the vehicle.` };
     case "hold_release":
@@ -124,6 +124,10 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
       return { title: "Confirm the vehicle is in stock?", body: "The employee is told the stock check passed.", cta: "Confirm stock found", to: "Employee team", tone: "success", doneTitle: "Stock found", doneBody: `${o.id} is confirmed in stock.` };
     case "confirm_stock_not_found":
       return { title: "Mark the vehicle as not found?", body: "The employee is told the stock check failed, with your note.", cta: "Mark not found", to: "Employee team", tone: "danger", facts: [{ label: "Note", value: reason }], doneTitle: "Stock not found", doneBody: `The employee has been told about ${o.id}.` };
+    case "pass_inspection":
+      return { title: "Pass the inspection?", body: "The inspection details are saved on the order and the employee is told it passed. Generate PO is unlocked.", cta: "Pass inspection", to: "Employee team", tone: "success", doneTitle: "Inspection passed", doneBody: `${o.id} passed inspection.` };
+    case "fail_inspection":
+      return { title: "Fail the inspection?", body: "The inspection details are saved and a blocking exception goes to the employee with your note.", cta: "Fail inspection", to: "Employee team", tone: "danger", facts: [{ label: "Note", value: reason }], doneTitle: "Inspection failed", doneBody: `The employee has been told about ${o.id}.` };
     default:
       return null;
   }

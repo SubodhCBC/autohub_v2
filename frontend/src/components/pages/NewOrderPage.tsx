@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ClipboardList, FileCheck2, FileSearch, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -11,17 +11,16 @@ import { usePortalRouter } from "@/hooks/usePortal";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
-import { EvidenceSlot, toEvidence } from "@/components/domain/EvidenceSlot";
 import { NoAccess } from "./NoAccess";
 import { BulkUpload } from "./ImportOrdersPage";
 import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
-import { buildOrderInput, CREATE_FIELDS, fieldErrors, isRequired, isYes, matchCustomer, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
+import { buildOrderInput, CREATE_FIELDS, fieldErrors, isRequired, matchCustomer, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
 import { captureOrderToPoQueue, captureOrderWithException } from "@/store/db";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { sampleOrder } from "@/mocks/sampleOrder";
 import type { SessionUser } from "@/types/auth";
-import type { Database, Evidence } from "@/types/domain";
+import type { Database } from "@/types/domain";
 
 type Mode = "manual" | "bulk";
 
@@ -48,25 +47,26 @@ export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode })
 
 /* ------------------------------------------------------------ Manual form */
 
-/** Section icons. Sections and fields follow the CSV template's column order. */
-const SECTION_ICON: Record<OrderFieldSection, ReactNode> = {
-  order: <ClipboardList />,
+/**
+ * Steps of the form: Buyer · Vehicle · Shipping, then Review. Fields follow the
+ * CSV template's column order within each step. Ref. no., AH ref. no. and Order
+ * date are filled by the system;
+ * inspection and logistics details are filled later by their role.
+ */
+const SECTIONS: OrderFieldSection[] = ["customer", "vehicle", "freight"];
+const SECTION_ICON: Partial<Record<OrderFieldSection, ReactNode>> = {
   customer: <Building2 />,
   vehicle: <CarFront />,
   freight: <Ship />,
-  inspection: <FileSearch />,
-  evidence: <FileCheck2 />,
 };
-/** Steps of the form: the sections that have fields an employee fills at creation (Inspection comes later). */
-const SECTIONS = (Object.keys(SECTION_LABEL) as OrderFieldSection[]).filter((sec) => CREATE_FIELDS.some((f) => f.section === sec));
 const CREATE_KEYS = new Set(CREATE_FIELDS.map((f) => f.key));
 /** Fields that take the full row. */
-const FULL = new Set(["notes", "stock_check", "buyer_address", "consignee_address", "vehicle_condition"]);
+const FULL = new Set(["notes", "buyer_address", "consignee_address", "vehicle_condition"]);
 const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
-const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), currency: "¥", origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND", stock_check: "no" };
+const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), currency: "¥", origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND" };
 
-type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string };
+type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string; highRisk?: boolean };
 
 /** Shown after Create order: what was created, where it went, and what to do next. */
 function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: () => void; onNew: () => void }) {
@@ -94,6 +94,7 @@ function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: 
             ["Vehicle", c.vehicle],
             ["Chassis / VIN", c.vin],
             ["Customer", c.customer],
+            ...(c.highRisk ? [["Highest risk", "Risk check sent to the Checker — Generate PO waits for it"]] : []),
             ["Next step", c.stopped ? "In Price & PO — fix the exception first, then price it and generate the PO" : "In Price & PO — set the price breakdown and generate the PO"],
           ].map(([label, value]) => (
             <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
@@ -128,16 +129,16 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const [raising, setRaising] = useState(false);
   const vessels = useMemo(() => [...new Set(db.orders.map((o) => o.voyage.vessel))].sort(), [db]);
   const [data, setData] = useState<Record<string, string>>({ ...DEFAULTS, vessel: vessels[0] ?? "" });
-  const [files, setFiles] = useState<{ export_certificate: Evidence | null; biosecurity: Evidence | null }>({ export_certificate: null, biosecurity: null });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Review › "Mark highest risk": the Checker inspects the order (maker-checker) before Generate PO. */
+  const [highRisk, setHighRisk] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
-  /** Current step: the sections (CSV order), then Review. Pricing and the PO happen in Price & PO. */
+  /** Current step: Buyer, Vehicle, Shipping, then Review. Pricing and the PO happen in Price & PO. */
   const [step, setStep] = useState(0);
   const [reached, setReached] = useState(0);
   const [touched, setTouched] = useState<Set<OrderFieldSection>>(new Set());
-  const PRICE = SECTIONS.length;
-  const REVIEW = PRICE;
+  const REVIEW = SECTIONS.length;
 
   const v = (k: string) => (data[k] ?? "").trim();
   const set = (k: string, value: string) => setData((d) => ({ ...d, [k]: value }));
@@ -166,14 +167,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const existing = matchCustomer(db, v("customer_name"));
   const vinOk = isValidChassis(v("vin"));
   const dupe = v("vin") ? findDuplicate(db, v("vin")) : undefined;
-  const hasExport = !!files.export_certificate || !!v("export_certificate_ref");
-  const hasBio = !!files.biosecurity || !!v("biosecurity_ref");
-  const willRaise = [
-    v("vin") && !vinOk && "Chassis format",
-    dupe && `Duplicate of ${dupe.id}`,
-    db.settings.requiredFields.exportCertificate && !hasExport && "Export certificate",
-    db.settings.requiredFields.biosecurity && !hasBio && "Biosecurity clearance",
-  ].filter(Boolean) as string[];
+  const willRaise = [v("vin") && !vinOk && "Chassis format", dupe && `Duplicate of ${dupe.id}`].filter(Boolean) as string[];
 
   /** Typing an existing customer's name fills their details (the same match the CSV uses). */
   function setCustomerName(name: string) {
@@ -189,7 +183,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   function autoFill() {
     // Only what Create order asks for — the rest is filled in after creation.
     setData(Object.fromEntries(Object.entries(sampleOrder(db, vessels)).filter(([k]) => CREATE_KEYS.has(k))));
-    setFiles({ export_certificate: null, biosecurity: null });
     setSubmitted(false);
     setTouched(new Set());
     setReached(REVIEW);
@@ -206,9 +199,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     }
     setSaving(true);
     const actor = { id: user.id, role: user.role };
-    const docs = [files.export_certificate, files.biosecurity].filter((d): d is Evidence => !!d);
     // The order goes to Price & PO, where the price breakdown is set and the PO generated.
-    const r = captureOrderToPoQueue(actor, buildOrderInput(db, data, actor, "manual", docs));
+    const r = captureOrderToPoQueue(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk });
     // Stay here and confirm, instead of jumping to the order page.
     setCreated({
       id: r.id,
@@ -217,6 +209,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       customer: v("customer_name"),
       exceptions: willRaise,
       stopped: r.stopped,
+      highRisk,
     });
     setSaving(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -225,46 +218,16 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   /** Start the next order clean (Next.js keeps this page's state between visits). */
   function startNew() {
     setData({ ...DEFAULTS, vessel: vessels[0] ?? "" });
-    setFiles({ export_certificate: null, biosecurity: null });
     setSubmitted(false);
     setStep(0);
     setReached(0);
     setTouched(new Set());
+    setHighRisk(false);
     setCreated(null);
   }
 
   function renderField(f: CsvColumn) {
     const id = `f-${f.key}`;
-    if (f.type === "yesno") {
-      return (
-        <div key={f.key} className={cn(FULL_SPAN, "rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3.5")}>
-          <Checkbox
-            id={id}
-            checked={isYes(data[f.key])}
-            onChange={(e) => set(f.key, e.target.checked ? "yes" : "no")}
-            label={f.label}
-            description="A checker confirms whether the vehicle is in stock."
-          />
-        </div>
-      );
-    }
-    if (f.section === "evidence") {
-      const kind = f.key === "export_certificate_ref" ? "export_certificate" : "biosecurity";
-      return (
-        <div key={f.key} className="space-y-2">
-          <EvidenceSlot
-            label={f.label}
-            description={kind === "export_certificate" ? "Deregistration / export certificate" : "BMSB treatment and inspection clearance"}
-            file={files[kind]}
-            onAttach={(file) => setFiles((x) => ({ ...x, [kind]: toEvidence(file, kind, user.id) }))}
-            onRemove={() => setFiles((x) => ({ ...x, [kind]: null }))}
-          />
-          {!files[kind] && (
-            <Input id={id} aria-label={`${f.label} reference`} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder={`or enter the reference, e.g. ${f.example}`} className="h-10 text-[13px]" />
-          )}
-        </div>
-      );
-    }
     const suggestions = f.key === "vessel" ? vessels : f.suggestions;
     let control: ReactNode;
     if (f.type === "select") {
@@ -335,8 +298,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     ...SECTIONS.map((sec) => ({ label: SECTION_LABEL[sec], icon: SECTION_ICON[sec] })),
     { label: "Review", icon: <ClipboardCheck /> },
   ];
-  const isBad = (i: number) => i < PRICE && (submitted || touched.has(SECTIONS[i])) && sectionErrors(SECTIONS[i]) > 0;
-  const isDone = (i: number) => i !== step && i <= reached && i < PRICE && !sectionErrors(SECTIONS[i]);
+  const isBad = (i: number) => i < REVIEW && (submitted || touched.has(SECTIONS[i])) && sectionErrors(SECTIONS[i]) > 0;
+  const isDone = (i: number) => i !== step && i <= reached && i < REVIEW && !sectionErrors(SECTIONS[i]);
   const pct = (step / (steps.length - 1)) * 100;
 
   return (
@@ -412,20 +375,20 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         <header className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
           <div className="flex min-w-0 items-center gap-4">
             <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-brand [&_svg]:size-[22px]">{steps[step].icon}</span>
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium text-ink-400 tabular-nums">
-                Step {step + 1} of {steps.length}
-              </p>
-              <h3 className="truncate text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{step === REVIEW ? "Review & create" : steps[step].label}</h3>
-            </div>
+            <h3 className="min-w-0 truncate text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{step === REVIEW ? "Review & create" : steps[step].label}</h3>
           </div>
-          <Button variant="secondary" size="sm" leftIcon={<Sparkles />} onClick={autoFill}>
-            Auto-fill
-          </Button>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="text-[12px] font-medium whitespace-nowrap text-ink-400 tabular-nums">
+              Step {step + 1} of {steps.length}
+            </span>
+            <Button variant="secondary" size="sm" leftIcon={<Sparkles />} onClick={autoFill}>
+              Auto-fill
+            </Button>
+          </div>
         </header>
 
-        {step < PRICE ? (
-          <div className={cn("grid grid-cols-1 gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7", SECTIONS[step] !== "evidence" && "xl:grid-cols-3")}>{fieldsOf(SECTIONS[step])}</div>
+        {step < REVIEW ? (
+          <div className="grid grid-cols-1 gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7 xl:grid-cols-3">{fieldsOf(SECTIONS[step])}</div>
         ) : (
           <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
             {willRaise.length > 0 && (
@@ -451,16 +414,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                   </div>
                   <dl className="space-y-1.5">
                     {CREATE_FIELDS.filter((f) => f.section === sec).map((f) => {
-                      const kind = f.key === "export_certificate_ref" ? "export_certificate" : f.key === "biosecurity_ref" ? "biosecurity" : null;
-                      const value = kind
-                        ? files[kind]?.fileName ?? (v(f.key) ? `Ref ${v(f.key)}` : "")
-                        : f.type === "yesno"
-                          ? isYes(data[f.key])
-                            ? "Yes"
-                            : "No"
-                          : f.options
-                            ? f.options.find((o) => o.value === v(f.key))?.label ?? v(f.key)
-                            : v(f.key);
+                      const value = f.options ? f.options.find((o) => o.value === v(f.key))?.label ?? v(f.key) : v(f.key);
                       return (
                         <div key={f.key} className="flex items-baseline justify-between gap-3 text-[13px]">
                           <dt className="shrink-0 text-ink-400">{f.label}</dt>
@@ -474,11 +428,22 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                 </div>
               ))}
             </div>
+
+            {/* Highest risk: sends a risk check (inspection) to the Checker (maker-checker) before Generate PO. */}
+            <div className={cn("rounded-xl border px-4 py-3.5 transition-colors", highRisk ? "border-amber-300 bg-amber-50/70" : "border-slate-200 bg-slate-50/60")}>
+              <Checkbox
+                id="high-risk"
+                checked={highRisk}
+                onChange={(e) => setHighRisk(e.target.checked)}
+                label="Mark highest risk"
+                description="Sends a risk check (inspection) to the Checker (maker-checker). You can set the price breakdown meanwhile; Generate PO unlocks once the Checker verifies it."
+              />
+            </div>
           </div>
         )}
 
         <footer className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-7">
-          <Button variant="ghost" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>
+          <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>
             Back
           </Button>
           <div className="flex items-center gap-3">
@@ -505,13 +470,11 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         open={raising}
         onClose={() => setRaising(false)}
         run={run}
-        actorId={user.id}
         subject={`New order${v("vin") ? ` · ${v("vin").toUpperCase()}` : ""}${v("customer_name") ? ` · ${v("customer_name")}` : ""} — saved with what's filled in so far`}
         onRaise={(ex) => {
           const actor = { id: user.id, role: user.role };
-          const docs = [files.export_certificate, files.biosecurity].filter((d): d is Evidence => !!d);
           try {
-            const id = captureOrderWithException(actor, buildOrderInput(db, data, actor, "manual", docs), ex);
+            const id = captureOrderWithException(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk }, ex);
             toast.success("Order saved with an exception", `${id} · sent to ${ex.ownerRole === "employee" ? "Employee" : ex.ownerRole === "finance" ? "Finance" : "Checker"}`);
             startNew();
             router.push("/exceptions");

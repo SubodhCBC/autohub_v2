@@ -146,8 +146,6 @@ function build(db: Database, vessels: string[]): Record<string, string> {
     asbestos_repair: "",
     vehicle_condition: pick(["", "Minor scratches, rear bumper", "Clean", "Small dent, driver door"]),
     nzta_damage: "None",
-    export_certificate_ref: `EC-${int(10000, 99999)}`,
-    biosecurity_ref: `BIO-${int(10000, 99999)}`,
   };
 }
 

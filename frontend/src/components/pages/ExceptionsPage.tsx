@@ -99,7 +99,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
           </>
         }
       />
-      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} actorId={user.id} />}
+      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} />}
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label={user.role === "checker" ? "Open · on my approvals" : teamView ? "Open · my team" : "Open exceptions"} value={mine.length} icon={<TriangleAlert />} tone="amber" />

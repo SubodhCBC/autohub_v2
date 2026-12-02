@@ -4,9 +4,9 @@ import { Field, Input, Select } from "@/components/ui/FormControls";
 import { columnOf, laterFieldsFor, SECTION_LABEL, type CsvColumn, type LaterRole } from "@/domain/orderFields";
 import type { Order } from "@/types/domain";
 
-/** The role's after-creation fields, keyed by record column, prefilled from the order. */
-export function laterValues(order: Order, role: string): Record<string, string> {
-  return Object.fromEntries(laterFieldsFor(role).map((f) => [columnOf(f), order.record?.[columnOf(f)] ?? ""]));
+/** The role's after-creation fields (or the given fields), keyed by record column, prefilled from the order. */
+export function laterValues(order: Order, role: string, only?: CsvColumn[]): Record<string, string> {
+  return Object.fromEntries((only ?? laterFieldsFor(role)).map((f) => [columnOf(f), order.record?.[columnOf(f)] ?? ""]));
 }
 
 const INTRO: Partial<Record<LaterRole, { title: string; hint: string }>> = {
@@ -16,10 +16,10 @@ const INTRO: Partial<Record<LaterRole, { title: string; hint: string }>> = {
 
 /**
  * The fields a role fills after the order is created (see `later` in
- * orderFields): shipping at Request release, inspection at Release clearance.
+ * orderFields): shipping in the Release request tab, inspection at Release clearance.
  */
-export function LaterFieldsForm({ role, values, onChange }: { role: LaterRole; values: Record<string, string>; onChange: (next: Record<string, string>) => void }) {
-  const fields = laterFieldsFor(role);
+export function LaterFieldsForm({ role, only, values, onChange }: { role: LaterRole; only?: CsvColumn[]; values: Record<string, string>; onChange: (next: Record<string, string>) => void }) {
+  const fields = only ?? laterFieldsFor(role);
   if (!fields.length) return null;
   const intro = INTRO[role];
   const filled = fields.filter((f) => values[columnOf(f)]?.trim()).length;

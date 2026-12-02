@@ -2,24 +2,19 @@
 
 import { RoleBadge } from "./badges";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BellRing, Eye, FileCheck2, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, Truck } from "lucide-react";
-import { EvidenceViewer } from "./EvidenceViewer";
+import { ArrowRight, Banknote, BellRing, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
 import { BillingDocModal, billingDocs } from "./BillingDocs";
 import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
-import { FilePickButton, toEvidence } from "./EvidenceSlot";
+import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
 import type { AvailableAction } from "@/domain/orders";
-import { ACTIONS, EVIDENCE_LABEL, pendingApproval, type ActionId } from "@/domain/workflow";
-import { can } from "@/domain/permissions";
+import { ACTIONS, pendingApproval, type ActionId } from "@/domain/workflow";
 import { userName } from "@/domain/selectors";
-import type { useWorkspace } from "@/hooks/useWorkspace";
-import { dateTime, money, moneyExact, relative } from "@/lib/format";
+import { dateTime, moneyExact, relative } from "@/lib/format";
 import type { Role, SessionUser } from "@/types/auth";
-import type { Database, Evidence, Order } from "@/types/domain";
+import type { Database, Order } from "@/types/domain";
 
-type Run = ReturnType<typeof useWorkspace>["run"];
 
 /* --------------------------------------------------------- Pending change */
 
@@ -76,8 +71,8 @@ export function PaymentHoldBanner({ db, order }: { db: Database; order: Order })
   const ev = db.audit.find((e) => e.orderId === order.id && e.action === ACTIONS.hold_payment.label);
   return (
     <Banner tone="amber" icon={<PauseCircle />} title="Payment on hold" meta={ev ? `Put on hold by ${userName(db, ev.actorId)} · ${relative(ev.at)}` : "With Finance"}>
-      {ev?.detail && <p className="mt-1 text-[13px] text-ink-800">{ev.detail}</p>}
-      <p className="mt-1 text-caption">Finance sorts it out and resumes the payment. Nothing else moves until then.</p>
+      {ev?.detail && <p className="mt-1.5 text-[13px] font-medium text-ink-800">{ev.detail}</p>}
+      <p className="mt-0.5 text-[12.5px] text-ink-500">Finance resumes the payment once it&apos;s sorted out.</p>
     </Banner>
   );
 }
@@ -100,82 +95,39 @@ function Banner({ tone, icon, title, meta, children }: { tone: "violet" | "amber
   );
 }
 
-/* --------------------------------------------------------------- Evidence */
-
-const KINDS: { value: Evidence["kind"]; label: string }[] = (Object.keys(EVIDENCE_LABEL) as Evidence["kind"][]).map((k) => ({ value: k, label: EVIDENCE_LABEL[k] }));
-
-/**
- * Documents on the order, with who attached them. Every role with
- * `evidence.view` can open them; employees and finance can add more.
- */
-export function EvidenceList({ db, order, user, run, readOnly }: { db: Database; order: Order; user: SessionUser; run: Run; readOnly?: boolean }) {
-  const [kind, setKind] = useState<Evidence["kind"]>("other");
-  const [viewing, setViewing] = useState<Evidence | null>(null);
-  const canAttach = !readOnly && ACTIONS.attach_evidence.roles.includes(user.role);
-  const canView = can(user.role, "evidence.view");
-  const items = order.evidence ?? [];
-  return (
-    <div>
-      {items.length === 0 ? (
-        <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">No documents attached yet.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {items.map((e) => (
-            <li key={e.id} className="flex items-center gap-3 py-2.5">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                <FileCheck2 className="size-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13.5px] text-ink-800">{e.fileName}</p>
-                <p className="text-caption truncate">
-                  {EVIDENCE_LABEL[e.kind]} · {e.sizeKb} KB · {userName(db, e.by)} · {dateTime(e.at)}
-                </p>
-              </div>
-              {canView && (
-                <Button size="sm" variant="secondary" leftIcon={<Eye />} onClick={() => setViewing(e)}>
-                  View
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canView && <EvidenceViewer db={db} evidence={viewing} onClose={() => setViewing(null)} />}
-      {canAttach && order.stage !== "released" && (
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Select className="sm:w-56" value={kind} onChange={(e) => setKind(e.target.value as Evidence["kind"])} options={KINDS} aria-label="Document type" />
-          <FilePickButton
-            onPick={(f) => run("attach_evidence", order.id, { evidence: toEvidence(f, kind, user.id) }, "Document attached")}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-medium text-ink-700 hover:border-slate-300 hover:bg-slate-50"
-          >
-            <Paperclip className="size-4" /> Attach document
-          </FilePickButton>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /* --------------------------------------------------------------- Payments */
 
 export function PaymentsList({ db, order }: { db: Database; order: Order }) {
   const payments = order.invoice?.payments ?? [];
-  if (!payments.length) return null;
+  if (!order.invoice?.invoiceNo && !payments.length) return null;
   return (
-    <div className="mt-5">
-      <p className="text-overline mb-1">Payments received</p>
-      <ul className="divide-y divide-slate-100">
-        {payments.map((p, i) => (
-          <li key={i} className="flex items-baseline justify-between gap-4 py-2.5 text-[13px]">
-            <span className="min-w-0 truncate text-ink-600">
-              <span className="font-mono text-[12px] text-ink-700">{p.reference}</span> · {userName(db, p.by)} · {dateTime(p.at)}
-              {p.note && <span className="block truncate text-caption">{p.note}</span>}
-            </span>
-            <span className="shrink-0 text-ink-800 tabular-nums">{money(p.amount)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <section className="mt-5">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h4 className="text-[13.5px] font-semibold text-ink-900">Payments received</h4>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-ink-600 tabular-nums">{payments.length}</span>
+      </div>
+      {payments.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-5 text-center text-[13px] text-ink-400">No payments recorded yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          {payments.map((p, i) => (
+            <li key={i} className="flex items-center gap-3 px-4 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sage-50 text-sage-700 ring-1 ring-sage-100 ring-inset">
+                <Banknote className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-[12.5px] font-medium text-ink-800">{p.reference}</p>
+                <p className="truncate text-[12px] text-ink-400">
+                  {userName(db, p.by)} · {dateTime(p.at)}
+                  {p.note && ` · ${p.note}`}
+                </p>
+              </div>
+              <span className="shrink-0 text-[14px] font-semibold text-ink-900 tabular-nums">{moneyExact(p.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -280,20 +232,41 @@ export function PoPanel({ db, order }: { db: Database; order: Order }) {
     return <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">The PO shows here once the employee generates it from the price breakdown.</p>;
   }
   const paid = (inv?.payments ?? []).reduce((t, p) => t + p.amount, 0);
+  const total = inv?.total ?? po.amount;
+  const balance = inv ? inv.balance : po.amount;
+  const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
+  const settled = !!inv && balance <= 0.005;
   return (
-    <div>
-      <dl className="divide-y divide-slate-100">
-        <Row label="Purchase order" value={<span className="font-mono text-[12.5px]">{po.number}</span>} />
-        <Row label="PO amount (incl. GST)" value={moneyExact(po.amount)} />
-        <Row label="Generated" value={`${userName(db, po.generatedBy)} · ${dateTime(po.generatedAt)}`} />
-        {inv && <Row label="Received" value={moneyExact(paid)} />}
-        {inv && <Row label="Balance" value={<span className={inv.balance > 0 ? "text-amber-700" : "text-sage-700"}>{moneyExact(inv.balance)}</span>} />}
-        <Row label="Invoice" value={inv?.invoiceNo ? <span className="font-mono text-[12.5px]">{inv.invoiceNo}</span> : <span className="text-ink-400">Generated by Finance from the PO</span>} />
-        <Row label="Ledger" value={order.reconciled ? <span className="text-sage-700">Updated</span> : <span className="text-ink-400">Updated when the payment clears</span>} />
+    <div className="space-y-5">
+      {/* Amounts at a glance */}
+      <div className="rounded-xl border border-slate-200 bg-white">
+        <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <Amount label="PO amount" sub="incl. GST" value={moneyExact(po.amount)} />
+          <Amount label="Received" sub={`${inv?.payments?.length ?? 0} payment${(inv?.payments?.length ?? 0) === 1 ? "" : "s"}`} value={moneyExact(paid)} tone={paid > 0 ? "sage" : undefined} />
+          <Amount label="Balance due" sub={settled ? "Paid in full" : inv?.invoiceNo ? "Outstanding" : "Invoice not raised yet"} value={moneyExact(Math.max(0, balance))} tone={settled ? "sage" : "amber"} />
+        </div>
+        <div className="border-t border-slate-100 px-4 py-3">
+          <div className="flex items-center justify-between text-[11.5px] font-medium text-ink-500">
+            <span>Paid</span>
+            <span className="tabular-nums">{pct}%</span>
+          </div>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <div className={cn("h-full rounded-full transition-[width] duration-500", settled ? "bg-sage-500" : "bg-brand-600")} style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Billing details */}
+      <dl className="grid grid-cols-1 gap-x-8 rounded-xl border border-slate-200 bg-slate-50/50 px-4 sm:grid-cols-2">
+        <Row label="Purchase order" value={<span className="font-mono text-[12.5px] font-medium">{po.number}</span>} />
+        <Row label="Invoice" value={inv?.invoiceNo ? <span className="font-mono text-[12.5px] font-medium">{inv.invoiceNo}</span> : <span className="text-ink-400">Raised by Finance from the PO</span>} />
+        <Row label="PO generated" value={`${userName(db, po.generatedBy)} · ${dateTime(po.generatedAt)}`} />
+        <Row label="Ledger" value={order.reconciled ? <Badge variant="success">Updated</Badge> : <span className="text-ink-400">Updated when the payment clears</span>} />
       </dl>
+
       {docs.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-caption mr-1">Documents</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-[12.5px] font-medium text-ink-500">Documents</span>
           {docs.map((k) => (
             <Button key={k} size="sm" variant="secondary" leftIcon={<FileText />} onClick={() => setDoc(k)}>
               {DOC_LABEL[k]}
@@ -302,6 +275,17 @@ export function PoPanel({ db, order }: { db: Database; order: Order }) {
         </div>
       )}
       <BillingDocModal db={db} order={order} kind={doc} onClose={() => setDoc(null)} />
+    </div>
+  );
+}
+
+/** One amount tile in the payment summary. */
+function Amount({ label, sub, value, tone }: { label: string; sub: string; value: string; tone?: "sage" | "amber" }) {
+  return (
+    <div className="px-4 py-3.5">
+      <p className="text-[11.5px] font-semibold tracking-[0.06em] text-ink-400 uppercase">{label}</p>
+      <p className={cn("mt-1 text-[20px] font-semibold tracking-[-0.02em] tabular-nums", tone === "sage" ? "text-sage-700" : tone === "amber" ? "text-amber-700" : "text-ink-900")}>{value}</p>
+      <p className="text-[12px] text-ink-400">{sub}</p>
     </div>
   );
 }
@@ -315,16 +299,35 @@ const PAIR: Partial<Record<ActionId, ActionId>> = {
   record_payment: "hold_payment",
   clear_payment: "hold_payment",
   confirm_stock_found: "confirm_stock_not_found",
+  pass_inspection: "fail_inspection",
 };
 /** Never the main button — offered as the "no" option or in the More menu. */
-const SECONDARY_ONLY: ActionId[] = ["hold_release", "reject_change", "hold_payment", "confirm_stock_not_found"];
-const DANGER: ActionId[] = ["hold_release", "reject_change", "hold_payment", "confirm_stock_not_found"];
-const NO_LABEL: Partial<Record<ActionId, string>> = { hold_release: "Put on hold", hold_payment: "Put on hold", reject_change: "Return", confirm_stock_not_found: "Not found" };
+const SECONDARY_ONLY: ActionId[] = ["hold_release", "reject_change", "hold_payment", "confirm_stock_not_found", "fail_inspection"];
+const DANGER: ActionId[] = ["hold_release", "reject_change", "hold_payment", "confirm_stock_not_found", "fail_inspection"];
+const NO_LABEL: Partial<Record<ActionId, string>> = { hold_release: "Put on hold", hold_payment: "Put on hold", reject_change: "Return", confirm_stock_not_found: "Not found", fail_inspection: "Fail" };
 /** Hint for a role's own step when the order's main next step belongs to someone else (parallel work). */
 const ACTION_HINT: Partial<Record<ActionId, string>> = {
   approve_change: "Approve or return the requested order change.",
   confirm_stock_found: "Confirm whether the vehicle is in stock.",
+  pass_inspection: "Risk check on a highest-risk vehicle — pass or fail it.",
 };
+
+/** Highest-risk order: the Checker's inspection — requested, passed or failed. */
+export function RiskInspectionBanner({ db, order }: { db: Database; order: Order }) {
+  const r = order.riskInspection;
+  if (!r) return null;
+  if (r.status === "requested")
+    return (
+      <Banner tone="amber" icon={<ShieldAlert />} title="Highest risk — risk check requested" meta={`By ${userName(db, r.requestedBy)} · ${relative(r.requestedAt)}`}>
+        <p className="mt-1 text-[13px] text-ink-600">Waiting for the Checker&apos;s risk check. Set the price breakdown meanwhile — Generate PO unlocks once it passes.</p>
+      </Banner>
+    );
+  return (
+    <Banner tone={r.status === "passed" ? "sage" : "amber"} icon={<ShieldAlert />} title={r.status === "passed" ? "Highest risk — risk check passed" : "Highest risk — risk check failed"} meta={`Inspected by ${userName(db, r.checkedBy!)} · ${relative(r.checkedAt!)}`}>
+      {r.note && <p className="mt-1 text-[13px] text-ink-700">{r.note}</p>}
+    </Banner>
+  );
+}
 
 /** Stock check on the order: requested (with the checker), found, or not found. */
 export function StockCheckBanner({ db, order }: { db: Database; order: Order }) {

@@ -5,7 +5,7 @@
  * column name. No imports from other domain modules (orders.ts and imports.ts
  * both read it).
  */
-export type OrderFieldSection = "order" | "customer" | "vehicle" | "freight" | "inspection" | "evidence";
+export type OrderFieldSection = "order" | "customer" | "vehicle" | "freight" | "inspection";
 
 /** Who fills a field after the order is created. */
 export type LaterRole = "finance" | "employee" | "checker";
@@ -26,11 +26,17 @@ export type CsvColumn = {
   /**
    * Known only after the order is created, and filled by the role that owns
    * that work: Finance (invoice no., set automatically when the invoice is
-   * generated), the employee at "Request release" (shipping details) or the
+   * generated), the employee in the "Release request" tab (shipping details) or the
    * Checker at "Release clearance" (inspection). Left off the Create order
    * form; Edit order and the CSV upload still carry it.
    */
   later?: LaterRole;
+  /**
+   * Not asked on Create order either: "system" — filled automatically when the
+   * order is created (Ref. no. and AH ref. no. = the order ID, Order date =
+   * today). Edit order and the CSV upload still carry it.
+   */
+  skipOnCreate?: "system";
 };
 
 export const SECTION_LABEL: Record<OrderFieldSection, string> = {
@@ -39,7 +45,6 @@ export const SECTION_LABEL: Record<OrderFieldSection, string> = {
   vehicle: "Vehicle",
   freight: "Shipping",
   inspection: "Inspection",
-  evidence: "Evidence",
 };
 
 /** Purchase-price currencies and their NZD rate (customs value is held in NZD). */
@@ -54,15 +59,15 @@ export const CURRENCIES: { value: string; label: string; toNzd: number }[] = [
 /*
  * Columns follow the source order record (Hubnet-style export). System columns
  * — REG/UPDATED stamps, *CD codes, branch numbers, T&T IDs, flags, GUID — are
- * set by the system, not entered, so they aren't fields here.
+ * set by the system, not entered, so they aren't fields here. The exception is
+ * the two inspection codes (METER INSPECTION CD, INSPECTION CD), which the
+ * Checker records with the inspection.
  */
 export const ORDER_FIELDS: CsvColumn[] = [
-  { key: "source_ref", column: "REF.NO.", label: "Ref. no.", section: "order", example: "1052170", hint: "Reference in the source system" },
-  { key: "ah_ref", column: "AH REF.NO.", label: "AH ref. no.", section: "order", example: "1052170" },
-  { key: "order_date", column: "ORDER DATE", label: "Order date", section: "order", type: "date", example: "2026-11-02", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
-  { key: "agent_name", column: "AGENT NAME", label: "Agent", section: "order", example: "Kansai Export Co.", suggestions: ["Kansai Export Co.", "Chubu Auto Export", "Kanto Vehicle Trading"] },
+  { key: "source_ref", skipOnCreate: "system", column: "REF.NO.", label: "Ref. no.", section: "order", example: "1052170", hint: "Reference in the source system" },
+  { key: "ah_ref", skipOnCreate: "system", column: "AH REF.NO.", label: "AH ref. no.", section: "order", example: "1052170" },
+  { key: "order_date", skipOnCreate: "system", column: "ORDER DATE", label: "Order date", section: "order", type: "date", example: "2026-11-02", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
   { key: "invoice_no", later: "finance", column: "INVOICE NO.", label: "Invoice no.", section: "order", example: "40218835" },
-  { key: "booking_no", column: "BOOKING NO", label: "Booking no.", section: "order", example: "18004412093" },
   {
     key: "shipping_status", later: "employee",
     column: "STATUS",
@@ -78,18 +83,21 @@ export const ORDER_FIELDS: CsvColumn[] = [
       { value: "ARRIVED", label: "Arrived" },
     ],
   },
-  { key: "notes", column: "NOTE", label: "Note", section: "order", example: "Dealer wants delivery before 20 Dec" },
-  { key: "stock_check", column: "STOCK CHECK", label: "Request stock check", section: "order", type: "yesno", example: "no", hint: "Ask a checker to confirm the vehicle is in stock" },
 
   { key: "customer_name", column: "BUYER NAME", label: "Buyer name", section: "customer", required: true, example: "Harbour Motors Ltd", hint: "Matches an existing buyer by name, otherwise creates one" },
   { key: "buyer_address", column: "BUYER ADDRESS", label: "Buyer address", section: "customer", required: true, example: "12 Quay Street, Auckland 1010" },
   { key: "phone", column: "BUYER PHONE NUMBER", label: "Buyer phone number", section: "customer", example: "09 555 0140" },
   { key: "email", column: "BUYER EMAIL", label: "Buyer email", section: "customer", required: true, type: "email", example: "orders@harbourmotors.test" },
+  { key: "consignee_cd", later: "finance", column: "DOCUMENT CONSIGNEE CD", label: "Document consignee code", section: "customer", example: "76314" },
+  { key: "consignee_branch", later: "finance", column: "DOCUMENT CONSIGNEE BRANCH NO", label: "Document consignee branch no.", section: "customer", example: "0" },
   { key: "consignee_name", column: "DOCUMENT CONSIGNEE NAME", label: "Document consignee name", section: "customer", example: "Harbour Motors Ltd", hint: "Leave blank when it's the buyer" },
   { key: "consignee_address", column: "DOCUMENT CONSIGNEE ADDRESS", label: "Document consignee address", section: "customer", example: "12 Quay Street, Auckland 1010" },
   { key: "consignee_phone", column: "DOCUMENT CONSIGNEE PHONE NUMBER", label: "Document consignee phone", section: "customer", example: "09 555 0140" },
   { key: "consignee_email", column: "DOCUMENT CONSIGNEE EMAIL", label: "Document consignee email", section: "customer", type: "email", example: "orders@harbourmotors.test" },
+  { key: "shipper_cd", later: "finance", column: "DOCUMENT SHIPPER CD", label: "Document shipper code", section: "customer", example: "9813" },
+  { key: "shipper_branch", later: "finance", column: "DOCUMENT SHIPPER BRANCH NO", label: "Document shipper branch no.", section: "customer", example: "0" },
   { key: "shipper_name", column: "DOCUMENT SHIPPER NAME", label: "Document shipper name", section: "customer", example: "Kansai Export Co., Ltd." },
+  { key: "agent_name", column: "AGENT NAME", label: "Agent", section: "customer", example: "Kansai Export Co.", suggestions: ["Kansai Export Co.", "Chubu Auto Export", "Kanto Vehicle Trading"] },
 
   { key: "vin", column: "CHASSIS NO", label: "Chassis no.", section: "vehicle", required: true, example: "ZVW30-1234567", hint: "Japanese chassis (NHP10-1234567) or a 17-character VIN" },
   { key: "make", column: "MAKE", label: "Make", section: "vehicle", required: true, example: "Toyota", suggestions: ["Toyota", "Mazda", "Nissan", "Honda", "Subaru", "Suzuki", "Mitsubishi", "BMW", "Land Rover", "MINI"] },
@@ -112,15 +120,22 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "m3", later: "employee", column: "M3", label: "M3", section: "vehicle", type: "number", example: "11.69" },
   { key: "currency", column: "CURRENCY", label: "Currency", section: "vehicle", required: true, type: "select", example: "¥", options: CURRENCIES.map(({ value, label }) => ({ value, label })) },
   { key: "price", column: "PRICE", label: "Price", section: "vehicle", required: true, type: "number", example: "1250000", hint: "Customs value is worked out in NZD from this" },
+  { key: "finance", later: "finance", column: "FINANCE", label: "Finance", section: "vehicle", example: "", hint: "Finance arrangement, if any" },
+  { key: "landed", later: "finance", column: "LANDED", label: "Landed", section: "vehicle", example: "" },
+  { key: "landed_price", later: "finance", column: "LANDED PRICE", label: "Landed price", section: "vehicle", type: "number", example: "0" },
+  { key: "vehicle_condition", later: "checker", column: "VEHICLE CONDITION", label: "Vehicle condition", section: "vehicle", example: "Minor scratches, rear bumper" },
+  { key: "stock_check", column: "STOCK CHECK", label: "Request stock check", section: "vehicle", type: "yesno", example: "no", hint: "Ask a checker to confirm the vehicle is in stock" },
 
   { key: "shipping_company", column: "SHIPPING COMPANY", label: "Shipping company", section: "freight", example: "Pacific Ro-Ro Lines", suggestions: ["Pacific Ro-Ro Lines", "Tasman Car Carriers", "Southern Cross Shipping"] },
   { key: "vessel", column: "VESSEL", label: "Vessel", section: "freight", required: true, example: "MV Tasman Trader" },
   { key: "voyage_no", column: "VOY.NO", label: "Voy. no.", section: "freight", required: true, example: "0117A" },
+  { key: "booking_no", column: "BOOKING NO", label: "Booking no.", section: "freight", example: "18004412093" },
   { key: "origin_port", column: "POL", label: "POL (port of loading)", section: "freight", required: true, example: "Nagoya", suggestions: ["Nagoya", "Osaka", "Yokohama", "Kobe", "Southampton"] },
   { key: "destination_port", column: "POD", label: "POD (port of discharge)", section: "freight", required: true, example: "Auckland", suggestions: ["Auckland", "Tauranga", "Wellington", "Lyttelton"] },
   { key: "destination", column: "DESTINATION", label: "Destination", section: "freight", example: "NEW ZEALAND", suggestions: ["NEW ZEALAND", "AUSTRALIA"] },
   { key: "etd", column: "ETD", label: "ETD", section: "freight", type: "date", example: "2026-11-20", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
   { key: "eta", column: "ETA", label: "ETA", section: "freight", required: true, type: "date", example: "2026-12-14", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
+  { key: "notes", column: "NOTE", label: "Note", section: "freight", example: "Dealer wants delivery before 20 Dec" },
   { key: "freight_forwarder", later: "employee", column: "FREIGHT FORWARDER", label: "Freight forwarder", section: "freight", example: "Chubu Forwarding" },
   { key: "keep_place", later: "employee", column: "KEEP PLACE", label: "Keep place", section: "freight", example: "Nagoya Yard 3", hint: "Yard holding the vehicle before loading" },
   { key: "gate_in", later: "employee", column: "GATE IN", label: "Gate in", section: "freight", type: "date", example: "2026-11-10" },
@@ -129,21 +144,54 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "container_no", later: "employee", column: "CONTAINER NO", label: "Container no.", section: "freight", example: "TGHU 482193-0" },
   { key: "seal_no", later: "employee", column: "SEAL NO", label: "Seal no.", section: "freight", example: "SL-220418" },
 
-  { key: "inspection", later: "checker", column: "INSPECTION", label: "Inspection", section: "inspection", example: "Not inspected", suggestions: ["Not inspected", "Inspected"] },
+  { key: "meter_inspection_cd", later: "checker", column: "METER INSPECTION CD", label: "Meter inspection code", section: "inspection", example: "0" },
   { key: "meter_inspection", later: "checker", column: "METER INSPECTION", label: "Meter inspection", section: "inspection", example: "Checked", suggestions: ["Checked", "Not checked"] },
+  { key: "inspection_cd", later: "checker", column: "INSPECTION CD", label: "Inspection code", section: "inspection", example: "1" },
+  { key: "inspection", later: "checker", column: "INSPECTION", label: "Inspection", section: "inspection", example: "Not inspected", suggestions: ["Not inspected", "Inspected"] },
   { key: "maf", later: "checker", column: "MAF", label: "MAF", section: "inspection", example: "JEVIC", suggestions: ["JEVIC", "QISJ", "ATJ"], hint: "Inspection agency" },
+  { key: "facility_name", later: "checker", column: "FACILITY NAME", label: "Facility name", section: "inspection", example: "Nagoya Kinjo1" },
   { key: "aei", later: "checker", column: "AEI", label: "AEI", section: "inspection", example: "JP1004UV" },
   { key: "asbestos_check", later: "checker", column: "ASBESTOS CHECK", label: "Asbestos check", section: "inspection", example: "Clear", suggestions: ["Clear", "Found", "Not checked"] },
   { key: "asbestos_repair", later: "checker", column: "ASBESTOS REPAIR", label: "Asbestos repair", section: "inspection", example: "Not needed" },
-  { key: "vehicle_condition", later: "checker", column: "VEHICLE CONDITION", label: "Vehicle condition", section: "inspection", example: "Minor scratches, rear bumper" },
   { key: "nzta_damage", later: "checker", column: "NZTA DAMAGE", label: "NZTA damage", section: "inspection", example: "None" },
-
-  { key: "export_certificate_ref", label: "Export certificate", section: "evidence", example: "EC-55102", hint: "Reference in the CSV; attach the file in the form" },
-  { key: "biosecurity_ref", label: "Biosecurity clearance", section: "evidence", example: "BIO-20931", hint: "Reference in the CSV; attach the file in the form" },
 ];
 
-/** The fields an employee fills on Create order — everything not marked `later`. */
-export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later);
+/**
+ * The fields an employee fills on Create order (Buyer · Vehicle · Shipping) — everything not marked
+ * `later` or `skipOnCreate`. Request stock check isn't offered on Create order; the CSV upload still carries it.
+ */
+export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later && !f.skipOnCreate && f.key !== "stock_check");
+
+/** The inspection fields — what the Checker records on a highest-risk order's Inspection request. */
+export const INSPECTION_FIELDS = ORDER_FIELDS.filter((f) => f.section === "inspection");
+
+/**
+ * The source record's "documentation" group — what Finance confirms on Generate invoice:
+ * the invoice no. (set automatically) and the document consignee and shipper printed on it.
+ */
+const DOCUMENTATION_COLUMNS = [
+  "INVOICE NO.",
+  "DOCUMENT CONSIGNEE CD",
+  "DOCUMENT CONSIGNEE BRANCH NO",
+  "DOCUMENT CONSIGNEE NAME",
+  "DOCUMENT CONSIGNEE ADDRESS",
+  "DOCUMENT CONSIGNEE PHONE NUMBER",
+  "DOCUMENT CONSIGNEE EMAIL",
+  "DOCUMENT SHIPPER CD",
+  "DOCUMENT SHIPPER BRANCH NO",
+  "DOCUMENT SHIPPER NAME",
+];
+export const DOCUMENTATION_FIELDS: CsvColumn[] = DOCUMENTATION_COLUMNS.map((c) => ORDER_FIELDS.find((f) => (f.column ?? f.key) === c)!);
+
+/**
+ * The source record's "finance" group, shown on Generate invoice: currency and price (from the
+ * order — changing them goes through Edit order and a checker) and the finance / landed fields
+ * Finance fills there.
+ */
+export const FINANCE_FIELDS: CsvColumn[] = ["CURRENCY", "PRICE", "FINANCE", "LANDED", "LANDED PRICE"].map((c) => ORDER_FIELDS.find((f) => (f.column ?? f.key) === c)!);
+
+/** What Finance can change on Generate invoice: the documentation (not the invoice no.) and the finance / landed fields. */
+export const INVOICE_EDIT_FIELDS: CsvColumn[] = [...DOCUMENTATION_FIELDS, ...FINANCE_FIELDS].filter((f) => !["INVOICE NO.", "CURRENCY", "PRICE"].includes(f.column ?? f.key));
 
 /** Fields a role fills after creation (see `later`). */
 export const laterFieldsFor = (role: string) => ORDER_FIELDS.filter((f) => f.later === role);
@@ -171,8 +219,6 @@ export const CORE_KEYS = new Set([
   "origin_port",
   "destination_port",
   "eta",
-  "export_certificate_ref",
-  "biosecurity_ref",
 ]);
 
 /** "20261129" (source record) or "2026-11-29" → "2026-11-29"; anything else is returned as given. */

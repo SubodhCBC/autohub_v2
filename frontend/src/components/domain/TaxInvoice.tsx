@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Check, Copy, Landmark, Mail, ReceiptText, Send, BookCheck, Clock3 } from "lucide-react";
+import { Mail, ReceiptText, Send, BookCheck, Clock3 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LogoMark } from "@/components/layout/Logo";
 import { Field, Textarea } from "@/components/ui/FormControls";
-import { ISSUER, invoiceDueAt, PAYMENT_TERMS } from "@/domain/pricing";
+import { ISSUER, invoiceDueAt } from "@/domain/pricing";
 import { vehicleName } from "@/domain/selectors";
 import { date, moneyExact } from "@/lib/format";
 import type { Order, PriceBreakdown, PriceLine } from "@/types/domain";
@@ -33,30 +33,6 @@ const KIND_NOTE: Record<PriceLine["kind"], string> = {
   charge: "Shipping, compliance & delivery",
   adjustment: "Adjustment",
 };
-
-/** Copy a value; prints as plain text. */
-function CopyButton({ value }: { value: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={() =>
-        navigator.clipboard?.writeText(value).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1500);
-          },
-          () => {},
-        )
-      }
-      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-brand-600 hover:bg-brand-50 print:hidden"
-      aria-label={`Copy ${value}`}
-    >
-      {done ? <Check className="size-3" /> : <Copy className="size-3" />}
-      {done ? "Copied" : "Copy"}
-    </button>
-  );
-}
 
 function Meta({ label, children, accent }: { label: string; children: ReactNode; accent?: boolean }) {
   return (
@@ -136,14 +112,30 @@ export function TaxInvoice({
         {/* Billed to · vehicle & procurement */}
         <section className="grid grid-cols-1 gap-6 rounded-2xl bg-slate-50/80 p-5 ring-1 ring-slate-200/70 ring-inset sm:grid-cols-2">
           <div className="min-w-0">
-            <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Billed to (customer)</p>
-            <p className="mt-2 text-[15px] font-bold text-ink-900">{o.customer.name}</p>
-            <p className="text-ink-600">Attention: {o.customer.contact}</p>
-            {o.customer.address ? <p className="text-ink-600">{o.customer.address}</p> : <p className="text-ink-600">{o.customer.region}</p>}
-            <p className="text-ink-600">
-              {o.customer.email}
-              {o.customer.phone ? ` · ${o.customer.phone}` : ""}
-            </p>
+            {(() => {
+              // Billed to the document consignee when one is set, else the buyer.
+              const r = o.record ?? {};
+              const name = r["DOCUMENT CONSIGNEE NAME"] || o.customer.name;
+              const address = r["DOCUMENT CONSIGNEE ADDRESS"] || o.customer.address || o.customer.region;
+              const email = r["DOCUMENT CONSIGNEE EMAIL"] || o.customer.email;
+              const phone = r["DOCUMENT CONSIGNEE PHONE NUMBER"] || o.customer.phone;
+              const code = r["DOCUMENT CONSIGNEE CD"];
+              return (
+                <>
+                  <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Billed to (consignee)</p>
+                  <p className="mt-2 text-[15px] font-bold text-ink-900">
+                    {name}
+                    {code && <span className="ml-1.5 font-mono text-[11px] font-medium text-ink-400">#{code}{r["DOCUMENT CONSIGNEE BRANCH NO"] ? `-${r["DOCUMENT CONSIGNEE BRANCH NO"]}` : ""}</span>}
+                  </p>
+                  {name === o.customer.name && <p className="text-ink-600">Attention: {o.customer.contact}</p>}
+                  <p className="text-ink-600">{address}</p>
+                  <p className="text-ink-600">
+                    {email}
+                    {phone ? ` · ${phone}` : ""}
+                  </p>
+                </>
+              );
+            })()}
           </div>
           <div className="min-w-0">
             <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Vehicle & procurement details</p>
@@ -157,6 +149,12 @@ export function TaxInvoice({
             <p className="text-ink-600">
               {o.voyage.vessel} {o.voyage.voyageNo} · {o.voyage.originPort} → {o.voyage.destinationPort}
             </p>
+            {o.record?.["DOCUMENT SHIPPER NAME"] && (
+              <p className="text-ink-600">
+                Shipper: <span className="font-semibold text-ink-800">{o.record["DOCUMENT SHIPPER NAME"]}</span>
+                {o.record["DOCUMENT SHIPPER CD"] && <span className="ml-1 font-mono text-[11px] text-ink-400">#{o.record["DOCUMENT SHIPPER CD"]}</span>}
+              </p>
+            )}
           </div>
         </section>
 
@@ -227,39 +225,6 @@ export function TaxInvoice({
           </dl>
         </section>
 
-        {/* How to pay */}
-        <section className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
-          <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 ring-1 ring-amber-200 ring-inset">
-              <Landmark className="size-[18px]" />
-            </span>
-            <div>
-              <p className="text-[14px] font-bold text-ink-900">Settlement & bank transfer instructions</p>
-              <p className="text-[12px] text-ink-500">Transfer the amount due to the account below, quoting the payment reference.</p>
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-amber-200/80 bg-white px-3.5 py-3">
-              <p className="text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Bank & account name</p>
-              <p className="mt-1 font-bold text-ink-900">{ISSUER.bank.name}</p>
-              <p className="text-[12px] text-ink-500">{ISSUER.bank.accountName}</p>
-            </div>
-            <div className="rounded-xl border border-amber-200/80 bg-white px-3.5 py-3">
-              <p className="text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Account number</p>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <p className="font-mono text-[12.5px] font-bold text-ink-900">{ISSUER.bank.account}</p>
-                <CopyButton value={ISSUER.bank.account} />
-              </div>
-            </div>
-            <div className="rounded-xl border border-amber-200/80 bg-white px-3.5 py-3">
-              <p className="text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Payment reference</p>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <p className="font-mono text-[12.5px] font-bold text-brand-600">{reference}</p>
-                <CopyButton value={reference} />
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
     </article>
   );
@@ -267,29 +232,28 @@ export function TaxInvoice({
 
 /**
  * Generate invoice — review screen: the invoice exactly as the customer will
- * get it, beside the amount due, the payment terms and what happens next.
+ * get it, beside the amount due and what happens next.
  */
 export function InvoicePreview({
   order: o,
   breakdown,
   invoiceNo,
   dueDays,
-  onDueDays,
   comment,
   onComment,
 }: {
   order: Order;
   breakdown: PriceBreakdown;
   invoiceNo: string;
+  /** Payment terms in days (the standard terms; not chosen here). */
   dueDays: number;
-  onDueDays: (d: number) => void;
   comment: string;
   onComment: (v: string) => void;
 }) {
   const [issuedAt] = useState(() => new Date().toISOString());
   const dueAt = invoiceDueAt(issuedAt, dueDays);
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
       <TaxInvoice order={o} breakdown={breakdown} invoiceNo={invoiceNo} issuedAt={issuedAt} dueAt={dueAt} status={{ label: "Draft", tone: "draft" }} />
 
       <aside className="flex flex-col gap-4">
@@ -302,27 +266,6 @@ export function InvoicePreview({
           <p className="mt-3 flex items-center gap-1.5 border-t border-white/15 pt-3 text-[12.5px] text-white/90">
             <Clock3 className="size-3.5" /> Due {date(dueAt)}
           </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <p className="text-[12px] font-semibold text-ink-800">Payment terms</p>
-          <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Payment terms">
-            {PAYMENT_TERMS.map((d) => (
-              <button
-                key={d}
-                type="button"
-                role="radio"
-                aria-checked={dueDays === d}
-                onClick={() => onDueDays(d)}
-                className={cn(
-                  "rounded-lg py-1.5 text-[12.5px] font-semibold transition-colors",
-                  dueDays === d ? "bg-white text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.1)]" : "text-ink-500 hover:text-ink-800",
-                )}
-              >
-                {d} days
-              </button>
-            ))}
-          </div>
         </div>
 
         <ol className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-[13px]">

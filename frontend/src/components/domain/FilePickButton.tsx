@@ -1,0 +1,29 @@
+"use client";
+
+import { useRef, type ReactNode } from "react";
+
+const ACCEPT = ".pdf,.png,.jpg,.jpeg,.heic,.doc,.docx,.xls,.xlsx,.csv";
+
+/** Hidden file input behind a button. */
+export function FilePickButton({ onPick, children, className }: { onPick: (file: File) => void; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={ref}
+        type="file"
+        accept={ACCEPT}
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onPick(f);
+          e.target.value = "";
+        }}
+      />
+      <button type="button" onClick={() => ref.current?.click()} className={className}>
+        {children}
+      </button>
+    </>
+  );
+}

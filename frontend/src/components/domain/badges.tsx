@@ -64,6 +64,7 @@ export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
   release: "Release clearance",
   order_change: "Order change",
   stock_check: "Stock check",
+  inspection: "Inspection",
 };
 
 export function ApprovalKindBadge({ kind }: { kind: ApprovalKind }) {

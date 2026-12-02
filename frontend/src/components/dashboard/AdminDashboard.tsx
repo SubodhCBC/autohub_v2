@@ -21,6 +21,7 @@ import {
   TriangleAlert,
   Truck,
   Wallet,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Avatar } from "@/components/ui/Avatar";
@@ -76,6 +77,7 @@ const APPROVAL_STYLE: Record<ApprovalKind, { icon: typeof BadgeCheck; tile: stri
   release: { icon: KeyRound, tile: "bg-brand-50 text-brand-600 ring-brand-100" },
   order_change: { icon: FilePen, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
   stock_check: { icon: PackageSearch, tile: "bg-slate-50 text-ink-600 ring-slate-200" },
+  inspection: { icon: ShieldAlert, tile: "bg-amber-50 text-amber-700 ring-amber-100" },
 };
 
 const ROWS = 5;

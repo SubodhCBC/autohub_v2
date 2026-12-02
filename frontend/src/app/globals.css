@@ -239,3 +239,9 @@
     }
   }
 }
+
+/* Inputs with typing suggestions (<datalist>) stay plain text fields — no browser dropdown arrow. Date pickers keep theirs. */
+input[list]::-webkit-calendar-picker-indicator,
+input[list]::-webkit-list-button {
+  display: none !important;
+}

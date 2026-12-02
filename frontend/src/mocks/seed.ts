@@ -161,8 +161,10 @@ const STAGE_PLAN: [OrderStage, number][] = [
   // With Finance: 0 part-paid & on hold, 1 and 3 waiting for their invoice,
   // 2 invoiced with a remittance query, 4 paid in full and waiting to be cleared.
   ["awaiting_payment", 5],
-  ["payment_cleared", 3],
-  ["clearance", 3],
+  // Clearing the payment moves an order on by itself, so none waits at Payment cleared;
+  // highest-risk orders go to the Checker for release clearance.
+  ["payment_cleared", 0],
+  ["clearance", 4],
   ["clearance_hold", 1],
   ["cleared", 2],
   ["released", 9],
@@ -173,12 +175,12 @@ const STEP_INTO: Partial<Record<OrderStage, { action: ActionId; pool: string[] }
   pricing: { action: "validate", pool: EMPLOYEES },
   awaiting_payment: { action: "generate_po", pool: EMPLOYEES },
   payment_cleared: { action: "record_payment", pool: FINANCE },
-  clearance: { action: "request_release", pool: EMPLOYEES },
+  clearance: { action: "clear_payment", pool: FINANCE },
   clearance_hold: { action: "hold_release", pool: CHECKERS },
   cleared: { action: "approve_release", pool: CHECKERS },
   released: { action: "release_vehicle", pool: EMPLOYEES },
 };
-const OWNER_STEPS: ActionId[] = ["validate", "generate_po", "request_release", "release_vehicle"];
+const OWNER_STEPS: ActionId[] = ["validate", "generate_po", "release_vehicle"];
 const HOLD_REASON = "Biosecurity clearance certificate doesn't match the chassis number";
 
 const HISTORY_COUNT = 72;
@@ -279,8 +281,10 @@ export function createSeed(now = Date.now()): Database {
         stamp[step.action] = { at: iso(t), by: actorId };
         push(t, actorId, ACTIONS[step.action].label, step.action === "hold_release" ? `On hold · ${HOLD_REASON}` : "");
 
-        if (step.action === "request_release") {
-          approvals.push({ id: `apr_${++apr}`, orderId: id, kind: "release", requestedBy: ownerId, requestedAt: iso(t), status: "pending" });
+        // Payment cleared on a highest-risk order: it goes to the Checker for release clearance by itself.
+        if (step.action === "clear_payment") {
+          order.highRisk = true;
+          approvals.push({ id: `apr_${++apr}`, orderId: id, kind: "release", requestedBy: actorId, requestedAt: iso(t), status: "pending", requestNote: "Highest risk — sent automatically when the payment cleared" });
         }
         if (step.action === "approve_release" || step.action === "hold_release") {
           const a = approvals.find((x) => x.orderId === id && x.kind === "release");

@@ -76,7 +76,19 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
   const paged = usePaged(rows);
 
   const decidedLabel = (a: Approval) =>
-    a.kind === "stock_check" ? (a.status === "approved" ? "Found" : "Not found") : a.status === "approved" ? "Approved" : a.kind === "release" ? "On hold" : "Returned";
+    a.kind === "stock_check"
+      ? a.status === "approved"
+        ? "Found"
+        : "Not found"
+      : a.kind === "inspection"
+        ? a.status === "approved"
+          ? "Passed"
+          : "Failed"
+        : a.status === "approved"
+          ? "Approved"
+          : a.kind === "release"
+            ? "On hold"
+            : "Returned";
 
   // Admin has no Approvals groups in the sidebar: oversight figures and a group switch here instead.
   const pending = groups.find((x) => x.id === "pending")?.approvals ?? [];
@@ -179,12 +191,13 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                           {a.status === "rejected" && a.reason && <p className="text-caption mt-1 line-clamp-2">On hold: {a.reason}</p>}
                           {a.requestNote && <p className="text-caption mt-1 line-clamp-2">{a.requestNote}</p>}
                         </div>
-                      ) : a.kind === "stock_check" && o ? (
+                      ) : (a.kind === "stock_check" || a.kind === "inspection") && o ? (
                         <div className="text-[12.5px] text-ink-600">
                           <span className="font-mono text-[12px] text-ink-700">{o.vehicle.vin}</span>
                           <p className="text-caption">
                             {o.voyage.vessel} · {o.voyage.arrivedAt ? `landed ${o.voyage.destinationPort}` : `ETA ${o.voyage.destinationPort}`}
                           </p>
+                          {a.kind === "inspection" && <p className="text-caption">Marked highest risk</p>}
                           {a.reason && <p className="text-caption line-clamp-2">{a.reason}</p>}
                         </div>
                       ) : (

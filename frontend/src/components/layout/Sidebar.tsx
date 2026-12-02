@@ -5,7 +5,7 @@ import Link from "@/components/layout/PortalLink";
 import { stripPortal } from "@/lib/portal";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BadgeCheck, ChevronDown, CircleCheck, CirclePause, Clock3, FileClock, FilePlus2, ListChecks, PackageCheck, ReceiptText, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { BadgeCheck, ChevronDown, CircleCheck, CircleDollarSign, Clock3, Hourglass, FileClock, FilePlus2, ListChecks, PackageCheck, ReceiptText, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { navigationFor, type BadgeKey, type NavItem, type NavSection } from "@/config/navigation";
 import { useDb } from "@/store/db";
@@ -135,7 +135,8 @@ const GROUP_ICON: Record<string, LucideIcon> = {
   invoice: ReceiptText,
   payment: Clock3,
   clear: BadgeCheck,
-  hold: CirclePause,
+  confirm: CircleDollarSign,
+  checker: Hourglass,
   ready: PackageCheck,
   cleared: CircleCheck,
   clearance: ShieldCheck,

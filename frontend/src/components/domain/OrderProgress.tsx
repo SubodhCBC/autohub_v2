@@ -1,11 +1,12 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Check } from "lucide-react";
+import { Check, CircleAlert, Lock } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { statusOf, STATUS_STEPS } from "@/domain/workflow";
 import { ROLE_LABELS } from "@/types/auth";
 import type { Order } from "@/types/domain";
+import type { OrderTab } from "@/domain/queue";
 
 const isDone = (o: Order) => o.stage === "released";
 
@@ -36,67 +37,73 @@ export function OrderProgress({ order, blocked }: { order: Order; blocked?: bool
 }
 
 /**
- * The 5-step progress for the order detail: Order · Price · Payment · Clearance · Release.
- * With `onSelect` the steps are tabs: reached steps open their details; later steps stay locked.
+ * The order page's tabs (see `ORDER_TABS`): one Autohub lifecycle for every role,
+ * with the order's status under the current tab. Reached tabs open their details;
+ * later tabs stay locked.
+ * Each tab says what it is at a glance — Done (green tick), Now (brand, or red when
+ * blocked), Locked (grey) — and the tab being viewed is the raised white one.
  */
-export function OrderStepper({ order, blocked, selected, onSelect }: { order: Order; blocked?: boolean; selected?: number; onSelect?: (step: number) => void }) {
+export function OrderStepper({
+  order,
+  tabs,
+  current,
+  blocked,
+  selected,
+  onSelect,
+  notes,
+}: {
+  order: Order;
+  tabs: OrderTab[];
+  current: number;
+  blocked?: boolean;
+  selected?: number;
+  onSelect?: (tab: number) => void;
+  /** Caption for a finished tab instead of "Done" (e.g. "Automatic", "Not needed"). */
+  notes?: Partial<Record<number, string>>;
+}) {
   const st = statusOf(order);
   const done = isDone(order);
-  const idx = st.step;
   return (
-    <ol role={onSelect ? "tablist" : undefined} aria-label="Order steps" className="scrollbar-none flex items-start overflow-x-auto pb-1">
-      {STATUS_STEPS.map((label, i) => {
-        const complete = i < idx || done;
-        const current = !done && i === idx;
-        const open = i <= idx;
+    <ol role={onSelect ? "tablist" : undefined} aria-label="Order steps" className="scrollbar-none grid auto-cols-[minmax(140px,1fr)] grid-flow-col gap-1.5 overflow-x-auto rounded-2xl bg-slate-100/80 p-1.5">
+      {tabs.map(({ label }, i) => {
+        const complete = i < current || done;
+        const now = !done && i === current;
+        const open = i <= current || done;
         const isSel = selected === i;
         const Tag = onSelect ? "button" : "div";
+        const owner = ownerText(order);
+        const caption = complete ? (notes?.[i] ?? "Done") : now ? (blocked ? `Blocked · ${owner}` : st.label === label ? `Now · ${owner}` : `${st.label} · ${owner}`) : "Locked";
         return (
-          <li key={label} className="flex min-w-[104px] flex-1">
+          <li key={label} className="relative min-w-0">
+            {isSel && <motion.span layoutId="order-step-tab" className="absolute inset-0 rounded-xl bg-white shadow-[0_1px_3px_rgb(16_24_40/0.08),0_1px_2px_rgb(16_24_40/0.04)] ring-1 ring-slate-200" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
             <Tag
               {...(onSelect ? { type: "button" as const, role: "tab", "aria-selected": isSel, disabled: !open, onClick: () => onSelect(i) } : {})}
+              title={`${label} · ${caption}`}
               className={cn(
-                "group relative flex w-full flex-col items-center rounded-xl pt-1 pb-3 text-center transition-colors",
-                onSelect && open && "cursor-pointer hover:bg-slate-50/80",
+                "relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors",
+                onSelect && open && !isSel && "cursor-pointer hover:bg-white/60",
                 onSelect && !open && "cursor-not-allowed",
               )}
             >
-              <div className="relative flex w-full items-center">
-                <span className={cn("h-[2px] flex-1", i === 0 ? "bg-transparent" : i <= idx || done ? "bg-brand-600" : "bg-slate-200")} />
-                <span
-                  className={cn(
-                    "relative flex size-8 shrink-0 items-center justify-center rounded-full text-[12px] font-medium ring-4 ring-white transition-transform",
-                    complete && (done ? "bg-sage-500 text-white" : "bg-brand-600 text-white"),
-                    current && (blocked ? "bg-red-50 text-red-600 ring-red-100/70" : "bg-white text-brand-700 shadow-[0_0_0_2px_var(--color-brand-600)]"),
-                    !complete && !current && "bg-slate-100 text-slate-400",
-                    onSelect && open && "group-hover:scale-105",
-                  )}
-                >
-                  {current && !blocked && (
-                    <motion.span
-                      className="absolute inset-0 rounded-full bg-brand-500/20"
-                      animate={{ scale: [1, 1.6], opacity: [0.6, 0] }}
-                      transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }}
-                    />
-                  )}
-                  {complete ? <Check className="size-4" strokeWidth={3} /> : i + 1}
-                </span>
-                <span className={cn("h-[2px] flex-1", i === STATUS_STEPS.length - 1 ? "bg-transparent" : i < idx || done ? "bg-brand-600" : "bg-slate-200")} />
-              </div>
               <span
                 className={cn(
-                  "mt-2 px-1 text-[12.5px] leading-tight",
-                  isSel ? "font-semibold text-ink-900" : current ? (blocked ? "font-medium text-red-600" : "font-medium text-ink-900") : complete ? "text-ink-600" : "text-ink-400",
+                  "relative flex size-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums",
+                  complete && (done ? "bg-sage-500 text-white" : "bg-sage-100 text-sage-700"),
+                  now && (blocked ? "bg-red-600 text-white" : "bg-brand-600 text-white shadow-brand"),
+                  !complete && !now && "bg-white text-ink-300 ring-1 ring-slate-200 ring-inset",
                 )}
               >
-                {label}
+                {now && !blocked && (
+                  <motion.span className="absolute inset-0 rounded-full bg-brand-500/30" animate={{ scale: [1, 1.7], opacity: [0.5, 0] }} transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }} />
+                )}
+                {complete ? <Check className="size-3.5" strokeWidth={3} /> : !now ? <Lock className="size-3" /> : blocked ? <CircleAlert className="size-3.5" /> : i + 1}
               </span>
-              {current && (
-                <span className="mt-0.5 px-1 text-[11.5px] leading-tight text-ink-500">
-                  {st.label === label ? ownerText(order) : `${st.label} · ${ownerText(order)}`}
+              <span className="min-w-0">
+                <span className={cn("block truncate text-[13px] leading-tight", isSel ? "font-semibold text-ink-900" : open ? "font-medium text-ink-700" : "font-medium text-ink-400")}>{label}</span>
+                <span className={cn("mt-0.5 block truncate text-[11.5px] leading-tight", complete ? "text-sage-700" : now ? (blocked ? "font-medium text-red-600" : "font-medium text-brand-700") : "text-ink-400")}>
+                  {caption}
                 </span>
-              )}
-              {isSel && <motion.span layoutId="order-step-tab" className="absolute inset-x-6 -bottom-px h-[3px] rounded-full bg-brand-600" />}
+              </span>
             </Tag>
           </li>
         );

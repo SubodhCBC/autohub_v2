@@ -32,14 +32,36 @@ type GroupDef = {
   cleanOnly?: boolean;
 };
 
+/** The employee's order statuses after the PO, by group — shared by My work queue and the Orders page tabs. */
+const EMPLOYEE_STATUSES = {
+  payment: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"],
+  checker: ["under_clearance", "clearance_hold"],
+  ready: ["cleared"],
+} satisfies Record<string, StatusKey[]>;
+
+/**
+ * Employee › Orders: every order past Price & PO, filtered by the same groups as My work queue
+ * (released orders sit with Ready for release).
+ */
+export const EMPLOYEE_ORDER_TABS: OrdersPageTab[] = [
+  { id: "payment", label: "Awaiting Payment", statuses: EMPLOYEE_STATUSES.payment },
+  { id: "checker", label: "Awaiting Checker", statuses: EMPLOYEE_STATUSES.checker },
+  { id: "ready", label: "Ready for Release/Released", statuses: [...EMPLOYEE_STATUSES.ready, "released"] },
+];
+
 const GROUPS: Partial<Record<Role, GroupDef[]>> = {
   employee: [
     // Orders created in the app get their PO at creation; this holds the ones that still need one
     // (bulk-imported orders to price, or orders stopped by a blocking exception).
-    { id: "po", label: "Price & PO", hint: "Orders ready for their PO — set the price breakdown and generate the PO", statuses: ["draft", "pricing"], cleanOnly: true },
-    { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice, payment and clearance", statuses: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"] },
-    { id: "ready", label: "Ready for release", hint: "Payment cleared — request the release. Release the vehicle once the Checker clears it", statuses: ["payment_cleared", "cleared"] },
-    { id: "hold", label: "Clearance on hold", hint: "The Checker put these on hold — fix what was flagged, then resubmit for clearance", statuses: ["clearance_hold"] },
+    { id: "po", label: "Price & PO", hint: "Set the price breakdown and generate the PO. Highest-risk orders wait for the Checker's risk check before the PO", statuses: ["draft", "pricing"], cleanOnly: true },
+    { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice and payment", statuses: EMPLOYEE_STATUSES.payment },
+    {
+      id: "checker",
+      label: "Awaiting Checker",
+      hint: "Highest-risk orders go to the Checker for release clearance by themselves once the payment clears. Anything put on hold comes back here for you to fix and resubmit",
+      statuses: EMPLOYEE_STATUSES.checker,
+    },
+    { id: "ready", label: "Ready for release", hint: "Payment cleared (and, for highest-risk orders, cleared by the Checker) — release the vehicle", statuses: EMPLOYEE_STATUSES.ready },
   ],
   finance: [
     { id: "invoice", label: "Generate invoice", hint: "PO received from the employee — generate the invoice and send it to the customer", statuses: ["invoice_pending"] },
@@ -48,6 +70,51 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
   ],
   checker: [{ id: "clearance", label: "Release clearance", hint: "Verify the vehicle details — approve, put on hold with a reason, or raise an exception", statuses: ["under_clearance"] }],
 };
+
+/* Order page tabs -----------------------------------------------------------
+ * One Autohub lifecycle for every role, named as stages (nouns) from the order
+ * flow, so a tab is never confused with a status: the status itself ("Awaiting
+ * payment", "Payment on hold"…) shows under the tab, and the work queues keep
+ * their own "what's waiting" names.
+ *   Order · Pricing & PO · Payment · Release request · Clearance · Release
+ */
+export type OrderTab = { id: "order" | "pricing" | "payment" | "release_request" | "clearance" | "release"; label: string; statuses: StatusKey[] };
+
+export const ORDER_TABS: OrderTab[] = [
+  { id: "order", label: "Order", statuses: [] },
+  { id: "pricing", label: "Pricing & PO", statuses: ["draft", "pricing"] },
+  { id: "payment", label: "Payment", statuses: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"] },
+  // Passed through automatically when the payment clears; holds the shipping details.
+  { id: "release_request", label: "Release request", statuses: ["payment_cleared"] },
+  // Only highest-risk orders go through the Checker's release clearance.
+  { id: "clearance", label: "Clearance", statuses: ["under_clearance", "clearance_hold"] },
+  { id: "release", label: "Release", statuses: ["cleared", "released"] },
+];
+
+/** The tab the order is at now. */
+export const currentTab = (tabs: OrderTab[], o: Order) => Math.max(0, tabs.findIndex((t) => t.statuses.includes(statusOf(o).key)));
+
+/** Which step's details a tab shows (0 Order … 4 Release): the order's own step when it's on this tab, else the tab's last step. */
+export function tabStep(tab: OrderTab, o: Order) {
+  const key = statusOf(o).key;
+  if (tab.statuses.includes(key)) return STATUS[key].step;
+  return tab.statuses.length ? Math.max(...tab.statuses.map((k) => STATUS[k].step)) : 0;
+}
+
+/** A filter tab on the Orders page. */
+export type OrdersPageTab = { id: string; label: string; statuses: StatusKey[] };
+
+/**
+ * Orders page tabs for a role that works from a queue — the same groups as its My work queue,
+ * plus where finished orders sit. Other roles get none (Admin keeps the full register).
+ * - Employee: Awaiting Payment · Awaiting Checker · Ready for Release/Released
+ * - Finance:  Generate invoice · Awaiting payment · Clear payment · Released
+ */
+export function ordersPageTabs(role: Role): OrdersPageTab[] | null {
+  if (role === "employee") return EMPLOYEE_ORDER_TABS;
+  if (role === "finance") return [...(GROUPS.finance ?? []).map((g) => ({ id: g.id, label: g.label, statuses: [...g.statuses] })), { id: "released", label: "Released", statuses: ["released"] }];
+  return null;
+}
 
 export function queueFor(db: Database, role: Role): QueueGroup[] {
   const byStatus = new Map<StatusKey, Order[]>();
@@ -65,7 +132,7 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
 export function queueCount(db: Database, role: Role) {
   const ids = new Set<string>();
   for (const g of queueFor(db, role)) g.actionable.forEach((o) => ids.add(o.id));
-  if (role === "checker") db.approvals.filter((a) => a.status === "pending" && (a.kind === "order_change" || a.kind === "stock_check")).forEach((a) => ids.add(a.orderId));
+  if (role === "checker") db.approvals.filter((a) => a.status === "pending" && (a.kind === "order_change" || a.kind === "stock_check" || a.kind === "inspection")).forEach((a) => ids.add(a.orderId));
   return ids.size;
 }
 
@@ -90,7 +157,7 @@ export type ApprovalGroup = {
 };
 
 const APPROVAL_GROUPS: { id: ApprovalGroupId; label: string; title: string; hint: string; match: (a: Approval) => boolean }[] = [
-  { id: "all", label: "All", title: "All approvals", hint: "Every request — release clearance, order changes and stock checks", match: () => true },
+  { id: "all", label: "All", title: "All approvals", hint: "Every request — release clearance, order changes, stock checks and highest-risk risk checks", match: () => true },
   { id: "pending", label: "Pending", title: "Pending approvals", hint: "Waiting for your decision — open a request to approve it, put it on hold with a reason, or raise an exception", match: (a) => a.status === "pending" },
   { id: "approved", label: "Approved", title: "Approved", hint: "Signed off — cleared vehicles go back to the employee for release", match: (a) => a.status === "approved" },
 ];

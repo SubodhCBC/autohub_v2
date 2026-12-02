@@ -1,31 +1,30 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BadgeCheck, Paperclip, ReceiptText, TriangleAlert, UserRound, X, type LucideIcon } from "lucide-react";
+import { BadgeCheck, ReceiptText, TriangleAlert, UserRound, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button, Field, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
-import { FilePickButton, toEvidence } from "./EvidenceSlot";
 import { vehicleName } from "@/domain/selectors";
 import { ROLE_LABELS, type Role } from "@/types/auth";
-import type { Database, Evidence } from "@/types/domain";
+import type { Database } from "@/types/domain";
 import type { useWorkspace } from "@/hooks/useWorkspace";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 type Department = Exclude<Role, "admin">;
 
 /** What the form collected — handed to `onRaise` when there's no order yet (Create order). */
-export type RaisedException = { reason: string; ownerRole: Department; evidence?: Evidence };
+export type RaisedException = { reason: string; ownerRole: Department };
 
 /** The departments an exception can be sent to, with what each one fixes. */
 const DEPARTMENTS: { role: Department; icon: LucideIcon; hint: string }[] = [
-  { role: "employee", icon: UserRound, hint: "Order details, documents, price breakdown" },
+  { role: "employee", icon: UserRound, hint: "Order details, price breakdown" },
   { role: "finance", icon: ReceiptText, hint: "Payments, invoices, ledger" },
   { role: "checker", icon: BadgeCheck, hint: "Release clearance and sign-offs" },
 ];
 
 /**
- * Raise an exception on an order: the reason, an optional supporting file and
+ * Raise an exception on an order: the reason and
  * the department that has to fix it. It lands in that department's Exceptions
  * list (and every counter) straight away, and blocks clearance until resolved.
  * Without `orderId` the user also picks the order.
@@ -36,7 +35,6 @@ export function RaiseExceptionModal({
   onClose,
   run,
   orderId,
-  actorId,
   onRaise,
   subject,
 }: {
@@ -45,7 +43,6 @@ export function RaiseExceptionModal({
   onClose: () => void;
   run: Run;
   orderId?: string;
-  actorId: string;
   /** Create order: there's no order yet — the caller creates it with this exception. Returns true when done. */
   onRaise?: (e: RaisedException) => boolean;
   /** Line under the title when there's no order yet. */
@@ -55,7 +52,6 @@ export function RaiseExceptionModal({
   const [order, setOrder] = useState(orderId ?? "");
   const [owner, setOwner] = useState<Department>("employee");
   const [reason, setReason] = useState("");
-  const [file, setFile] = useState<Evidence | null>(null);
   const [tried, setTried] = useState(false);
   const target = orderId ?? order;
   const current = db.orders.find((o) => o.id === target);
@@ -64,7 +60,6 @@ export function RaiseExceptionModal({
     setOrder(orderId ?? "");
     setOwner("employee");
     setReason("");
-    setFile(null);
     setTried(false);
     onClose();
   }
@@ -73,7 +68,7 @@ export function RaiseExceptionModal({
     setTried(true);
     if (onRaise) {
       if (!reason.trim()) return;
-      if (onRaise({ reason: reason.trim(), ownerRole: owner, evidence: file ?? undefined })) close();
+      if (onRaise({ reason: reason.trim(), ownerRole: owner })) close();
       return;
     }
     if (!target || !reason.trim()) return;
@@ -82,8 +77,7 @@ export function RaiseExceptionModal({
       target,
       {
         reason: reason.trim(),
-        exception: { type: file ? "missing_evidence" : "other", severity: "high", blocking: true, ownerRole: owner },
-        evidence: file ?? undefined,
+        exception: { type: "other", severity: "high", blocking: true, ownerRole: owner },
       },
       `Exception sent to ${ROLE_LABELS[owner]}`,
     );
@@ -126,37 +120,6 @@ export function RaiseExceptionModal({
         <Field label="Reason" required htmlFor="rx-reason" error={tried && !reason.trim() ? "Tell the team what's wrong" : undefined}>
           <Textarea id="rx-reason" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What's wrong, and what needs to happen — e.g. Odometer on the export certificate doesn't match the auction sheet" />
         </Field>
-
-        <div>
-          <p className="mb-1.5 text-[13px] font-medium text-ink-800">Attachment</p>
-          {file ? (
-            <div className="flex items-center gap-3 rounded-xl border border-sage-200 bg-sage-50/50 px-3.5 py-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-sage-600 ring-1 ring-sage-200 ring-inset">
-                <Paperclip className="size-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13.5px] font-medium text-ink-800">{file.fileName}</p>
-                <p className="text-caption">{file.sizeKb} KB · added to the order&apos;s documents</p>
-              </div>
-              <button type="button" onClick={() => setFile(null)} aria-label="Remove attachment" className="flex size-8 items-center justify-center rounded-lg text-ink-400 hover:bg-white hover:text-red-600">
-                <X className="size-4" />
-              </button>
-            </div>
-          ) : (
-            <FilePickButton
-              onPick={(f) => setFile(toEvidence(f, "other", actorId))}
-              className="flex w-full items-center gap-3 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/50 px-4 py-4 text-left transition-colors hover:border-brand-300 hover:bg-brand-50/30"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-ink-500 ring-1 ring-slate-200 ring-inset">
-                <Paperclip className="size-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[13.5px] font-medium text-ink-800">Attach a file</span>
-                <span className="block text-caption">Photo, PDF or document that shows the problem · optional</span>
-              </span>
-            </FilePickButton>
-          )}
-        </div>
 
         <div role="radiogroup" aria-label="Department">
           <p className="mb-1.5 text-[13px] font-medium text-ink-800">

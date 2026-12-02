@@ -53,6 +53,7 @@ export function ActionFlow({
   onReview,
   copy,
   onConfirm,
+  startDone,
   children,
 }: {
   open: boolean;
@@ -69,6 +70,8 @@ export function ActionFlow({
   onReview?: () => boolean;
   copy: FlowCopy | null;
   onConfirm: () => boolean;
+  /** One-click steps (e.g. Generate PO): the step already ran — open straight on the success screen. */
+  startDone?: boolean;
   children: ReactNode;
 }) {
   const [stage, setStage] = useState<Stage>("review");
@@ -79,7 +82,10 @@ export function ActionFlow({
   // Each time the flow opens it starts again on the review screen.
   if (open !== shownFor) {
     setShownFor(open);
-    if (open) setStage("review");
+    if (open) {
+      setStage(startDone ? "done" : "review");
+      if (startDone) setFrozen(copy);
+    }
   }
   const words = stage === "review" ? copy : frozen;
   const tone = TONE[words?.tone ?? "brand"];

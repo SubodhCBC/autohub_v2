@@ -2,7 +2,7 @@
 
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { motion } from "framer-motion";
-import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Clock3, FilePlus2, Inbox, PackageCheck, ShieldCheck, Sparkles, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
+import { Activity, ArrowRight, BadgeCheck, Check, CircleDollarSign, ClipboardList, Clock, Clock3, FilePlus2, Hourglass, Inbox, PackageCheck, ShieldCheck, Sparkles, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
@@ -20,7 +20,7 @@ import { greeting, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database } from "@/types/domain";
 
-const STAGE_ICON: Record<string, LucideIcon> = { po: FilePlus2, payment: Clock3, ready: PackageCheck, clearance: ShieldCheck };
+const STAGE_ICON: Record<string, LucideIcon> = { po: FilePlus2, payment: Clock3, confirm: CircleDollarSign, checker: Hourglass, ready: PackageCheck, clearance: ShieldCheck };
 
 /**
  * Employee dashboard: the whole order flow at a glance (a live pipeline of the

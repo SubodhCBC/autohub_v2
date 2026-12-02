@@ -5,9 +5,9 @@
  * The NestJS service will implement the same table server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Approval, AuditEvent, Database, Evidence, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
+import type { Approval, AuditEvent, Database, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
 import { chargesOnlyBreakdown, DEFAULT_TERMS, invoiceDueAt } from "./pricing";
-import { columnOf, laterFieldsFor, valueNzdOf } from "./orderFields";
+import { columnOf, INSPECTION_FIELDS, INVOICE_EDIT_FIELDS, laterFieldsFor, valueNzdOf, type CsvColumn } from "./orderFields";
 
 /**
  * Autohub status glossary. Every screen shows ONE order status (`statusOf`),
@@ -19,8 +19,9 @@ import { columnOf, laterFieldsFor, valueNzdOf } from "./orderFields";
  *   → Payment received → Payment cleared
  *   → Under clearance (⇄ Clearance on hold) → Cleared for release → Released
  *
- *   Employee: Draft, Pricing (Generate PO), Payment cleared (Request release),
- *             Clearance on hold (fix + Resubmit), Cleared for release (Release vehicle)
+ *   Employee: Draft, Pricing (Generate PO), Clearance on hold (fix + Resubmit),
+ *             Cleared for release (Release vehicle); shipping details from Payment cleared on
+ *   (Clearing the payment moves the order on by itself — see routeAfterPayment.)
  *   Finance:  Invoice pending (Generate invoice — raised from the PO and sent to
  *             the customer), Awaiting payment (Record payment), Payment received
  *             (Clear payment — updates the ledger and hands over to the employee),
@@ -56,16 +57,17 @@ export type ActionId =
   | "clear_payment"
   | "hold_payment"
   | "resume_payment"
-  | "request_release"
   | "approve_release"
   | "hold_release"
   | "resubmit_release"
+  | "save_shipping"
   | "release_vehicle"
   | "approve_change"
   | "reject_change"
   | "confirm_stock_found"
   | "confirm_stock_not_found"
-  | "attach_evidence"
+  | "pass_inspection"
+  | "fail_inspection"
   | "resolve_exception"
   | "raise_exception";
 
@@ -82,7 +84,8 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   clear_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Clear payment" },
   hold_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Put payment on hold" },
   resume_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Resume payment" },
-  request_release: { roles: ["employee"], from: ["payment_cleared"], label: "Request release" },
+  // Shipping details (forwarder, B/L, container…) — saved any time from payment cleared until release; no status change.
+  save_shipping: { roles: ["employee"], from: ["payment_cleared", "clearance", "clearance_hold", "cleared"], label: "Shipping details saved" },
   approve_release: { roles: ["checker"], from: ["clearance"], label: "Approve clearance" },
   hold_release: { roles: ["checker"], from: ["clearance"], label: "Put on hold" },
   resubmit_release: { roles: ["employee"], from: ["clearance_hold"], label: "Resubmit for clearance" },
@@ -91,7 +94,8 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   reject_change: { roles: ["checker"], label: "Return change" },
   confirm_stock_found: { roles: ["checker"], label: "Stock found" },
   confirm_stock_not_found: { roles: ["checker"], label: "Stock not found" },
-  attach_evidence: { roles: ["employee", "finance"], label: "Document added" },
+  pass_inspection: { roles: ["checker"], label: "Pass inspection" },
+  fail_inspection: { roles: ["checker"], label: "Fail inspection" },
   resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve" },
   raise_exception: { roles: ["employee", "finance", "checker"], label: "Raise exception" },
 };
@@ -137,7 +141,7 @@ export function blockingExceptions(db: Database, orderId: string) {
 }
 
 /** Actions that must carry a written reason (kept in the audit trail). */
-const NEEDS_REASON: ActionId[] = ["hold_payment", "hold_release", "resolve_exception", "raise_exception", "reject_change", "confirm_stock_not_found"];
+const NEEDS_REASON: ActionId[] = ["hold_payment", "hold_release", "resolve_exception", "raise_exception", "reject_change", "confirm_stock_not_found", "fail_inspection"];
 
 /* ------------------------------------------------------------ Order status */
 
@@ -182,7 +186,7 @@ export const STATUS: Record<StatusKey, StatusDef> = {
   awaiting_payment: { label: "Awaiting payment", owner: "finance", todo: "Check and record the customer's payment.", step: 2, tone: "warning" },
   payment_hold: { label: "Payment on hold", owner: "finance", todo: "Sort out the payment, then resume it.", step: 2, tone: "danger" },
   payment_received: { label: "Payment received", owner: "finance", todo: "Verify the payment and clear it.", step: 2, tone: "violet" },
-  payment_cleared: { label: "Payment cleared", owner: "employee", todo: "Payment is cleared — request the release.", step: 3, tone: "success" },
+  payment_cleared: { label: "Payment cleared", owner: "employee", todo: "Payment is cleared — the order moves on by itself.", step: 3, tone: "success" },
   under_clearance: { label: "Under clearance", owner: "checker", todo: "Verify the vehicle details — approve, put on hold or raise an exception.", step: 3, tone: "violet" },
   clearance_hold: { label: "Clearance on hold", owner: "employee", todo: "Fix what the checker flagged, then resubmit for clearance.", step: 3, tone: "danger" },
   cleared: { label: "Cleared for release", owner: "employee", todo: "Release the vehicle.", step: 4, tone: "success" },
@@ -221,7 +225,7 @@ function financeStatus(o: Order): StatusKey {
 /**
  * Main-path actions and the status they belong to. An action is locked until
  * the order reaches that status — i.e. until the role before has finished.
- * (Side tasks — exceptions, documents, order changes — aren't gated.)
+ * (Side tasks — exceptions, order changes — aren't gated.)
  */
 const STATUS_GATE: Partial<Record<ActionId, StatusKey[]>> = {
   validate: ["draft"],
@@ -232,7 +236,6 @@ const STATUS_GATE: Partial<Record<ActionId, StatusKey[]>> = {
   hold_payment: ["awaiting_payment", "payment_received"],
   clear_payment: ["payment_received"],
   resume_payment: ["payment_hold"],
-  request_release: ["payment_cleared"],
   approve_release: ["under_clearance"],
   hold_release: ["under_clearance"],
   resubmit_release: ["clearance_hold"],
@@ -276,6 +279,8 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
     reject_change: "order_change",
     confirm_stock_found: "stock_check",
     confirm_stock_not_found: "stock_check",
+    pass_inspection: "inspection",
+    fail_inspection: "inspection",
   };
   const kind = decides[action];
   if (order && kind) {
@@ -287,15 +292,19 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   const blocked = blockingExceptions(db, order.id).length > 0;
   if ((action === "validate" || action === "generate_po") && blocked) return "Fix the blocking exceptions first.";
   if (action === "clear_payment" && blockingExceptions(db, order.id).some((e) => e.ownerRole === "finance")) return "Resolve the blocking payment exception first.";
+  // Highest risk: the Checker's risk check (inspection) comes back verified before the PO is generated.
+  // Checked before the price breakdown, so the page (which lifts "Set the price breakdown first" while
+  // amounts are entered on screen) never shows Generate PO as ready while the risk check is still open.
+  if (action === "generate_po" && pendingApproval(db, order.id, "inspection")) return "Waiting for the Checker's risk check — this order is marked highest risk.";
   if (action === "generate_po" && order.charges.length === 0) return "Set the price breakdown first.";
   if (action === "approve_release") {
     if (blocked) return "Fix the blocking exceptions first — or put the order on hold.";
     if (order.paymentStatus !== "cleared") return "Payment isn't cleared.";
   }
-  if ((action === "approve_release" || action === "request_release" || action === "resubmit_release") && pendingApproval(db, order.id, "order_change")) {
+  if ((action === "approve_release" || action === "resubmit_release") && pendingApproval(db, order.id, "order_change")) {
     return "A pending order change must be decided first.";
   }
-  if ((action === "request_release" || action === "resubmit_release") && blocked) return "Fix the blocking exceptions first.";
+  if (action === "resubmit_release" && blocked) return "Fix the blocking exceptions first.";
   return null;
 }
 
@@ -342,14 +351,14 @@ export function runAction(
     /** record_payment */
     amount?: number;
     reference?: string;
-    /** attach_evidence */
-    evidence?: Evidence;
     /**
-     * request_release / resubmit_release (employee: shipping) and approve_release
-     * (checker: inspection): source-record values keyed by column, e.g. { "B/L NO": "…" }.
+     * save_shipping / resubmit_release (employee: shipping), approve_release
+     * (checker: inspection) and pass / fail_inspection (checker: inspection fields only):
+     * source-record values keyed by column, e.g. { "B/L NO": "…" }.
      * Only the acting role's own fields are taken; the rest are ignored.
      */
     record?: Record<string, string>;
+    /** generate_invoice: payload.record also carries the documentation (document consignee and shipper). */
     /** raise_exception */
     exception?: { type: OrderException["type"]; severity: OrderException["severity"]; blocking: boolean; ownerRole: OrderException["ownerRole"] };
   } = {},
@@ -365,7 +374,6 @@ export function runAction(
     if (!(payload.amount && payload.amount > 0)) throw new WorkflowError("Enter the amount received.");
     if (order.invoice && payload.amount > order.invoice.balance + 0.005) throw new WorkflowError("The amount is more than the outstanding balance.");
   }
-  if (action === "attach_evidence" && !payload.evidence) throw new WorkflowError("Choose a document to attach.");
   if (action === "raise_exception" && !payload.exception) throw new WorkflowError("Choose the exception type.");
   if (action === "resolve_exception") {
     const ex = draft.exceptions.find((e) => e.id === payload.exceptionId && e.orderId === orderId);
@@ -385,9 +393,9 @@ export function runAction(
   const requestRelease = () =>
     draft.approvals.unshift({ id: uid("apr"), orderId, kind: "release", requestedBy: actor.id, requestedAt: now, status: "pending", requestNote: payload.reason?.trim() || undefined });
   /** Save the acting role's own after-creation fields (shipping or inspection) from the payload, with provenance. */
-  const fillRecord = () => {
+  const fillRecord = (fields: CsvColumn[] = laterFieldsFor(actor.role), what?: string) => {
     if (!payload.record) return;
-    const changes: FieldChange[] = laterFieldsFor(actor.role).flatMap((f) => {
+    const changes: FieldChange[] = fields.flatMap((f) => {
       const col = columnOf(f);
       const before = order.record?.[col] ?? "";
       const after = (payload.record?.[col] ?? before).trim();
@@ -395,8 +403,7 @@ export function runAction(
     });
     if (!changes.length) return;
     applyChanges(draft, order, changes, actor, now);
-    const what = actor.role === "checker" ? "Inspection recorded" : "Shipping details recorded";
-    audit(draft, actor, what, changes.map((c) => `${c.label}: ${c.after || "—"}`).join(" · "), orderId);
+    audit(draft, actor, what ?? (actor.role === "checker" ? "Inspection recorded" : "Shipping details recorded"), changes.map((c) => `${c.label}: ${c.after || "—"}`).join(" · "), orderId);
   };
   const vehicle = `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`;
   const customer = `${order.customer.contact} <${order.customer.email}>`;
@@ -408,7 +415,22 @@ export function runAction(
       break;
     case "edit_charges": {
       const before = new Map(order.charges.map((c) => [c.code, c.amount]));
-      if (payload.charges) order.charges = flagOverrides(payload.charges, draft.settings.overrideThresholdPct);
+      if (payload.charges) {
+        // The existing items — the order's own lines, or the price list for a new breakdown — are fixed: no role
+        // removes one or renames it; only its amount changes. New items can be added (with a description) and
+        // then stay on the order like the rest.
+        const items = order.charges.length ? order.charges : catalogueCharges();
+        const amounts = new Map(payload.charges.map((c) => [c.code, c.amount]));
+        if (items.some((c) => !amounts.has(c.code))) throw new WorkflowError("Price items can't be removed — only their amounts change.");
+        const known = new Set(items.map((c) => c.code));
+        const added = payload.charges.filter((c) => !known.has(c.code));
+        if (added.some((c) => !c.label.trim())) throw new WorkflowError("Every added item needs a description.");
+        if (new Set(payload.charges.map((c) => c.code)).size !== payload.charges.length) throw new WorkflowError("An item is listed twice.");
+        order.charges = flagOverrides(
+          [...items.map((c) => ({ code: c.code, label: c.label, amount: amounts.get(c.code)! })), ...added.map((c) => ({ code: c.code, label: c.label.trim(), amount: c.amount }))],
+          draft.settings.overrideThresholdPct,
+        );
+      }
       const diffs = order.charges
         .filter((c) => before.get(c.code) !== c.amount)
         .map((c) => `${c.label}: ${before.has(c.code) ? `$${before.get(c.code)}` : "—"} → $${c.amount}${c.overridden ? " (off price list)" : ""}`);
@@ -431,7 +453,10 @@ export function runAction(
       break;
     }
     case "generate_invoice": {
-      // Raised from the PO, posted to the ledger and emailed to the customer.
+      // Raised from the PO, posted to the ledger and emailed to the customer. Finance confirms the
+      // documentation (document consignee and shipper) with it; the invoice no. is set below.
+      // Finance also fills the finance / landed fields; currency and price stay as on the order.
+      fillRecord(INVOICE_EDIT_FIELDS, "Documentation recorded");
       const amount = order.billing?.po?.amount ?? 0;
       const inv = order.invoice ?? (order.invoice = { instructionId: `INS-${order.id.slice(3)}`, total: amount, balance: amount });
       inv.invoiceNo = invoiceNoFor(order.id);
@@ -467,14 +492,15 @@ export function runAction(
       break;
     }
     case "clear_payment": {
-      // Cleared: update the ledger and tell the employee to request the release.
+      // Cleared: update the ledger, then the order moves on by itself (no Request release step).
       const inv = order.invoice!;
       order.paymentStatus = "cleared";
       order.reconciled = true;
-      move("payment_cleared");
       notify(draft, orderId, customer, "email", `Invoice ${inv.invoiceNo} for your ${vehicle} — paid in full`);
-      notify(draft, orderId, "Employee team", "in_app", `${order.id} payment cleared — request the release`);
-      detail = [`Payment cleared · ${nzd(inv.total)} · funds confirmed in the bank · ledger updated · invoice ${inv.invoiceNo}`, payload.reason?.trim()].filter(Boolean).join(" · ");
+      const to = routeAfterPayment(draft, order, actor.id, now);
+      detail = [`Payment cleared · ${nzd(inv.total)} · funds confirmed in the bank · ledger updated · invoice ${inv.invoiceNo}`, to === "clearance" ? "sent to the Checker for release clearance (highest risk)" : "ready for release", payload.reason?.trim()]
+        .filter(Boolean)
+        .join(" · ");
       break;
     }
     case "hold_payment":
@@ -486,12 +512,11 @@ export function runAction(
       order.paymentStatus = order.invoice?.invoiceNo ? (order.invoice.balance <= 0.005 ? "received" : "awaiting") : "not_invoiced";
       order.updatedAt = now;
       break;
-    case "request_release":
+    case "save_shipping":
+      // Only the shipping fields change; fillRecord writes its own audit entry.
       fillRecord();
-      requestRelease();
-      move("clearance");
-      notify(draft, orderId, "Checker team", "in_app", `${order.id} is waiting for release clearance`);
-      break;
+      order.updatedAt = now;
+      return draft;
     case "approve_release":
       fillRecord();
       decide("release", "approved");
@@ -546,30 +571,37 @@ export function runAction(
       detail = found ? `In stock${payload.reason ? ` · ${payload.reason.trim()}` : ""}` : `Not found · ${payload.reason!.trim()}`;
       break;
     }
-    case "attach_evidence": {
-      const ev = payload.evidence!;
-      order.evidence = [...(order.evidence ?? []), ev];
+    case "pass_inspection":
+    case "fail_inspection": {
+      // Highest-risk order: the checker records the inspection and passes or fails it.
+      const passed = action === "pass_inspection";
+      const note = payload.reason?.trim() || undefined;
+      fillRecord(INSPECTION_FIELDS);
+      decide("inspection", passed ? "approved" : "rejected");
+      order.riskInspection = { ...(order.riskInspection ?? { requestedBy: actor.id, requestedAt: now }), status: passed ? "passed" : "failed", checkedBy: actor.id, checkedAt: now, note };
       order.updatedAt = now;
-      // Link it to the open exception it answers; the owning team still resolves it.
-      const match = EVIDENCE_EXCEPTION[ev.kind];
-      draft.exceptions
-        .filter(
-          (e) =>
-            e.orderId === orderId &&
-            e.status === "open" &&
-            (e.type === "missing_evidence" ? !!match && e.reason.toLowerCase().includes(match) : ev.kind === "remittance" && (e.type === "payment" || e.type === "reconciliation")),
-        )
-        .forEach((e) => (e.evidenceIds = [...(e.evidenceIds ?? []), ev.id]));
-      detail = `${EVIDENCE_LABEL[ev.kind]} · ${ev.fileName}`;
+      if (!passed) {
+        draft.exceptions.unshift({
+          id: uid("exc"),
+          orderId,
+          type: "validation",
+          reason: `Inspection failed — ${note}`,
+          severity: "high",
+          blocking: order.stage !== "released",
+          ownerRole: "employee",
+          status: "open",
+          createdAt: now,
+          raisedBy: actor.id,
+        });
+      }
+      notify(draft, orderId, "Employee team", "in_app", `${order.id} inspection ${passed ? "passed" : `failed — ${note}`}`);
+      detail = passed ? `Passed${note ? ` · ${note}` : ""}` : `Failed · ${note} · blocking exception sent to the employee`;
       break;
     }
     case "raise_exception": {
       const ex = payload.exception!;
       // Nothing left to block once a vehicle is released.
       const blocking = ex.blocking && order.stage !== "released";
-      // A file attached when raising goes on the order's documents and is linked to the exception.
-      const file = payload.evidence;
-      if (file) order.evidence = [...(order.evidence ?? []), file];
       draft.exceptions.unshift({
         id: uid("exc"),
         orderId,
@@ -581,11 +613,10 @@ export function runAction(
         status: "open",
         createdAt: now,
         raisedBy: actor.id,
-        ...(file ? { evidenceIds: [file.id] } : {}),
       });
       order.updatedAt = now;
       notify(draft, orderId, `${ex.ownerRole[0].toUpperCase()}${ex.ownerRole.slice(1)} team`, "in_app", `New exception on ${order.id}: ${payload.reason!.trim()}`);
-      detail = `${payload.reason!.trim()} · sent to ${ex.ownerRole}${file ? ` · ${file.fileName}` : ""}${blocking ? " · blocks clearance" : ""}`;
+      detail = `${payload.reason!.trim()} · sent to ${ex.ownerRole}${blocking ? " · blocks clearance" : ""}`;
       break;
     }
     case "resolve_exception": {
@@ -601,18 +632,22 @@ export function runAction(
 
 /* ------------------------------------------------------------------ helpers */
 
-export const EVIDENCE_LABEL: Record<Evidence["kind"], string> = {
-  export_certificate: "Export certificate",
-  biosecurity: "Biosecurity clearance",
-  remittance: "Payment remittance",
-  other: "Supporting document",
-};
-
-/** Words in a missing-evidence exception that a document kind answers. */
-const EVIDENCE_EXCEPTION: Partial<Record<Evidence["kind"], string>> = {
-  export_certificate: "export certificate",
-  biosecurity: "biosecurity",
-};
+/**
+ * After Finance clears the payment the order moves on by itself: orders marked highest risk go to the
+ * Checker for release clearance; every other order is ready for release. Returns where it went.
+ */
+export function routeAfterPayment(db: Database, order: Order, by: string, now: string): "clearance" | "cleared" {
+  order.updatedAt = now;
+  if (order.highRisk) {
+    db.approvals.unshift({ id: uid("apr"), orderId: order.id, kind: "release", requestedBy: by, requestedAt: now, status: "pending", requestNote: "Highest risk — sent automatically when the payment cleared" });
+    order.stage = "clearance";
+    notify(db, order.id, "Checker team", "in_app", `${order.id} is waiting for release clearance (highest risk)`);
+    return "clearance";
+  }
+  order.stage = "cleared";
+  notify(db, order.id, "Employee team", "in_app", `${order.id} payment cleared — ready for release`);
+  return "cleared";
+}
 
 export function notify(db: Database, orderId: string, to: string, channel: Notice["channel"], subject: string) {
   db.notices = [{ id: uid("ntc"), at: new Date().toISOString(), orderId, to, channel, subject }, ...(db.notices ?? [])];

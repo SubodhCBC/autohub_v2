@@ -18,12 +18,12 @@
 import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
-import { audit, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
+import { audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
 import { discardRow, importCsv, reprocessRow } from "@/domain/imports";
-import type { Database, Evidence, OrderStage } from "@/types/domain";
+import type { Database, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
 const KEY = "autohub.db";
@@ -78,6 +78,11 @@ function upgrade(db: Database): boolean {
   // Staff saved before employee IDs existed get the next free numbers, in list order.
   if (db.users.some((u) => !u.employeeId)) {
     for (const u of db.users) if (!u.employeeId) u.employeeId = nextEmployeeId(db);
+    changed = true;
+  }
+  // Orders saved at "Payment cleared" (when the employee still requested the release) move on now.
+  for (const o of db.orders.filter((x) => x.stage === "payment_cleared")) {
+    routeAfterPayment(db, o, "system", new Date().toISOString());
     changed = true;
   }
   // Records saved before billing, evidence and payments existed — fill them in once.
@@ -319,10 +324,10 @@ export function captureOrder(actor: Actor, input: NewOrderInput) {
 
 /**
  * Create order › Raise exception: save the order with what's filled in so far,
- * plus the exception (reason, file, department). It stays at Draft in Price & PO
+ * plus the exception (reason and department). It stays at Draft in Price & PO
  * and shows on the department's Exceptions page until it's resolved.
  */
-export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex: { reason: string; ownerRole: "employee" | "finance" | "checker"; evidence?: Evidence }) {
+export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex: { reason: string; ownerRole: "employee" | "finance" | "checker" }) {
   assertCan(actor.role, "orders.capture");
   let id = "";
   apply((db) => {
@@ -330,8 +335,7 @@ export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex
     id ||= r.id;
     return runAction(r.db, actor, "raise_exception", r.id, {
       reason: ex.reason,
-      exception: { type: ex.evidence ? "missing_evidence" : "validation", severity: "high", blocking: true, ownerRole: ex.ownerRole },
-      evidence: ex.evidence,
+      exception: { type: "validation", severity: "high", blocking: true, ownerRole: ex.ownerRole },
     });
   });
   return id;

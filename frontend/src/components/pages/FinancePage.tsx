@@ -173,7 +173,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                   <TD><StatusBadge order={o} /></TD>
                   <TD align="right">
                     {isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
-                      <Link href={`/queue/${o.id}`} className={buttonClasses("primary", "sm")}>
+                      <Link href={`/queue/${o.id}/${statusOf(o).key === "invoice_pending" ? "invoice" : "clear"}`} className={buttonClasses("primary", "sm")}>
                         {statusOf(o).key === "invoice_pending" ? ACTIONS.generate_invoice.label : ACTIONS.clear_payment.label} <ArrowRight />
                       </Link>
                     ) : isFinance && o.stage === "awaiting_payment" && o.paymentStatus === "held" ? (

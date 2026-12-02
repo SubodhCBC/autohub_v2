@@ -68,7 +68,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
     );
   }
   if (user.role !== "admin") list = list.concat(exceptions(user.role));
-  else list = list.concat(exceptions("admin").filter((_, i) => i < 4));
+  else list = list.concat(exceptions("admin").sort((a, b) => b.at.localeCompare(a.at)).slice(0, 4));
   return list.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
 }
 

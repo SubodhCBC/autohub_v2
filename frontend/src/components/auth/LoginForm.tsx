@@ -26,7 +26,7 @@ import { DEMO_PASSWORD, DEMO_USERS } from "@/mocks/session";
 import { ROLES, ROLE_LABELS, type Role } from "@/types/auth";
 
 const ROLE_META: Record<Role, { icon: LucideIcon; tab: string; blurb: string }> = {
-  admin: { icon: ShieldCheck, tab: "Admin", blurb: "Users, roles and integrations." },
+  admin: { icon: ShieldCheck, tab: "Admin", blurb: "Users, roles and order oversight (view only)." },
   employee: { icon: ClipboardList, tab: "Employee", blurb: "Capture orders, vehicles and voyages." },
   finance: { icon: Landmark, tab: "Finance", blurb: "Invoice instructions, payments and reconciliation." },
   checker: { icon: BadgeCheck, tab: "Checker", blurb: "Review and approve vehicle releases." },

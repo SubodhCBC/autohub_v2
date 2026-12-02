@@ -103,7 +103,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
   const approvalRate = recent.length ? `${Math.round((recent.filter((a) => a.status === "approved").length / recent.length) * 100)}%` : "—";
   const avgHrs = decided.length
     ? (decided.reduce((s, a) => s + (Date.parse(a.decidedAt!) - Date.parse(a.requestedAt)), 0) / decided.length / 3_600_000).toFixed(1)
-    : "0";
+    : null;
 
   return (
     <>
@@ -114,7 +114,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
           <StatCard label="Oldest waiting" value={pending.length ? age(Math.max(...pending.map((a) => now - Date.parse(a.requestedAt)))) : "—"} icon={<BadgeCheck />} tone="brand" />
           <StatCard label="Approval rate · 30 days" value={approvalRate} icon={<CircleCheck />} tone="sage" />
           <StatCard label="Decided · 7 days" value={decided.filter((a) => now - Date.parse(a.decidedAt!) < 7 * 86_400_000).length} icon={<ListChecks />} tone="neutral" />
-          <StatCard label="Avg. decision time" value={`${avgHrs}h`} icon={<Timer />} tone="neutral" />
+          <StatCard label="Avg. decision time" value={avgHrs ? `${avgHrs}h` : "—"} icon={<Timer />} tone="neutral" />
         </div>
       )}
 
@@ -150,7 +150,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
         footer={rows.length === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="requests" />}
       >
         {rows.length === 0 ? (
-          <EmptyState icon={<ShieldCheck />} title="All clear" description={q ? "Nothing matches your search." : g.hint} />
+          <EmptyState icon={<ShieldCheck />} title="All clear" description={q ? "Nothing matches your search." : isChecker ? g.hint : g.id === "pending" ? "No requests waiting for the Checker's decision." : "Nothing here yet."} />
         ) : (
           <Table>
             <THead>

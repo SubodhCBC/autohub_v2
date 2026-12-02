@@ -51,8 +51,8 @@ const INVITABLE: Role[] = ["employee", "finance", "checker"];
 const ROLE_CARDS: Record<string, { icon: ReactNode; blurb: string }> = {
   admin: { icon: <Shield />, blurb: "Oversees the workspace — users, rules and every order, view only" },
   employee: { icon: <Briefcase />, blurb: "Captures orders and works the queue" },
-  finance: { icon: <Wallet />, blurb: "Invoices, payments and clearance" },
-  checker: { icon: <BadgeCheck />, blurb: "Reviews and approves releases" },
+  finance: { icon: <Wallet />, blurb: "Invoices, payments and payment clearing" },
+  checker: { icon: <BadgeCheck />, blurb: "Risk checks before the PO and release clearance" },
 };
 
 const EMPTY_INVITE = {

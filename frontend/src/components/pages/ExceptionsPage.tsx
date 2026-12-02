@@ -20,7 +20,7 @@ import { Modal } from "@/components/ui/Modal";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
-import { vehicleName, myOpenExceptions, userName } from "@/domain/selectors";
+import { employeeIdOf, vehicleName, myOpenExceptions, userName } from "@/domain/selectors";
 import { age, dateTime, relative } from "@/lib/format";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
 import type { Database, ExceptionType, OrderException } from "@/types/domain";
@@ -197,7 +197,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       {e.raisedBy ? (
                         <>
                           <p className="font-medium text-ink-800">{userName(db, e.raisedBy)}</p>
-                          <p className="text-caption">{raiserRole(e.raisedBy)}</p>
+                          <p className="text-caption">{[raiserRole(e.raisedBy), employeeIdOf(db, e.raisedBy)].filter(Boolean).join(" · ")}</p>
                         </>
                       ) : (
                         <>

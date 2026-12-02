@@ -36,7 +36,6 @@ const ALERTS: Record<Role, { id: string; label: string; hint: string }[]> = {
   admin: [
     { id: "blocking", label: "Blocking exceptions", hint: "An exception stops a vehicle from being released." },
     { id: "approvals", label: "Approvals waiting", hint: "A checker request is still open after a day." },
-    { id: "integrations", label: "Integration changes", hint: "An integration is switched between disabled, sandbox and live." },
     { id: "users", label: "User activity", hint: "An invited user activates their account." },
   ],
   employee: [
@@ -366,7 +365,7 @@ function NotificationsCard({ me, mode }: { me: SessionUser; mode: string }) {
 
   const rows = [...ALERTS[me.role], WEEKLY];
   const deliveryNote =
-    mode === "live" ? "Emails are delivered live." : mode === "mock" ? "Email delivery runs through the Notifications integration in sandbox mode." : "Email delivery is switched off in Integrations, so only in-app alerts are sent.";
+    mode === "live" ? "Emails are delivered live." : mode === "mock" ? "Emails are sent in test mode — in-app alerts are delivered as normal." : "Email delivery is switched off, so only in-app alerts are sent.";
 
   return (
     <Panel title="Email notifications">

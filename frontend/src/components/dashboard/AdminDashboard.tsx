@@ -181,7 +181,7 @@ function AwaitingApproval({ items }: { items: PendingApproval[] }) {
             const old = now - Date.parse(a.at) > 86_400_000;
             return (
               <li key={a.id}>
-                <Link href="/approvals" className="group flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50/70">
+                <Link href={`/orders/${a.orderId}`} className="group flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50/70">
                   <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset", style.tile)}>
                     <Icon className="size-4" />
                   </span>
@@ -214,7 +214,7 @@ function AwaitingApproval({ items }: { items: PendingApproval[] }) {
       {items.length > ROWS && (
         <div className="mt-auto border-t border-line px-5 py-3 text-[12.5px] text-ink-500">
           Showing {ROWS} of {items.length} ·{" "}
-          <Link href="/approvals" className="font-semibold text-ink-700 hover:text-brand-600">
+          <Link href="/approvals?group=pending" className="font-semibold text-ink-700 hover:text-brand-600">
             see all
           </Link>
         </div>
@@ -270,7 +270,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
         <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="neutral" href="/orders" />
         <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/invoices" />
         <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
-        <StatCard label="Released · 30 days" value={k.released.value} icon={<Truck />} tone="sage" href="/orders" />
+        <StatCard label="Released · 30 days" value={k.released.value} icon={<Truck />} tone="sage" href="/orders?stage=released" />
       </div>
 
       {/* Sign-offs on the left; money and throughput stacked on the right — one screen */}

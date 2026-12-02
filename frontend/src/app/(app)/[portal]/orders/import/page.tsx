@@ -4,7 +4,7 @@ import { NewOrderPage } from "@/components/pages/NewOrderPage";
 
 export const metadata: Metadata = { title: "Bulk upload (CSV)" };
 
-/** Same page as /orders/new, opened on Bulk upload (CSV). */
+/** Bulk upload (CSV) — chosen from the Create order modal. */
 export default function Page() {
   return (
     <Suspense>

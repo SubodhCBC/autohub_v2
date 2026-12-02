@@ -1,18 +1,18 @@
 "use client";
 
+import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { can } from "@/domain/permissions";
 import { useRecentlyChanged } from "@/store/live";
 import { useEffect, useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CarFront, CircleCheck, Inbox, Plus } from "lucide-react";
+import { ArrowRight, CarFront, CircleCheck, Inbox } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { buttonClasses } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
@@ -81,11 +81,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
         actions={
           <>
             <DatasetSwitch />
-            {can(user.role, "orders.capture") && (
-              <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-                <Plus /> Create order
-              </Link>
-            )}
+            <CreateOrderButton />
           </>
         }
       />

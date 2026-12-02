@@ -1,20 +1,19 @@
 "use client";
 
 import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ClipboardList, FileCheck2, FileSearch, FileSpreadsheet, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ClipboardList, FileCheck2, FileSearch, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { Badge } from "@/components/ui/Badge";
-import { Button, buttonClasses, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
+import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { EvidenceSlot, toEvidence } from "@/components/domain/EvidenceSlot";
 import { NoAccess } from "./NoAccess";
-import { BulkUpload, CsvDropZone, RecentUploads, UploadProblemCard, useCsvUpload } from "./ImportOrdersPage";
+import { BulkUpload } from "./ImportOrdersPage";
 import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
 import { buildOrderInput, fieldErrors, isRequired, isYes, matchCustomer, ORDER_FIELDS, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
@@ -27,125 +26,23 @@ import type { Database, Evidence } from "@/types/domain";
 type Mode = "manual" | "bulk";
 
 /**
- * `/orders/new` opens on the choice screen; `/orders/import` opens straight on
- * Bulk upload. Choosing an option pushes a history entry, so Back returns here.
+ * Dedicated pages: `/orders/new` is the Create order form and `/orders/import`
+ * is Bulk upload (CSV). The choice between them is made in the Create order
+ * modal (CreateOrderButton), so neither page offers the other.
  */
-export function NewOrderPage({ initialMode = null }: { initialMode?: Mode | null }) {
+export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode }) {
   const { db, user } = useWorkspace();
   if (!db || !user) return null;
-  if (!can(user.role, "orders.capture")) return <NoAccess />;
-  return <CreateOrder db={db} user={user} initialMode={initialMode} />;
-}
-
-/* ----------------------------------------------------------- Page + modes */
-
-const OPTIONS: { mode: Mode; title: string; icon: ReactNode }[] = [
-  { mode: "manual", title: "Create order", icon: <PencilLine /> },
-  { mode: "bulk", title: "Bulk upload (CSV)", icon: <FileSpreadsheet /> },
-];
-
-function CreateOrder({ db, user, initialMode }: { db: Database; user: SessionUser; initialMode: Mode | null }) {
-  const canBulk = can(user.role, "orders.import");
-  const router = usePortalRouter();
-  // The URL is the source of truth: /orders/new = choice screen, ?type=manual = form,
-  // /orders/import = bulk upload. (Next.js keeps page state between visits, so a
-  // stored choice would otherwise reappear the next time the page is opened.)
-  const type = useSearchParams().get("type");
-  const mode: Mode | null = !canBulk ? "manual" : initialMode ?? (type === "manual" ? "manual" : null);
-
-  function choose(m: Mode) {
-    if (m === mode) return;
-    router.push(m === "bulk" ? "/orders/import" : "/orders/new?type=manual", { scroll: false });
-  }
-
-  const options = OPTIONS.filter((o) => o.mode === "manual" || canBulk);
-
+  if (!can(user.role, initialMode === "bulk" ? "orders.import" : "orders.capture")) return <NoAccess />;
+  const manual = initialMode === "manual";
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn(mode === "manual" && "mx-auto w-full max-w-5xl")}>
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn(manual && "mx-auto w-full max-w-5xl")}>
       <BackLink href="/orders">Orders</BackLink>
-
-      {mode === null ? (
-        <>
-          <div className="mb-6">
-            <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Create order</h2>
-          </div>
-          <ChoiceScreen db={db} user={user} onManual={() => choose("manual")} />
-        </>
-      ) : (
-        <>
-          <div className="mb-6 flex items-center justify-between gap-4">
-            <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{mode === "manual" ? "Create order" : "Bulk upload (CSV)"}</h2>
-            {/* Switch to the other way of adding orders. */}
-            {canBulk &&
-              options
-                .filter((o) => o.mode !== mode)
-                .map((o) => (
-                  <Button key={o.mode} variant="secondary" leftIcon={o.icon} onClick={() => choose(o.mode)}>
-                    {o.title}
-                  </Button>
-                ))}
-          </div>
-          <motion.div key={mode} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-            {mode === "manual" ? <ManualForm db={db} user={user} /> : <BulkUpload db={db} user={user} />}
-          </motion.div>
-        </>
-      )}
+      <div className="mb-6">
+        <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{manual ? "Create order" : "Bulk upload (CSV)"}</h2>
+      </div>
+      {manual ? <ManualForm db={db} user={user} /> : <BulkUpload db={db} user={user} />}
     </motion.div>
-  );
-}
-
-/**
- * Choice screen: Create order (opens the form) beside Bulk upload, whose card
- * takes the CSV directly. A processed file opens its result page; a refused one shows why here.
- */
-function ChoiceScreen({ db, user, onManual }: { db: Database; user: SessionUser; onManual: () => void }) {
-  const { busy, upload, problem, clearProblem } = useCsvUpload(user);
-  const importOpen = db.settings.integrations.file_import !== "disabled";
-
-  return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:gap-6">
-        <ChoiceCard option={OPTIONS[0]} index={0}>
-          <button
-            type="button"
-            onClick={onManual}
-            className="group flex h-full w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-gradient-to-b from-slate-50/80 to-white px-6 py-10 text-center transition-colors hover:border-brand-300 hover:bg-brand-50/40 focus-visible:shadow-focus focus-visible:outline-none"
-          >
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-brand-600 shadow-[0_6px_20px_-8px_rgb(229_39_26/0.35)] ring-1 ring-slate-200">
-              <PencilLine className="size-6" />
-            </span>
-            <span className="mt-4 text-[13.5px] text-ink-500">Fill the form for one order</span>
-            <span className={cn(buttonClasses("primary", "md"), "mt-4")}>
-              Open form <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
-            </span>
-            <span className="mt-4 text-caption">Step by step</span>
-          </button>
-        </ChoiceCard>
-        <ChoiceCard option={OPTIONS[1]} index={1}>
-          <CsvDropZone open={importOpen} busy={busy} onPick={upload} className="h-full" />
-        </ChoiceCard>
-      </div>
-      {problem && <UploadProblemCard problem={problem} onClose={clearProblem} />}
-      <RecentUploads db={db} />
-    </div>
-  );
-}
-
-/** Option card on the choice screen: icon + title, then its action area. */
-function ChoiceCard({ option, index, children }: { option: (typeof OPTIONS)[number]; index: number; children: ReactNode }) {
-  return (
-    <motion.section
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: 0.06 * index }}
-      className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] sm:p-6"
-    >
-      <div className="mb-5 flex items-center gap-3.5">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand [&_svg]:size-5">{option.icon}</span>
-        <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-ink-900">{option.title}</h3>
-      </div>
-      <div className="flex-1">{children}</div>
-    </motion.section>
   );
 }
 

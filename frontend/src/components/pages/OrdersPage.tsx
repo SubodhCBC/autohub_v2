@@ -1,13 +1,13 @@
 "use client";
 
-import { can } from "@/domain/permissions";
+import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { motion } from "framer-motion";
-import { CarFront, ClipboardList, Download, FileWarning, Plus, Ship, Truck, X, FileUp } from "lucide-react";
+import { CarFront, ClipboardList, Download, FileWarning, Ship, Truck, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -17,7 +17,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Select, buttonClasses } from "@/components/ui/FormControls";
+import { Button, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
@@ -98,7 +98,6 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     }).length;
   const released7 = releasedWithin(7);
   const procuredValue = orders.reduce((s, o) => s + (o.invoice?.total ?? 0), 0);
-  const canCapture = can(user.role, "orders.capture");
   // Day one: nothing captured yet.
   const firstRun = orders.length === 0;
 
@@ -119,16 +118,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
             <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
               Export CSV
             </Button>
-            {can(user.role, "orders.import") && (
-              <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
-                <FileUp /> Bulk upload
-              </Link>
-            )}
-            {canCapture && (
-              <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-                <Plus /> Create order
-              </Link>
-            )}
+            <CreateOrderButton />
           </>
         }
       />

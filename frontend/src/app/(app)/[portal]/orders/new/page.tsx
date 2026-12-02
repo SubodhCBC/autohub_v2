@@ -4,7 +4,7 @@ import { NewOrderPage } from "@/components/pages/NewOrderPage";
 
 export const metadata: Metadata = { title: "Create order" };
 
-/** Choice screen; `?type=manual` opens the form (reads the URL, so it streams in Suspense). */
+/** Create order form — chosen from the Create order modal. */
 export default function Page() {
   return (
     <Suspense>

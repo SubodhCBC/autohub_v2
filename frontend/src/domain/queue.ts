@@ -38,8 +38,8 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
     // (bulk-imported orders to price, or orders stopped by a blocking exception).
     { id: "po", label: "Price & PO", hint: "Orders ready for their PO — set the price breakdown and generate the PO", statuses: ["draft", "pricing"], cleanOnly: true },
     { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice, payment and clearance", statuses: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"] },
-    { id: "ready", label: "Ready for release", hint: "Payment cleared — request the release", statuses: ["payment_cleared"] },
-    { id: "clearance", label: "Release clearance", hint: "Checker verifies the vehicle. Fix and resubmit anything on hold; release once cleared", statuses: ["under_clearance", "clearance_hold", "cleared"] },
+    { id: "ready", label: "Ready for release", hint: "Payment cleared — request the release. Release the vehicle once the Checker clears it", statuses: ["payment_cleared", "cleared"] },
+    { id: "hold", label: "Clearance on hold", hint: "The Checker put these on hold — fix what was flagged, then resubmit for clearance", statuses: ["clearance_hold"] },
   ],
   finance: [
     { id: "invoice", label: "Generate invoice", hint: "PO received from the employee — generate the invoice and send it to the customer", statuses: ["invoice_pending"] },

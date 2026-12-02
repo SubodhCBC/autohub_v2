@@ -1,11 +1,11 @@
 "use client";
 
+import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { motion } from "framer-motion";
-import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Clock3, FilePlus2, FileUp, Inbox, PackageCheck, Plus, ShieldCheck, Sparkles, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
+import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Clock3, FilePlus2, Inbox, PackageCheck, ShieldCheck, Sparkles, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
-import { buttonClasses } from "@/components/ui/FormControls";
 import { Avatar } from "@/components/ui/Avatar";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { StatCard } from "./StatCard";
@@ -79,12 +79,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <DatasetSwitch />
-          <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
-            <FileUp /> Bulk upload
-          </Link>
-          <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-            <Plus /> Create order
-          </Link>
+          <CreateOrderButton />
         </div>
       </div>
 
@@ -116,9 +111,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
               title="No orders yet"
               description="Create your first order — it lands here when it needs you."
               actions={
-                <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-                  <Plus /> Create order
-                </Link>
+                <CreateOrderButton />
               }
             />
           ) : focus.length === 0 ? (

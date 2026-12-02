@@ -5,8 +5,7 @@ import Link from "@/components/layout/PortalLink";
 import { stripPortal } from "@/lib/portal";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BadgeCheck, ChevronDown, CircleCheck, CirclePause, Clock3, FileClock, FilePlus2, ListChecks, PackageCheck, ReceiptText, ShieldCheck, SquarePlus, X, type LucideIcon } from "lucide-react";
-import { can } from "@/domain/permissions";
+import { BadgeCheck, ChevronDown, CircleCheck, CirclePause, Clock3, FileClock, FilePlus2, ListChecks, PackageCheck, ReceiptText, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { navigationFor, type BadgeKey, type NavItem, type NavSection } from "@/config/navigation";
 import { useDb } from "@/store/db";
@@ -104,9 +103,10 @@ function LiveCount({ value, className, title }: { value: number; className: stri
 /* Shared nav-item styling ------------------------------------------------- */
 
 /** Row classes for every sidebar link (top-level and inside folding sections). */
-function navItemClass(active: boolean) {
+function navItemClass(active: boolean, nested = false) {
   return cn(
-    "group relative flex h-11 items-center gap-3 rounded-xl px-2.5 text-[13.5px] tracking-[-0.005em] transition-colors",
+    "group relative flex items-center rounded-xl tracking-[-0.005em] transition-colors",
+    nested ? "h-10 gap-2.5 px-2 text-[13px]" : "h-11 gap-3 px-2.5 text-[13.5px]",
     active ? "font-semibold text-white" : "font-medium text-[#b7c3d9] hover:bg-white/[0.04] hover:text-white",
   );
 }
@@ -128,17 +128,18 @@ function ActivePill() {
 }
 
 /** Icon in a small tile — tinted red when its item is selected. */
-function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) {
+function NavIcon({ icon: Icon, active, nested = false }: { icon: LucideIcon; active: boolean; nested?: boolean }) {
   return (
     <span
       className={cn(
-        "relative flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-300",
+        "relative flex shrink-0 items-center justify-center rounded-lg transition-colors duration-300",
+        nested ? "size-6" : "size-7",
         active
           ? "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_4px_12px_-2px_rgb(229_39_26/0.6)]"
           : "text-[#7d8db0] group-hover:bg-white/[0.06] group-hover:text-[#d4dcea]",
       )}
     >
-      <Icon className="size-[17px]" strokeWidth={active ? 2.2 : 1.9} />
+      <Icon className={nested ? "size-[15px]" : "size-[17px]"} strokeWidth={active ? 2.2 : 1.9} />
     </span>
   );
 }
@@ -188,10 +189,10 @@ function SectionLink({
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         title={title}
-        className={navItemClass(active)}
+        className={navItemClass(active, true)}
       >
         {active && <ActivePill />}
-        <NavIcon icon={Icon} active={active} />
+        <NavIcon icon={Icon} active={active} nested />
         <span className="relative truncate">{label}</span>
         {count !== undefined && (
           <LiveCount
@@ -209,48 +210,65 @@ function SectionLink({
 }
 
 /**
+ * Header row of a folding section (My work queue, Operations…): a clear,
+ * clickable title with its folded count and a chevron tile.
+ */
+function SectionHeader({ label, open, total, hot, onToggle }: { label: string; open: boolean; total: number; hot: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      title={open ? `Collapse ${label}` : `Expand ${label}`}
+      className="group/sec flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-white/[0.05]"
+    >
+      <span className={cn("h-3.5 w-[3px] shrink-0 rounded-full transition-colors", open ? "bg-brand-500/90" : "bg-[#3a4c70] group-hover/sec:bg-[#5d6f92]")} />
+      <span className={cn("truncate text-[11.5px] font-bold tracking-[0.1em] uppercase transition-colors", open ? "text-[#e3e9f3]" : "text-[#9aa8c2] group-hover/sec:text-[#e3e9f3]")}>{label}</span>
+      <AnimatePresence initial={false}>
+        {!open && total > 0 && (
+          <motion.span
+            className={cn("rounded-md px-1.5 text-[10px] leading-4 font-bold tabular-nums", hot ? "bg-brand-600 text-white" : "bg-white/[0.08] text-[#8494b2]")}
+            initial={{ opacity: 0, scale: 0.6 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.6 }}
+          >
+            {total}
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <span className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md bg-white/[0.04] text-[#8494b2] ring-1 ring-white/[0.06] transition-colors ring-inset group-hover/sec:bg-white/[0.08] group-hover/sec:text-white">
+        <ChevronDown className={cn("size-3.5 transition-transform duration-300 ease-spring", !open && "-rotate-90")} strokeWidth={2.4} />
+      </span>
+    </button>
+  );
+}
+
+/** Sub-items of a section: indented on a thin guide rail, so they read as children of the header. */
+const SECTION_RAIL = "relative mt-1 ml-[15px] space-y-0.5 pl-3 before:absolute before:top-1 before:bottom-1 before:left-0 before:w-px before:rounded-full before:bg-white/[0.09]";
+
+/** Divider above each titled section. */
+const SECTION_WRAP = "border-t border-white/[0.06] pt-3";
+
+/**
  * A folding menu section whose items are work groups (My work queue, Approvals).
- * It stays open while it holds the current page; folded, it shows `total`
- * (red when some of it needs you).
+ * It can always be folded; it reopens when you navigate into it. Folded, it
+ * shows `total` (red when some of it needs you).
  */
 function FoldingNavSection({ label, holdsCurrent, total, hot, children }: { label: string; holdsCurrent: boolean; total: number; hot: boolean; children: ReactNode }) {
   const reduce = useReducedMotion();
   const { closed, setClosed } = useClosedSections();
-  const open = holdsCurrent || !closed.has(label);
+  const isClosed = closed.has(label);
+  const open = !isClosed;
+  useReopenOnEnter(holdsCurrent, isClosed, () => setClosed(label, false));
   return (
-    <div className="pt-3">
-      <button
-        type="button"
-        onClick={() => !holdsCurrent && setClosed(label, open)}
-        aria-expanded={open}
-        title={holdsCurrent ? "Contains the page you're on" : open ? `Collapse ${label}` : `Expand ${label}`}
-        className={cn(
-          "group mb-2 flex w-full items-center gap-2 rounded-md px-3 py-0.5 text-left text-[10.5px] font-semibold tracking-[0.14em] uppercase transition-colors",
-          holdsCurrent ? "cursor-default text-[#8494b2]" : "text-[#5d6f92] hover:text-[#c3cee0]",
-        )}
-      >
-        <span>{label}</span>
-        <AnimatePresence initial={false}>
-          {!open && total > 0 && (
-            <motion.span
-              className={cn("rounded-md px-1.5 text-[10px] leading-4 font-bold tracking-normal tabular-nums", hot ? "bg-brand-600 text-white" : "bg-white/[0.07] text-[#8494b2]")}
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.6 }}
-            >
-              {total}
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <span className="h-px flex-1 bg-[#1c2c4a]" />
-        <ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-300 ease-spring", !open && "-rotate-90", holdsCurrent && "opacity-40")} strokeWidth={2.4} />
-      </button>
+    <div className={cn("mt-3", SECTION_WRAP)}>
+      <SectionHeader label={label} open={open} total={total} hot={hot} onToggle={() => setClosed(label, open)} />
       <AnimatePresence initial={false}>
         {open && (
           <motion.ul
             key="groups"
             aria-label={label}
-            className="space-y-1"
+            className={SECTION_RAIL}
             style={{ overflow: "hidden" }}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } }}
@@ -277,15 +295,12 @@ function QueueNavSection({ db, role, label, onNavigate }: { db: Database; role: 
   // Folded, the title shows the sum of the group counts below (each = its page's "All").
   const total = groups.reduce((n, g) => n + g.orders.length, 0);
   const anyMine = groups.some((g) => g.actionable.length > 0);
-  const creating = pathname === "/orders/new";
-  const holdsCurrent = pathname === "/queue" || pathname.startsWith("/queue/") || creating;
+  const holdsCurrent = pathname === "/queue" || pathname.startsWith("/queue/");
   // On an order opened from the queue (/queue/AH-…), the group holding it stays lit.
   const orderId = pathname.startsWith("/queue/") ? pathname.slice("/queue/".length) : null;
   if (!groups.length) return null;
   return (
     <FoldingNavSection label={label} holdsCurrent={holdsCurrent} total={total} hot={anyMine}>
-      {/* The process starts here: create the order (its PO is generated with it). */}
-      {can(role, "orders.capture") && <SectionLink href="/orders/new" label="Create order" icon={SquarePlus} active={creating} onNavigate={onNavigate} />}
       {groups.map((g) => (
         <SectionLink
           key={g.id}
@@ -344,16 +359,18 @@ function NavLink({
   item,
   collapsed,
   count,
+  nested = false,
   onNavigate,
 }: {
   item: NavItem;
   collapsed: boolean;
   count: number;
+  /** Sits inside a titled section — smaller row on the section's guide rail. */
+  nested?: boolean;
   onNavigate?: () => void;
 }) {
   const pathname = stripPortal(usePathname());
-  // Create order lives under My work queue, so Orders isn't lit on /orders/new.
-  const active = (pathname === item.href || pathname.startsWith(`${item.href}/`)) && !(item.href === "/orders" && pathname === "/orders/new");
+  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
   const Icon = item.icon;
 
   return (
@@ -362,10 +379,10 @@ function NavLink({
       onClick={onNavigate}
       title={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
-      className={cn(navItemClass(active), collapsed && "justify-center px-0")}
+      className={cn(navItemClass(active, nested), collapsed && "justify-center px-0")}
     >
       {active && <ActivePill />}
-      <NavIcon icon={Icon} active={active} />
+      <NavIcon icon={Icon} active={active} nested={nested} />
       {!collapsed && <span className="relative truncate">{item.label}</span>}
       {!collapsed && count > 0 && (
         <LiveCount value={count} className={cn(countBase, "bg-brand-600 text-white shadow-[0_2px_8px_-2px_rgb(229_39_26/0.7)]")} />
@@ -418,11 +435,25 @@ function useClosedSections() {
   return { closed, setClosed };
 }
 
+/**
+ * Reopens a folded section when navigation moves the current page into it.
+ * Folding a section while you're on one of its pages is left alone.
+ */
+function useReopenOnEnter(holdsCurrent: boolean, isClosed: boolean, reopen: () => void) {
+  const was = useRef(holdsCurrent);
+  useEffect(() => {
+    if (holdsCurrent && !was.current && isClosed) reopen();
+    was.current = holdsCurrent;
+    // Only an entry (holdsCurrent false -> true) should reopen it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdsCurrent]);
+}
+
 const SLIDE = { duration: 0.32, ease: [0.22, 1, 0.36, 1] as const };
 
 /**
- * A titled group of links that folds open and shut. The group holding the
- * current page always stays open; a folded group shows its live count total.
+ * A titled group of links that folds open and shut. It reopens when you
+ * navigate into it; a folded group shows its live count total.
  */
 function NavGroup({
   section,
@@ -446,11 +477,12 @@ function NavGroup({
   const pathname = stripPortal(usePathname());
   const reduce = useReducedMotion();
   const holdsCurrent = section.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
-  const open = !section.title || collapsed || holdsCurrent || !closed;
+  const open = !section.title || collapsed || !closed;
+  useReopenOnEnter(holdsCurrent, closed, () => onToggle(false));
   const total = counts.reduce((a, b) => a + b, 0);
 
   const items = (
-    <div className="space-y-1">
+    <div className={section.title && !collapsed ? SECTION_RAIL : "space-y-1"}>
       {section.items.map((item, i) => (
         // The work queue is its own folding section of groups (the icon rail keeps one link).
         item.badge === "queue" && !collapsed && db && role ? (
@@ -458,7 +490,7 @@ function NavGroup({
         ) : item.badge === "approvals" && role === "checker" && !collapsed && db ? (
           <ApprovalsNavSection key={`${item.href}-${item.label}`} db={db} label={item.label} onNavigate={onNavigate} />
         ) : (
-          <NavLink key={`${item.href}-${item.label}`} item={item} collapsed={collapsed} count={counts[i]} onNavigate={onNavigate} />
+          <NavLink key={`${item.href}-${item.label}`} item={item} collapsed={collapsed} count={counts[i]} nested={!!section.title && !collapsed} onNavigate={onNavigate} />
         )
       ))}
     </div>
@@ -474,36 +506,8 @@ function NavGroup({
     );
 
   return (
-    <div>
-      <button
-        type="button"
-        onClick={() => !holdsCurrent && onToggle(open)}
-        aria-expanded={open}
-        title={holdsCurrent ? "Contains the page you're on" : open ? `Collapse ${section.title}` : `Expand ${section.title}`}
-        className={cn(
-          "group mb-2 flex w-full items-center gap-2 rounded-md px-3 py-0.5 text-left text-[10.5px] font-semibold tracking-[0.14em] uppercase transition-colors",
-          holdsCurrent ? "cursor-default text-[#8494b2]" : "text-[#5d6f92] hover:text-[#c3cee0]",
-        )}
-      >
-        <span>{section.title}</span>
-        <AnimatePresence initial={false}>
-          {!open && total > 0 && (
-            <motion.span
-              className="rounded-md bg-brand-600 px-1.5 text-[10px] leading-4 font-bold tracking-normal text-white tabular-nums"
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.6 }}
-            >
-              {total}
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <span className="h-px flex-1 bg-[#1c2c4a]" />
-        <ChevronDown
-          className={cn("size-3.5 shrink-0 transition-transform duration-300 ease-spring", !open && "-rotate-90", holdsCurrent && "opacity-40")}
-          strokeWidth={2.4}
-        />
-      </button>
+    <div className={SECTION_WRAP}>
+      <SectionHeader label={section.title} open={open} total={total} hot onToggle={() => onToggle(open)} />
       <AnimatePresence initial={false}>
         {open && (
           <motion.div

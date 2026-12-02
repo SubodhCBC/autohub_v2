@@ -1,6 +1,6 @@
 "use client";
 
-import { can } from "@/domain/permissions";
+import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { actionLabel } from "@/domain/workflow";
 import Link from "@/components/layout/PortalLink";
 import { motion } from "framer-motion";
@@ -12,9 +12,7 @@ import {
   CircleDollarSign,
   ClipboardList,
   Clock,
-  FileUp,
   Inbox,
-  Plus,
   ReceiptText,
   TriangleAlert,
   Truck,
@@ -135,11 +133,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           <Link href={queueHref} className={buttonClasses("secondary", "md")}>
             <Inbox /> {user.role === "checker" ? "Approvals" : "My work queue"}
           </Link>
-          {can(user.role, "orders.capture") && (
-            <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-              <Plus /> Create order
-            </Link>
-          )}
+          <CreateOrderButton />
         </div>
       </div>
 
@@ -165,18 +159,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                 title="No orders yet"
                 description="Create your first order — it lands here when it needs you."
                 actions={
-                  can(user.role, "orders.capture") && (
-                    <>
-                      <Link href="/orders/new" className={buttonClasses("primary", "md")}>
-                        <Plus /> Create order
-                      </Link>
-                      {can(user.role, "orders.import") && (
-                        <Link href="/orders/import" className={buttonClasses("secondary", "md")}>
-                          <FileUp /> Bulk upload
-                        </Link>
-                      )}
-                    </>
-                  )
+                  <CreateOrderButton />
                 }
               />
             </div>

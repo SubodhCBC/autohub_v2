@@ -28,7 +28,6 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
     return { ...b, count: inBucket.length, amount: inBucket.reduce((s, o) => s + (o.invoice?.balance ?? 0), 0) };
   });
   const total = rows.reduce((s, r) => s + r.amount, 0);
-  const held = open.filter((o) => o.paymentStatus === "held").reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
 
   return (
     <section className={cn(cardSurface, cardPadding, "mt-5")}>
@@ -58,7 +57,7 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
         )}
       </div>
 
-      <dl className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <dl className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {rows.map((r) => (
           <div key={r.label} className="rounded-xl bg-slate-50/80 p-3.5">
             <dt className="flex items-center gap-2 text-[12.5px] text-ink-500">
@@ -69,11 +68,6 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
             <dd className="text-caption">{r.count} invoice{r.count === 1 ? "" : "s"}</dd>
           </div>
         ))}
-        <div className="rounded-xl bg-red-50/70 p-3.5">
-          <dt className="text-[12.5px] text-red-700">On hold</dt>
-          <dd className="mt-1.5 text-[16px] font-semibold text-red-700 tabular-nums">{money(held)}</dd>
-          <dd className="text-caption text-red-600/80">Release blocked</dd>
-        </div>
       </dl>
     </section>
   );

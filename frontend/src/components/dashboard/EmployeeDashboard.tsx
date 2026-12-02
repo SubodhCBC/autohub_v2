@@ -188,7 +188,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
         </section>
 
         <div className="flex flex-col gap-5">
-          <StageCard stages={queueStageRows(db, groups)} />
+          <StageCard stages={queueStageRows(groups)} />
 
           {/* Team activity */}
           <section className={cn(cardSurface, "flex flex-1 flex-col hover:translate-y-0")}>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowRight, CircleCheck, Lock, ReceiptText, Send } from "lucide-react";
+import { ArrowRight, Lock, ReceiptText, Send } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -20,6 +20,8 @@ import { vehicleName } from "@/domain/selectors";
 import type { Database, Order, PriceBreakdown } from "@/types/domain";
 import { date, moneyExact } from "@/lib/format";
 import { CreatedMeta } from "@/components/domain/CreatedMeta";
+import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
+import { stepCopy } from "@/components/domain/stepCopy";
 
 /**
  * Finance › Generate invoice on its own page (it's too big for a modal): the
@@ -40,51 +42,8 @@ export function GenerateInvoicePage() {
   const breakdown = o.billing?.po?.breakdown ?? chargesOnlyBreakdown(o);
   const invoiceNo = invoiceNoFor(o.id);
 
-  // Sent: confirm on the page, with where to go next.
-  if (sent) {
-    return (
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mx-auto w-full max-w-xl">
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-center shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-          <div className="px-6 pt-10 pb-8 sm:px-10">
-            <motion.span
-              initial={{ scale: 0.6, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.1 }}
-              className="mx-auto flex size-16 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-8 ring-sage-50/60"
-            >
-              <CircleCheck className="size-8" />
-            </motion.span>
-            <h2 className="mt-5 text-[22px] font-semibold tracking-[-0.02em] text-ink-900">Invoice sent</h2>
-            <p className="mt-1 font-mono text-[14px] font-medium text-brand-700">{sent.invoiceNo}</p>
-            <dl className="mx-auto mt-6 max-w-sm divide-y divide-slate-100 rounded-xl border border-slate-200 text-left text-[13.5px]">
-              {[
-                ["Order", `${o.id} · ${vehicleName(o)}`],
-                ["Sent to", o.customer.email],
-                ["Amount due", moneyExact(sent.total)],
-                ["Payment due", date(sent.dueAt)],
-                ["Next step", "Awaiting payment — record it when it arrives"],
-              ].map(([k, v]) => (
-                <div key={k} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-                  <dt className="shrink-0 text-ink-400">{k}</dt>
-                  <dd className="min-w-0 truncate text-right text-ink-800">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <footer className="flex flex-col-reverse items-center justify-center gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row">
-            <Button variant="secondary" size="lg" onClick={() => router.push("/queue?group=invoice")}>
-              Next invoice
-            </Button>
-            <Button size="lg" rightIcon={<ArrowRight />} onClick={() => router.push(backHref)}>
-              Open {o.id}
-            </Button>
-          </footer>
-        </section>
-      </motion.div>
-    );
-  }
-
-  const blocked = canRun(db, actor, "generate_invoice", o);
+  // Once sent, the step is no longer runnable — keep the form behind the success popup.
+  const blocked = sent ? null : canRun(db, actor, "generate_invoice", o);
   if (blocked) {
     return (
       <div className="mx-auto w-full max-w-xl">
@@ -105,7 +64,38 @@ export function GenerateInvoicePage() {
     );
   }
 
-  return <InvoiceForm key={o.id} db={db} order={o} breakdown={breakdown} invoiceNo={invoiceNo} onCancel={() => router.push(backHref)} onSent={setSent} run={run} backHref={backHref} />;
+  return (
+    <>
+      <InvoiceForm key={o.id} db={db} order={o} breakdown={breakdown} invoiceNo={invoiceNo} onCancel={() => router.push(backHref)} onSent={setSent} run={run} backHref={backHref} />
+      <SuccessDialog
+        open={!!sent}
+        onClose={() => router.push(backHref)}
+        title="Invoice sent"
+        body={`Posted to the ledger and emailed to ${o.customer.name}. ${o.id} is now in Awaiting payment.`}
+        chip={sent?.invoiceNo}
+        facts={
+          sent
+            ? [
+                { label: "Order", value: `${o.id} · ${vehicleName(o)}` },
+                { label: "Emailed to", value: o.customer.email },
+                { label: "Amount due", value: moneyExact(sent.total) },
+                { label: "Payment due", value: date(sent.dueAt) },
+              ]
+            : undefined
+        }
+        actions={
+          <>
+            <Button variant="secondary" size="lg" onClick={() => router.push("/queue?group=invoice")} className="w-full justify-center">
+              Next invoice
+            </Button>
+            <Button size="lg" rightIcon={<ArrowRight />} onClick={() => router.push(backHref)} className="w-full justify-center">
+              Open {o.id}
+            </Button>
+          </>
+        }
+      />
+    </>
+  );
 }
 
 type Run = ReturnType<typeof useWorkspace>["run"];
@@ -131,13 +121,15 @@ function InvoiceForm({
   // Standard payment terms (no choice on this page).
   const dueDays = DEFAULT_TERMS;
   const [note, setNote] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const words = stepCopy("generate_invoice", o, { dueDays });
   // The invoice goes out with the order's details as they are (no documentation / finance fields here).
   const preview: Order = { ...o, record: { ...o.record, "INVOICE NO.": invoiceNo } };
 
   function send() {
     const dueAt = invoiceDueAt(new Date().toISOString(), dueDays);
     if (run("generate_invoice", o.id, { dueDays, reason: note.trim() || undefined })) onSent({ invoiceNo, total: breakdown.total, dueAt });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setConfirming(false);
   }
 
   return (
@@ -171,12 +163,26 @@ function InvoiceForm({
             <Button variant="ghost" onClick={onCancel}>
               Cancel
             </Button>
-            <Button size="lg" leftIcon={<Send />} onClick={send}>
+            <Button size="lg" leftIcon={<Send />} onClick={() => setConfirming(true)}>
               Generate &amp; send invoice
             </Button>
           </div>
         </div>
       </div>
+
+      {words && (
+        <ConfirmDialog
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onYes={send}
+          icon={<ReceiptText />}
+          title={words.title}
+          body={words.body}
+          to={words.to}
+          facts={words.facts}
+          yesLabel={words.cta}
+        />
+      )}
     </motion.div>
   );
 

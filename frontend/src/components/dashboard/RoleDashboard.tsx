@@ -101,7 +101,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     ? approvals
         .filter((g) => g.id !== "all")
         .map((g) => ({ id: g.id, label: g.label, count: g.approvals.length, mine: g.pending, href: `/approvals?group=${g.id}`, done: g.id === "approved" }))
-    : queueStageRows(db, groups);
+    : queueStageRows(groups);
 
   // One row per order whose turn is this role's, in queue order.
   const seen = new Set<string>();

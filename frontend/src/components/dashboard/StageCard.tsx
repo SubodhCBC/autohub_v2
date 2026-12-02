@@ -2,19 +2,14 @@ import Link from "@/components/layout/PortalLink";
 import { ClipboardList } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
-import { releasedAt } from "@/domain/selectors";
 import type { QueueGroup } from "@/domain/queue";
-import type { Database } from "@/types/domain";
 
-/** One row of Orders by stage: a work-queue group (or Released), its count and whether any are this role's turn. */
+/** One row of Orders by stage: a work-queue group, its count and whether any are this role's turn. */
 export type StageRow = { id: string; label: string; count: number; mine: number; href: string; done?: boolean };
 
-/** The role's queue groups in flow order, then Released. */
-export function queueStageRows(db: Database, groups: QueueGroup[]): StageRow[] {
-  return [
-    ...groups.map((g) => ({ id: g.id, label: g.label, count: g.orders.length, mine: g.actionable.length, href: `/queue?group=${g.id}` })),
-    { id: "released", label: "Released", count: db.orders.filter((o) => !!releasedAt(o)).length, mine: 0, href: "/orders", done: true },
-  ];
+/** The role's queue groups in flow order. */
+export function queueStageRows(groups: QueueGroup[]): StageRow[] {
+  return groups.map((g) => ({ id: g.id, label: g.label, count: g.orders.length, mine: g.actionable.length, href: `/queue?group=${g.id}` }));
 }
 
 /** "Orders by stage" — the role's queue groups in flow order, the same on every role dashboard. */

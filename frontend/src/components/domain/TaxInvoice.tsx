@@ -8,7 +8,7 @@ import { Field, Textarea } from "@/components/ui/FormControls";
 import { ISSUER, invoiceDueAt } from "@/domain/pricing";
 import { vehicleName } from "@/domain/selectors";
 import { date, moneyExact } from "@/lib/format";
-import type { Order, PriceBreakdown, PriceLine } from "@/types/domain";
+import type { Order, PriceBreakdown } from "@/types/domain";
 
 export type InvoiceStatus = { label: string; tone: "draft" | "warning" | "success" | "danger" };
 
@@ -27,12 +27,6 @@ export function StatusPill({ status, className }: { status: InvoiceStatus; class
     </span>
   );
 }
-
-const KIND_NOTE: Record<PriceLine["kind"], string> = {
-  vehicle: "Vehicle",
-  charge: "Shipping, compliance & delivery",
-  adjustment: "Adjustment",
-};
 
 function Meta({ label, children, accent }: { label: string; children: ReactNode; accent?: boolean }) {
   return (
@@ -175,7 +169,6 @@ export function TaxInvoice({
                 <tr key={l.code}>
                   <td className="px-1 py-3.5">
                     <p className="font-semibold text-ink-900">{l.label}</p>
-                    <p className="text-[11.5px] text-ink-400">{KIND_NOTE[l.kind]}</p>
                   </td>
                   <td className="px-3 py-3.5 font-mono text-[12px] text-ink-500">{l.code}</td>
                   <td className="px-3 py-3.5 text-center font-semibold text-ink-800 tabular-nums">1</td>

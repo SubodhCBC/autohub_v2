@@ -1,11 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, CircleCheck, ShieldCheck } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog, SuccessDialog } from "./ConfirmDialogs";
 
 /** The words for one step's confirmation and success screens. */
 export type FlowCopy = {
@@ -27,17 +26,11 @@ export type FlowCopy = {
 
 type Stage = "review" | "confirm" | "done";
 
-const TONE: Record<NonNullable<FlowCopy["tone"]>, { tile: string; button: "primary" | "danger" | "success" }> = {
-  brand: { tile: "bg-brand-50 text-brand-600 ring-brand-100", button: "primary" },
-  danger: { tile: "bg-red-50 text-red-600 ring-red-100", button: "danger" },
-  success: { tile: "bg-sage-50 text-sage-600 ring-sage-100", button: "success" },
-};
-
 /**
  * Every workflow step, for every role, runs in three screens:
  *   1. Review   — the step's own form or preview (the caller's `children`)
- *   2. Confirm  — one clear question: what happens and who it goes to
- *   3. Done     — confirmation that it happened and where the order is now
+ *   2. Confirm  — one clear question: what happens and who it goes to (ConfirmDialog)
+ *   3. Done     — the animated check: it happened and where the order is now (SuccessDialog)
  * `onConfirm` performs the step and returns true when it worked.
  */
 export function ActionFlow({
@@ -54,6 +47,7 @@ export function ActionFlow({
   copy,
   onConfirm,
   startDone,
+  startConfirm,
   children,
 }: {
   open: boolean;
@@ -70,8 +64,10 @@ export function ActionFlow({
   onReview?: () => boolean;
   copy: FlowCopy | null;
   onConfirm: () => boolean;
-  /** One-click steps (e.g. Generate PO): the step already ran — open straight on the success screen. */
+  /** The step already ran — open straight on the success screen. */
   startDone?: boolean;
+  /** No review screen (e.g. Generate PO, reviewed on the page): open straight on the confirmation. */
+  startConfirm?: boolean;
   children: ReactNode;
 }) {
   const [stage, setStage] = useState<Stage>("review");
@@ -83,79 +79,34 @@ export function ActionFlow({
   if (open !== shownFor) {
     setShownFor(open);
     if (open) {
-      setStage(startDone ? "done" : "review");
-      if (startDone) setFrozen(copy);
+      setStage(startDone ? "done" : startConfirm ? "confirm" : "review");
+      if (startDone || startConfirm) setFrozen(copy);
     }
   }
   const words = stage === "review" ? copy : frozen;
-  const tone = TONE[words?.tone ?? "brand"];
   const close = () => {
     onClose();
   };
 
   if (stage === "confirm" && words) {
-    const copy = words;
     return (
-      <Modal
+      <ConfirmDialog
         open={open}
-        onClose={close}
-        title="Please confirm"
-        description={description}
-        icon={<ShieldCheck />}
-        size="md"
-        footer={
-          <>
-            <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => setStage("review")}>
-              Back
-            </Button>
-            <Button variant={tone.button} rightIcon={<ArrowRight />} onClick={() => onConfirm() && setStage("done")}>
-              {copy.cta}
-            </Button>
-          </>
-        }
-      >
-        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="text-center">
-          <span className={cn("mx-auto flex size-14 items-center justify-center rounded-2xl ring-1 ring-inset [&_svg]:size-6", tone.tile)}>{icon}</span>
-          <h3 className="mt-4 text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{copy.title}</h3>
-          <p className="mx-auto mt-2 max-w-sm text-[13.5px] leading-relaxed text-ink-600">{copy.body}</p>
-          {copy.to && (
-            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-3 py-1 text-[12px] font-medium text-ink-600 ring-1 ring-slate-200 ring-inset">
-              Goes to <span className="font-semibold text-ink-900">{copy.to}</span>
-            </p>
-          )}
-        </motion.div>
-        {copy.facts && copy.facts.length > 0 && (
-          <dl className="mt-5 divide-y divide-slate-100 rounded-xl border border-slate-200 text-[13px]">
-            {copy.facts.map((f) => (
-              <div key={f.label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-                <dt className="text-ink-500">{f.label}</dt>
-                <dd className="min-w-0 truncate text-right font-medium text-ink-900 tabular-nums">{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </Modal>
+        onClose={startConfirm ? close : () => setStage("review")}
+        onYes={() => onConfirm() && setStage("done")}
+        icon={icon}
+        title={words.title}
+        body={words.body}
+        to={words.to}
+        facts={words.facts?.map((f) => ({ label: f.label, value: f.value }))}
+        yesLabel={words.cta}
+        tone={words.tone ?? "brand"}
+      />
     );
   }
 
   if (stage === "done" && words) {
-    const copy = words;
-    return (
-      <Modal open={open} onClose={close} title={copy.doneTitle} description={description} icon={<CircleCheck />} size="md" footer={<Button onClick={close}>Done</Button>}>
-        <div className="py-2 text-center">
-          <motion.span
-            initial={{ scale: 0.5, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: "spring", stiffness: 260, damping: 16 }}
-            className="mx-auto flex size-16 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-8 ring-sage-50/60"
-          >
-            <CircleCheck className="size-8" />
-          </motion.span>
-          <h3 className="mt-5 text-[20px] font-semibold tracking-[-0.02em] text-ink-900">{copy.doneTitle}</h3>
-          <p className="mx-auto mt-2 max-w-sm text-[13.5px] leading-relaxed text-ink-600">{copy.doneBody}</p>
-        </div>
-      </Modal>
-    );
+    return <SuccessDialog open={open} onClose={close} title={words.doneTitle} body={words.doneBody} chip={description?.split(" · ")[0]} />;
   }
 
   return (

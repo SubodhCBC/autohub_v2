@@ -1,5 +1,8 @@
 "use client";
 
+import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
+import { ClearPaymentModal, clearToast } from "@/components/domain/ClearPaymentModal";
+import { toast } from "@/components/ui/Toast";
 import { ActionFlow } from "@/components/domain/ActionFlow";
 import { stepCopy } from "@/components/domain/stepCopy";
 import { NoAccess } from "./NoAccess";
@@ -10,7 +13,6 @@ import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { ArrowRight, CircleCheck, CircleDollarSign, CirclePause, Download, ReceiptText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
-import { usePortalRouter } from "@/hooks/usePortal";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
@@ -42,7 +44,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   const live = useRecentlyChanged();
   const [filter, setFilter] = useState<Filter>("awaiting");
   const [q, setQ] = useState("");
-  const router = usePortalRouter();
   const [holding, setHolding] = useState<Order | null>(null);
   const [holdReason, setHoldReason] = useState("");
   const [resuming, setResuming] = useState<Order | null>(null);
@@ -76,8 +77,13 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   }, [db, filter, q]);
   const paged = usePaged(rows);
 
-  // Record payment has its own page (like Generate invoice and Clear payment).
-  const openPay = (o: Order) => router.push(`/queue/${o.id}/payment`);
+  // Record payment: one extra-large window over the list.
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const paying = payingId ? db?.orders.find((x) => x.id === payingId) : undefined;
+  const openPay = (o: Order) => setPayingId(o.id);
+  // Clear payment: one window over the list too.
+  const [clearingId, setClearingId] = useState<string | null>(null);
+  const clearing = clearingId ? db.orders.find((x) => x.id === clearingId) : undefined;
 
   // Each step runs review → confirm → done (ActionFlow); the success screen replaces the toast.
   const confirmHold = () => !!holding && run("hold_payment", holding.id, { reason: holdReason.trim() });
@@ -172,10 +178,14 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                   <TD><StatusBadge order={o} /></TD>
                   <PeopleCells db={db} created={createdOf(o)} />
                   <TD align="right">
-                    {isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
-                      <Link href={`/queue/${o.id}/${statusOf(o).key === "invoice_pending" ? "invoice" : "clear"}`} className={buttonClasses("primary", "sm")}>
-                        {statusOf(o).key === "invoice_pending" ? ACTIONS.generate_invoice.label : ACTIONS.clear_payment.label} <ArrowRight />
+                    {isFinance && o.stage === "awaiting_payment" && statusOf(o).key === "invoice_pending" && o.paymentStatus !== "held" ? (
+                      <Link href={`/queue/${o.id}/invoice`} className={buttonClasses("primary", "sm")}>
+                        {ACTIONS.generate_invoice.label} <ArrowRight />
                       </Link>
+                    ) : isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
+                      <Button size="sm" rightIcon={<ArrowRight />} onClick={() => setClearingId(o.id)}>
+                        {ACTIONS.clear_payment.label}
+                      </Button>
                     ) : isFinance && o.stage === "awaiting_payment" && o.paymentStatus === "held" ? (
                       <Button size="sm" onClick={() => setResuming(o)}>
                         {ACTIONS.resume_payment.label}
@@ -202,6 +212,33 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
           </Table>
         )}
       </TableCard>
+
+      {paying && db && (
+        <RecordPaymentModal
+          db={db}
+          order={paying}
+          open={!!payingId}
+          onClose={() => setPayingId(null)}
+          run={(a, id, payload) => run(a, id, payload)}
+          onRecorded={() => {
+            setPayingId(null);
+          }}
+        />
+      )}
+
+      {clearing && (
+        <ClearPaymentModal
+          db={db}
+          order={clearing}
+          open={!!clearingId}
+          onClose={() => setClearingId(null)}
+          run={(a, id, payload) => run(a, id, payload)}
+          onCleared={(r) => {
+            toast.success(...clearToast(clearing.id, r));
+            setClearingId(null);
+          }}
+        />
+      )}
 
       <ActionFlow
         open={!!resuming}

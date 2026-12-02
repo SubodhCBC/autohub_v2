@@ -20,6 +20,7 @@ import { groupFields } from "@/domain/orderFields";
 import { buildOrderInput, CREATE_FIELDS, fieldErrors, isRequired, matchCustomer, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
 import { captureOrderToPoQueue, captureOrderWithException } from "@/store/db";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
+import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { sampleOrder } from "@/mocks/sampleOrder";
 import type { SessionUser } from "@/types/auth";
 import type { Database } from "@/types/domain";
@@ -72,58 +73,53 @@ const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date
 
 type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string; highRisk?: boolean };
 
-/** Shown after Create order: what was created, where it went, and what to do next. */
-function CreatedCard({ created: c, onView, onNew }: { created: Created; onView: () => void; onNew: () => void }) {
+/** Shown over the Review step after Create order: what was created, where it went, and what to do next. */
+function CreatedModal({ created: c, onView, onNew }: { created: Created | null; onView: () => void; onNew: () => void }) {
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 8, scale: 0.99 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-center shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+    <SuccessDialog
+      open={!!c}
+      onClose={onNew}
+      title="Order created"
+      body={c?.stopped ? "Saved to Price & PO with a blocking exception." : "Saved and sent to Price & PO."}
+      chip={c?.id}
+      facts={
+        c
+          ? [
+              { label: "Vehicle", value: c.vehicle },
+              { label: "Chassis / VIN", value: c.vin, mono: true },
+              { label: "Customer", value: c.customer },
+            ]
+          : undefined
+      }
+      actions={
+        <>
+          <Button variant="secondary" size="lg" leftIcon={<PencilLine />} onClick={onNew} className="w-full justify-center">
+            Create another order
+          </Button>
+          <Button size="lg" rightIcon={<ArrowRight />} onClick={onView} className="w-full justify-center">
+            Open in Price &amp; PO
+          </Button>
+        </>
+      }
     >
-      <div className="px-6 pt-10 pb-8 sm:px-10">
-        <motion.span
-          initial={{ scale: 0.6, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.1 }}
-          className="mx-auto flex size-16 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-8 ring-sage-50/60"
-        >
-          <CircleCheck className="size-8" />
-        </motion.span>
-        <h3 className="mt-5 text-[22px] font-semibold tracking-[-0.02em] text-ink-900">Order created</h3>
-        <p className="mt-1 font-mono text-[14px] font-medium text-brand-700">{c.id}</p>
-
-        <dl className="mx-auto mt-6 max-w-md divide-y divide-slate-100 rounded-xl border border-slate-200 text-left text-[13.5px]">
-          {[
-            ["Vehicle", c.vehicle],
-            ["Chassis / VIN", c.vin],
-            ["Customer", c.customer],
-            ...(c.highRisk ? [["Highest risk", "Risk check sent to the Checker — Generate PO waits for it"]] : []),
-            ["Next step", c.stopped ? "In Price & PO — fix the exception first, then price it and generate the PO" : "In Price & PO — set the price breakdown and generate the PO"],
-          ].map(([label, value]) => (
-            <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-              <dt className="shrink-0 text-ink-400">{label}</dt>
-              <dd className={cn("min-w-0 truncate text-right text-ink-800", label === "Chassis / VIN" && "font-mono text-[12.5px]")}>{value}</dd>
-            </div>
-          ))}
-        </dl>
-
-        {c.exceptions.length > 0 && (
-          <p className="mx-auto mt-4 flex max-w-md items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-left text-[13px] text-amber-800">
-            <TriangleAlert className="mt-px size-4 shrink-0" />
-            {c.exceptions.length} exception{c.exceptions.length > 1 ? "s" : ""} raised: {c.exceptions.join(", ")}
-          </p>
-        )}
-      </div>
-      <footer className="flex flex-col-reverse items-center justify-center gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row">
-        <Button variant="secondary" size="lg" leftIcon={<PencilLine />} onClick={onNew}>
-          Create another order
-        </Button>
-        <Button size="lg" rightIcon={<ArrowRight />} onClick={onView}>
-          Open in Price & PO
-        </Button>
-      </footer>
-    </motion.section>
+      {c && c.exceptions.length > 0 && (
+        <p className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-left text-[13px] text-amber-800">
+          <TriangleAlert className="mt-px size-4 shrink-0" />
+          {c.exceptions.length} exception{c.exceptions.length > 1 ? "s" : ""} raised: {c.exceptions.join(", ")}
+        </p>
+      )}
+      {c && (
+        <div className="flex items-start gap-3 rounded-xl border border-brand-100 bg-brand-50/50 px-3.5 py-3 text-left">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white [&_svg]:size-4">
+            <ArrowRight />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-[0.06em] text-brand-700 uppercase">Next step</p>
+            <p className="text-[13px] text-ink-800">{c.stopped ? "Resolve the exception, then set the price breakdown and generate the PO." : "Set the price breakdown and generate the PO."}</p>
+          </div>
+        </div>
+      )}
+    </SuccessDialog>
   );
 }
 
@@ -140,6 +136,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   /** Review › Mark highest risk: the confirmation window. */
   const [confirmRisk, setConfirmRisk] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
+  /** Create order › the confirmation window. */
+  const [confirmCreate, setConfirmCreate] = useState(false);
   /** Current step: Buyer, Vehicle, Shipping, then Review. Pricing and the PO happen in Price & PO. */
   const [step, setStep] = useState(0);
   const [reached, setReached] = useState(0);
@@ -203,6 +201,12 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       go(first);
       return;
     }
+    setConfirmCreate(true);
+  }
+
+  /** Confirmed: create the order. */
+  function create() {
+    setConfirmCreate(false);
     setSaving(true);
     const actor = { id: user.id, role: user.role };
     // The order goes to Price & PO, where the price breakdown is set and the PO generated.
@@ -215,7 +219,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       router.push("/queue?group=checker");
       return;
     }
-    // Stay here and confirm, instead of jumping to the order page.
+    // Confirm in a popup over the Review step, instead of a separate screen.
     setCreated({
       id: r.id,
       vehicle: `${v("year")} ${v("make")} ${v("model")}`,
@@ -226,7 +230,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       highRisk,
     });
     setSaving(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   /** Start the next order clean (Next.js keeps this page's state between visits). */
@@ -305,8 +308,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         )}
       </Fragment>
     ));
-
-  if (created) return <CreatedCard created={created} onView={() => router.push(`/queue/${created.id}`)} onNew={startNew} />;
 
   const steps = [
     ...SECTIONS.map((sec) => ({ label: SECTION_LABEL[sec], icon: SECTION_ICON[sec] })),
@@ -537,6 +538,38 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
           ))}
         </ul>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmCreate}
+        onClose={() => setConfirmCreate(false)}
+        onYes={create}
+        icon={<ClipboardCheck />}
+        title="Create this order?"
+        body={
+          highRisk
+            ? "The order is saved and a risk check (inspection) goes to the Checker. Generate PO unlocks once it passes."
+            : "The order is saved with an AH reference and goes to Price & PO, where the price breakdown is set and the PO generated."
+        }
+        to={highRisk ? "Checker · Awaiting Checker" : "Price & PO"}
+        facts={[
+          { label: "Vehicle", value: `${v("year")} ${v("make")} ${v("model")}`.trim() },
+          { label: "Chassis / VIN", value: v("vin").toUpperCase(), mono: true },
+          { label: "Customer", value: v("customer_name") },
+          ...(willRaise.length ? [{ label: "Exceptions", value: willRaise.join(", ") }] : []),
+        ]}
+        yesLabel="Create order"
+      />
+
+      <CreatedModal
+        created={created}
+        onView={() => {
+          if (!created) return;
+          const id = created.id;
+          startNew();
+          router.push(`/queue/${id}`);
+        }}
+        onNew={startNew}
+      />
 
       <RaiseExceptionModal
         db={db}

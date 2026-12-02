@@ -2,6 +2,8 @@
 
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
+import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
+import { ClearPaymentModal, clearToast } from "@/components/domain/ClearPaymentModal";
 import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
@@ -49,7 +51,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/components/ui/Toast";
 import { ApprovalKindBadge, EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
-import { OrderProgress, OrderStepper } from "@/components/domain/OrderProgress";
+import { OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
 import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tabStep, type QueueGroup } from "@/domain/queue";
 import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, type EditStepField } from "@/domain/orders";
@@ -733,7 +735,7 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
 }
 
 /** Top card when an order is opened from a work-queue group: the group, the status and the order in brief. */
-function QueueOrderCard({ db, group, order: o, turn, mine, blocked, wide, statusLabel }: { db: Database; group: Pick<QueueGroup, "label">; order: Order; turn: string; mine: boolean; blocked: boolean; wide?: boolean; statusLabel?: string }) {
+function QueueOrderCard({ db, group, order: o, mine, blocked, wide }: { db: Database; group: Pick<QueueGroup, "label">; order: Order; mine: boolean; blocked: boolean; wide?: boolean }) {
   const facts: { label: string; value: ReactNode; sub?: ReactNode; mono?: boolean }[] = [
     { label: "Order", value: o.id, sub: o.source === "import" ? "File import" : "Manual entry" },
     { label: "Vehicle", value: vehicleName(o), sub: <span className="font-mono text-[11.5px] tracking-tight">{o.vehicle.vin}</span> },
@@ -751,20 +753,8 @@ function QueueOrderCard({ db, group, order: o, turn, mine, blocked, wide, status
     });
   return (
     <section aria-label={group.label} className={cn(cardSurface, "hover:translate-y-0", mine && !blocked && "border-brand-200")}>
-      <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{group.label}</h2>
-          <StatusBadge order={o} label={statusLabel} />
-          <span
-            className={cn(
-              "rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset",
-              blocked ? "bg-red-50 text-red-700 ring-red-100" : mine ? "bg-brand-50 text-brand-700 ring-brand-100" : "bg-slate-50 text-ink-500 ring-slate-200",
-            )}
-          >
-            {blocked ? "Blocked by an exception" : turn}
-          </span>
-        </div>
-        <OrderProgress order={o} blocked={blocked} />
+      <div className="border-b border-line bg-slate-50/90 px-5 py-4">
+        <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{group.label}</h2>
       </div>
       <dl className={cn("grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2", wide ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-1")}>
         {facts.map((f) => (
@@ -956,6 +946,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const [raising, setRaising] = useState(false);
   /** Finance › Generate invoice on this page: what was sent (keeps the "Sent" step after the order moves on). */
   const [invoiceSent, setInvoiceSent] = useState<InvoiceSent | null>(null);
+  /** Awaiting payment › Record payment window. */
+  const [recording, setRecording] = useState(false);
+  /** Payment Completed › Clear payment window. */
+  const [clearing, setClearing] = useState(false);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const canEditDetails = work && can(user.role, "orders.edit") && o.stage !== "released";
   const threshold = db.settings.overrideThresholdPct;
@@ -1047,16 +1041,24 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       return;
     }
     // Generate invoice, Record payment and Clear payment have their own pages (too big for a modal).
-    const PAGE: Partial<Record<ActionId, string>> = { generate_invoice: "invoice", record_payment: "payment", clear_payment: "clear" };
+    // Record payment opens in one extra-large window on this page.
+    if (a.id === "record_payment") {
+      setRecording(true);
+      return;
+    }
+    if (a.id === "clear_payment") {
+      setClearing(true);
+      return;
+    }
+    const PAGE: Partial<Record<ActionId, string>> = { generate_invoice: "invoice" };
     if (PAGE[a.id]) {
       router.push(`/queue/${o.id}/${PAGE[a.id]}`);
       return;
     }
-    // Generate PO is one click: save the breakdown, send the PO to Finance, then show "PO sent to Finance".
+    // Generate PO: the breakdown is reviewed on the page — confirm, then "PO sent to Finance".
     if (a.id === "generate_po") {
-      if (!priceOk() || !savePriceDraft(true)) return;
-      const words = flowCopy("generate_po");
-      if (run("generate_po", o.id)) setPoSent(words);
+      if (!priceOk()) return;
+      setPoSent(flowCopy("generate_po"));
       return;
     }
     if (NEEDS_INPUT[a.id] || CONFIRM_ONLY.includes(a.id)) {
@@ -1123,6 +1125,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const checkerView = user.role === "employee" && workGroup?.id === "checker";
   const plainActions = user.role === "employee" && !!workGroup && ["po", "payment", "paid", "checker"].includes(workGroup.id);
   // Checker › Approved: nothing left to decide, so no Raise exception (and no ⋯ menu, below) either.
+  // Finance › Awaiting payment: Raise exception instead of Put on hold, beside Record payment.
+  const financeAwaiting = user.role === "finance" && workGroup?.id === "payment" && o.stage === "awaiting_payment";
   const employeeCanRaise = user.role === "employee" ? workGroup?.id === "ready" : user.role === "checker" ? approvalGroup?.id !== "approved" : true;
 
   return (
@@ -1153,7 +1157,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       <div className={cn(queueGroup && (fullView ? "space-y-5" : "grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start"))}>
       {queueGroup ? (
         <div className={cn("space-y-5", !fullView && "lg:sticky lg:top-24")}>
-          <QueueOrderCard db={db} wide={fullView} group={queueGroup} order={o} statusLabel={riskWait ? "Risk check" : undefined} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
+          <QueueOrderCard db={db} wide={fullView} group={queueGroup} order={o} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
           {user.role === "checker" && <RequestCard wide={fullView} db={db} order={o} />}
         </div>
       ) : (
@@ -1316,10 +1320,12 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 <InvoiceSteps
                   order={o}
                   run={(a, id, payload) => run(a, id, payload)}
-                  sent={invoiceSent}
-                  onSent={setInvoiceSent}
-                  onRecordPayment={() => setInvoiceSent(null)}
-                  onNextInvoice={() => router.push("/queue?group=invoice")}
+                  onSent={(sent) => {
+                    // Sent: the order is now in Awaiting payment — go there.
+                    setInvoiceSent(sent);
+                    toast.success(`${sent.invoiceNo} sent · ${moneyExact(sent.total)}`, `${o.id} has moved to Awaiting payment.`);
+                    router.push("/queue?group=payment");
+                  }}
                 />
               ) : (
                 <Sub>
@@ -1411,7 +1417,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 {!paymentWatchOnly && (
                 <div className="flex shrink-0 flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-start">
                 {/* Not on Price & PO (only the price breakdown and the PO) and not on Payment, for any role. */}
-                {canRaise && employeeCanRaise && !(sel === 1 && canEditCharges) && tabId !== "payment" && (
+                {canRaise && employeeCanRaise && !(sel === 1 && canEditCharges) && (tabId !== "payment" || financeAwaiting) && (
                   <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
                     Raise exception
                   </Button>
@@ -1425,7 +1431,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 <OrderActions
                   hideHint
                   hideMenu={plainActions || (user.role === "checker" && approvalGroup?.id === "approved")}
-                  actions={actions}
+                  actions={financeAwaiting ? actions.filter((a) => a.id !== "hold_payment") : actions}
                   nextRole={next.role}
                   nextText={next.text}
                   role={user.role}
@@ -1456,11 +1462,48 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
 
 
+      {user.role === "finance" && (
+        <RecordPaymentModal
+          db={db}
+          order={o}
+          open={recording}
+          onClose={() => setRecording(false)}
+          run={(a, id, payload) => run(a, id, payload)}
+          onRecorded={() => {
+            router.push("/queue?group=payment");
+          }}
+        />
+      )}
+
+      {user.role === "finance" && (
+        <ClearPaymentModal
+          db={db}
+          order={o}
+          open={clearing}
+          onClose={() => setClearing(false)}
+          run={(a, id, payload) => run(a, id, payload)}
+          onCleared={(r) => {
+            toast.success(...clearToast(o.id, r));
+            router.push("/queue?group=clear");
+          }}
+        />
+      )}
+
       {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} orderId={o.id} />}
 
 
-      {/* Generate PO: one click, straight to "PO sent to Finance". */}
-      <ActionFlow open={!!poSent} onClose={() => setPoSent(null)} startDone title="Generate PO" description={`${o.id} · ${vehicleName(o)}`} icon={<Workflow />} reviewLabel="" copy={poSent} onConfirm={() => true}>
+      {/* Generate PO: confirm, then "PO sent to Finance". */}
+      <ActionFlow
+        open={!!poSent}
+        onClose={() => setPoSent(null)}
+        startConfirm
+        title="Generate PO"
+        description={`${o.id} · ${vehicleName(o)}`}
+        icon={<FilePlus2 />}
+        reviewLabel=""
+        copy={poSent}
+        onConfirm={() => savePriceDraft(true) && run("generate_po", o.id)}
+      >
         {null}
       </ActionFlow>
 

@@ -14,7 +14,7 @@ type StatusTabsProps<T extends string> = {
   className?: string;
 };
 
-const countPill = "min-w-5 rounded-full px-1.5 text-center text-[11px] leading-[18px] font-semibold tabular-nums";
+const countPill = "min-w-5 rounded-md px-1.5 text-center text-[11px] leading-[18px] font-semibold tabular-nums";
 
 /**
  * Status filter for tables: a pill-shaped dropdown showing the selected status
@@ -116,16 +116,16 @@ export function StatusTabs<T extends string>({ items, value, onChange, className
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onTriggerKey}
         className={cn(
-          "group inline-flex h-9 max-w-full items-center gap-2 rounded-full border bg-white pr-3 pl-3.5 text-[13px] text-ink-900",
-          "shadow-[0_1px_2px_rgb(16_24_40/0.04)] hover:border-line-strong focus-visible:border-brand-500 focus-visible:shadow-focus",
-          open ? "border-brand-500 shadow-focus" : "border-line",
+          "group inline-flex h-9 max-w-full items-center gap-2 rounded-lg border bg-white pr-2.5 pl-3 text-[13px] text-ink-900 transition-[border-color,box-shadow]",
+          "shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 focus-visible:border-brand-500 focus-visible:shadow-focus",
+          open ? "border-brand-500 shadow-focus" : "border-slate-200",
           className,
         )}
       >
         <ListFilter className="size-4 shrink-0 text-ink-400" aria-hidden />
         <span className="truncate font-semibold">{selected?.label}</span>
         {selected?.count !== undefined && (
-          <span className={cn(countPill, "bg-brand-50 text-brand-700 ring-1 ring-brand-100 ring-inset")}>{selected.count}</span>
+          <span className={cn(countPill, "bg-slate-100 text-ink-700")}>{selected.count}</span>
         )}
         <ChevronDown className={cn("size-4 shrink-0 text-ink-400 transition-transform duration-200", open && "rotate-180")} aria-hidden />
       </button>
@@ -142,7 +142,7 @@ export function StatusTabs<T extends string>({ items, value, onChange, className
                 aria-activedescendant={`${listId}-${active}`}
                 onKeyDown={onListKey}
                 style={{ top: pos.top, left: pos.left, minWidth: pos.minWidth }}
-                className="scrollbar-thin fixed z-[60] max-h-80 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-[0_2px_4px_rgb(16_24_40/0.04),0_16px_40px_-12px_rgb(16_24_40/0.22)] outline-none"
+                className="scrollbar-thin fixed z-[60] max-h-80 overflow-y-auto rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-[0_2px_4px_rgb(16_24_40/0.04),0_16px_40px_-12px_rgb(16_24_40/0.22)] outline-none"
                 initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
                 animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
                 exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}

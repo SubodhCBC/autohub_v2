@@ -7,6 +7,9 @@
  */
 export type OrderFieldSection = "order" | "customer" | "vehicle" | "freight" | "inspection" | "evidence";
 
+/** Who fills a field after the order is created. */
+export type LaterRole = "finance" | "employee" | "checker";
+
 export type CsvColumn = {
   key: string;
   label: string;
@@ -20,6 +23,14 @@ export type CsvColumn = {
   /** Suggestions offered while typing (free text still allowed). */
   suggestions?: string[];
   hint?: string;
+  /**
+   * Known only after the order is created, and filled by the role that owns
+   * that work: Finance (invoice no., set automatically when the invoice is
+   * generated), the employee at "Request release" (shipping details) or the
+   * Checker at "Release clearance" (inspection). Left off the Create order
+   * form; Edit order and the CSV upload still carry it.
+   */
+  later?: LaterRole;
 };
 
 export const SECTION_LABEL: Record<OrderFieldSection, string> = {
@@ -50,10 +61,10 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "ah_ref", column: "AH REF.NO.", label: "AH ref. no.", section: "order", example: "1052170" },
   { key: "order_date", column: "ORDER DATE", label: "Order date", section: "order", type: "date", example: "2026-11-02", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
   { key: "agent_name", column: "AGENT NAME", label: "Agent", section: "order", example: "Kansai Export Co.", suggestions: ["Kansai Export Co.", "Chubu Auto Export", "Kanto Vehicle Trading"] },
-  { key: "invoice_no", column: "INVOICE NO.", label: "Invoice no.", section: "order", example: "40218835" },
+  { key: "invoice_no", later: "finance", column: "INVOICE NO.", label: "Invoice no.", section: "order", example: "40218835" },
   { key: "booking_no", column: "BOOKING NO", label: "Booking no.", section: "order", example: "18004412093" },
   {
-    key: "shipping_status",
+    key: "shipping_status", later: "employee",
     column: "STATUS",
     label: "Status",
     section: "order",
@@ -93,12 +104,12 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "fuel", column: "FUEL", label: "Fuel", section: "vehicle", example: "GASOLINE", suggestions: ["GASOLINE", "DIESEL", "HYBRID", "ELECTRIC", "LPG"] },
   { key: "seats", column: "SEAT1", label: "Seats", section: "vehicle", type: "number", example: "5" },
   { key: "shape", column: "SHAPE", label: "Shape", section: "vehicle", example: "W", hint: "Body shape code, e.g. S sedan, W wagon, H hatch" },
-  { key: "weight_kg", column: "WEIGHT", label: "Weight (kg)", section: "vehicle", type: "number", example: "1350" },
-  { key: "gvm_kg", column: "GVM", label: "GVM (kg)", section: "vehicle", type: "number", example: "1625" },
-  { key: "length_cm", column: "LENGTH", label: "Length (cm)", section: "vehicle", type: "number", example: "448" },
-  { key: "width_cm", column: "WIDTH", label: "Width (cm)", section: "vehicle", type: "number", example: "175" },
-  { key: "height_cm", column: "HEIGHT", label: "Height (cm)", section: "vehicle", type: "number", example: "149" },
-  { key: "m3", column: "M3", label: "M3", section: "vehicle", type: "number", example: "11.69" },
+  { key: "weight_kg", later: "employee", column: "WEIGHT", label: "Weight (kg)", section: "vehicle", type: "number", example: "1350" },
+  { key: "gvm_kg", later: "employee", column: "GVM", label: "GVM (kg)", section: "vehicle", type: "number", example: "1625" },
+  { key: "length_cm", later: "employee", column: "LENGTH", label: "Length (cm)", section: "vehicle", type: "number", example: "448" },
+  { key: "width_cm", later: "employee", column: "WIDTH", label: "Width (cm)", section: "vehicle", type: "number", example: "175" },
+  { key: "height_cm", later: "employee", column: "HEIGHT", label: "Height (cm)", section: "vehicle", type: "number", example: "149" },
+  { key: "m3", later: "employee", column: "M3", label: "M3", section: "vehicle", type: "number", example: "11.69" },
   { key: "currency", column: "CURRENCY", label: "Currency", section: "vehicle", required: true, type: "select", example: "¥", options: CURRENCIES.map(({ value, label }) => ({ value, label })) },
   { key: "price", column: "PRICE", label: "Price", section: "vehicle", required: true, type: "number", example: "1250000", hint: "Customs value is worked out in NZD from this" },
 
@@ -110,26 +121,32 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "destination", column: "DESTINATION", label: "Destination", section: "freight", example: "NEW ZEALAND", suggestions: ["NEW ZEALAND", "AUSTRALIA"] },
   { key: "etd", column: "ETD", label: "ETD", section: "freight", type: "date", example: "2026-11-20", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
   { key: "eta", column: "ETA", label: "ETA", section: "freight", required: true, type: "date", example: "2026-12-14", hint: "YYYY-MM-DD or YYYYMMDD in the CSV" },
-  { key: "freight_forwarder", column: "FREIGHT FORWARDER", label: "Freight forwarder", section: "freight", example: "Chubu Forwarding" },
-  { key: "keep_place", column: "KEEP PLACE", label: "Keep place", section: "freight", example: "Nagoya Yard 3", hint: "Yard holding the vehicle before loading" },
-  { key: "gate_in", column: "GATE IN", label: "Gate in", section: "freight", type: "date", example: "2026-11-10" },
-  { key: "bl_no", column: "B/L NO", label: "B/L no.", section: "freight", example: "PRRL18004412093" },
-  { key: "house_bl_no", column: "HOUSE B/L NO", label: "House B/L no.", section: "freight", example: "40218835" },
-  { key: "container_no", column: "CONTAINER NO", label: "Container no.", section: "freight", example: "TGHU 482193-0" },
-  { key: "seal_no", column: "SEAL NO", label: "Seal no.", section: "freight", example: "SL-220418" },
+  { key: "freight_forwarder", later: "employee", column: "FREIGHT FORWARDER", label: "Freight forwarder", section: "freight", example: "Chubu Forwarding" },
+  { key: "keep_place", later: "employee", column: "KEEP PLACE", label: "Keep place", section: "freight", example: "Nagoya Yard 3", hint: "Yard holding the vehicle before loading" },
+  { key: "gate_in", later: "employee", column: "GATE IN", label: "Gate in", section: "freight", type: "date", example: "2026-11-10" },
+  { key: "bl_no", later: "employee", column: "B/L NO", label: "B/L no.", section: "freight", example: "PRRL18004412093" },
+  { key: "house_bl_no", later: "employee", column: "HOUSE B/L NO", label: "House B/L no.", section: "freight", example: "40218835" },
+  { key: "container_no", later: "employee", column: "CONTAINER NO", label: "Container no.", section: "freight", example: "TGHU 482193-0" },
+  { key: "seal_no", later: "employee", column: "SEAL NO", label: "Seal no.", section: "freight", example: "SL-220418" },
 
-  { key: "inspection", column: "INSPECTION", label: "Inspection", section: "inspection", example: "Not inspected", suggestions: ["Not inspected", "Inspected"] },
-  { key: "meter_inspection", column: "METER INSPECTION", label: "Meter inspection", section: "inspection", example: "Checked", suggestions: ["Checked", "Not checked"] },
-  { key: "maf", column: "MAF", label: "MAF", section: "inspection", example: "JEVIC", suggestions: ["JEVIC", "QISJ", "ATJ"], hint: "Inspection agency" },
-  { key: "aei", column: "AEI", label: "AEI", section: "inspection", example: "JP1004UV" },
-  { key: "asbestos_check", column: "ASBESTOS CHECK", label: "Asbestos check", section: "inspection", example: "Clear", suggestions: ["Clear", "Found", "Not checked"] },
-  { key: "asbestos_repair", column: "ASBESTOS REPAIR", label: "Asbestos repair", section: "inspection", example: "Not needed" },
-  { key: "vehicle_condition", column: "VEHICLE CONDITION", label: "Vehicle condition", section: "inspection", example: "Minor scratches, rear bumper" },
-  { key: "nzta_damage", column: "NZTA DAMAGE", label: "NZTA damage", section: "inspection", example: "None" },
+  { key: "inspection", later: "checker", column: "INSPECTION", label: "Inspection", section: "inspection", example: "Not inspected", suggestions: ["Not inspected", "Inspected"] },
+  { key: "meter_inspection", later: "checker", column: "METER INSPECTION", label: "Meter inspection", section: "inspection", example: "Checked", suggestions: ["Checked", "Not checked"] },
+  { key: "maf", later: "checker", column: "MAF", label: "MAF", section: "inspection", example: "JEVIC", suggestions: ["JEVIC", "QISJ", "ATJ"], hint: "Inspection agency" },
+  { key: "aei", later: "checker", column: "AEI", label: "AEI", section: "inspection", example: "JP1004UV" },
+  { key: "asbestos_check", later: "checker", column: "ASBESTOS CHECK", label: "Asbestos check", section: "inspection", example: "Clear", suggestions: ["Clear", "Found", "Not checked"] },
+  { key: "asbestos_repair", later: "checker", column: "ASBESTOS REPAIR", label: "Asbestos repair", section: "inspection", example: "Not needed" },
+  { key: "vehicle_condition", later: "checker", column: "VEHICLE CONDITION", label: "Vehicle condition", section: "inspection", example: "Minor scratches, rear bumper" },
+  { key: "nzta_damage", later: "checker", column: "NZTA DAMAGE", label: "NZTA damage", section: "inspection", example: "None" },
 
   { key: "export_certificate_ref", label: "Export certificate", section: "evidence", example: "EC-55102", hint: "Reference in the CSV; attach the file in the form" },
   { key: "biosecurity_ref", label: "Biosecurity clearance", section: "evidence", example: "BIO-20931", hint: "Reference in the CSV; attach the file in the form" },
 ];
+
+/** The fields an employee fills on Create order — everything not marked `later`. */
+export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later);
+
+/** Fields a role fills after creation (see `later`). */
+export const laterFieldsFor = (role: string) => ORDER_FIELDS.filter((f) => f.later === role);
 
 /** CSV / record column name for a field. */
 export const columnOf = (f: CsvColumn) => f.column ?? f.key;

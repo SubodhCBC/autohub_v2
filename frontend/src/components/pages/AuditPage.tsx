@@ -100,7 +100,7 @@ function AuditView({ db }: { db: Database }) {
         tabs={
           <p className="inline-flex items-center gap-2 px-1 text-[13px] font-semibold text-ink-900">
             All entries
-            <span className="min-w-5 rounded-full bg-brand-50 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">
+            <span className="min-w-5 rounded-md bg-slate-100 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-ink-700 tabular-nums">
               {rows.length}
             </span>
           </p>
@@ -109,7 +109,7 @@ function AuditView({ db }: { db: Database }) {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Select
               aria-label="Role"
-              className="h-9 rounded-full text-[13px] sm:w-44"
+              className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-44"
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value as Filter);
@@ -119,7 +119,7 @@ function AuditView({ db }: { db: Database }) {
             />
             <Select
               aria-label="Period"
-              className="h-9 rounded-full text-[13px] sm:w-40"
+              className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-40"
               value={period}
               onChange={(e) => {
                 setPeriod(e.target.value as Period);

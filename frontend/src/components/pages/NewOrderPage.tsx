@@ -16,7 +16,7 @@ import { NoAccess } from "./NoAccess";
 import { BulkUpload } from "./ImportOrdersPage";
 import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
-import { buildOrderInput, fieldErrors, isRequired, isYes, matchCustomer, ORDER_FIELDS, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
+import { buildOrderInput, CREATE_FIELDS, fieldErrors, isRequired, isYes, matchCustomer, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
 import { captureOrderToPoQueue, captureOrderWithException } from "@/store/db";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { sampleOrder } from "@/mocks/sampleOrder";
@@ -57,7 +57,9 @@ const SECTION_ICON: Record<OrderFieldSection, ReactNode> = {
   inspection: <FileSearch />,
   evidence: <FileCheck2 />,
 };
-const SECTIONS = Object.keys(SECTION_LABEL) as OrderFieldSection[];
+/** Steps of the form: the sections that have fields an employee fills at creation (Inspection comes later). */
+const SECTIONS = (Object.keys(SECTION_LABEL) as OrderFieldSection[]).filter((sec) => CREATE_FIELDS.some((f) => f.section === sec));
+const CREATE_KEYS = new Set(CREATE_FIELDS.map((f) => f.key));
 /** Fields that take the full row. */
 const FULL = new Set(["notes", "stock_check", "buyer_address", "consignee_address", "vehicle_condition"]);
 const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
@@ -140,9 +142,9 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const v = (k: string) => (data[k] ?? "").trim();
   const set = (k: string, value: string) => setData((d) => ({ ...d, [k]: value }));
   const errors = fieldErrors(db, data);
-  const sectionOf = (k: string) => ORDER_FIELDS.find((f) => f.key === k)?.section;
+  const sectionOf = (k: string) => CREATE_FIELDS.find((f) => f.key === k)?.section;
   const err = (k: string) => (submitted || touched.has(sectionOf(k)!) ? errors[k] : undefined);
-  const sectionErrors = (sec: OrderFieldSection) => ORDER_FIELDS.filter((f) => f.section === sec && errors[f.key]).length;
+  const sectionErrors = (sec: OrderFieldSection) => CREATE_FIELDS.filter((f) => f.section === sec && errors[f.key]).length;
 
   function go(i: number) {
     setStep(i);
@@ -185,7 +187,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
 
   /** Fill every section with a fresh set of details (never the same as the last press). */
   function autoFill() {
-    setData(sampleOrder(db, vessels));
+    // Only what Create order asks for — the rest is filled in after creation.
+    setData(Object.fromEntries(Object.entries(sampleOrder(db, vessels)).filter(([k]) => CREATE_KEYS.has(k))));
     setFiles({ export_certificate: null, biosecurity: null });
     setSubmitted(false);
     setTouched(new Set());
@@ -303,7 +306,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   }
 
   const fieldsOf = (sec: OrderFieldSection) =>
-    ORDER_FIELDS.filter((f) => f.section === sec).map((f) => (
+    CREATE_FIELDS.filter((f) => f.section === sec).map((f) => (
       <Fragment key={f.key}>
         {renderField(f)}
         {f.key === "customer_name" && existing && (
@@ -447,7 +450,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                     </button>
                   </div>
                   <dl className="space-y-1.5">
-                    {ORDER_FIELDS.filter((f) => f.section === sec).map((f) => {
+                    {CREATE_FIELDS.filter((f) => f.section === sec).map((f) => {
                       const kind = f.key === "export_certificate_ref" ? "export_certificate" : f.key === "biosecurity_ref" ? "biosecurity" : null;
                       const value = kind
                         ? files[kind]?.fileName ?? (v(f.key) ? `Ref ${v(f.key)}` : "")

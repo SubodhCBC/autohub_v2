@@ -148,7 +148,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
               {stageParam && (
                 <button
                   onClick={() => router.replace("/orders")}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand-50 px-3 text-[12px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset hover:bg-brand-100"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-50 px-2.5 text-[12px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset hover:bg-brand-100"
                 >
                   Stage: {stageMeta(stageParam).label}
                   <X className="size-3.5" />
@@ -173,7 +173,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
               )}
               {!procurementOnly && <Select
                 aria-label="Status"
-                className="h-9 rounded-full text-[13px] sm:w-48"
+                className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-48"
                 value={status}
                 onChange={(e) => {
                   setStatus(e.target.value as StatusKey | "");
@@ -183,7 +183,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
               />}
               <Select
                 aria-label="Destination port"
-                className="h-9 rounded-full text-[13px] sm:w-40"
+                className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-40"
                 value={port}
                 onChange={(e) => {
                   setPort(e.target.value);

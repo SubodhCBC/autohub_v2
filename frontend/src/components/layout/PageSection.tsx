@@ -34,7 +34,7 @@ export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNod
   return (
     <section className={cardSurface}>
       {(tabs || toolbar) && (
-        <div className="relative flex flex-col gap-3 border-b border-line bg-slate-50/80 px-5 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative flex flex-col gap-3 border-b border-slate-200/80 bg-white px-5 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           {tabs && <div className="min-w-0 flex-1">{tabs}</div>}
           {toolbar && <div className={cn("flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center lg:justify-end", !tabs && "lg:w-full lg:justify-between")}>{toolbar}</div>}
         </div>
@@ -120,7 +120,7 @@ export function TableSearch({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && (value ? onChange("") : e.currentTarget.blur())}
         placeholder={placeholder}
-        className="h-9 w-full rounded-full border border-line bg-white pr-10 pl-9 text-[13px] text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] placeholder:text-slate-400 hover:border-line-strong focus:border-brand-500 focus:shadow-focus focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-10 pl-9 text-[13px] text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.05)] transition-[border-color,box-shadow] placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:shadow-focus focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {value ? (
         <button
@@ -130,14 +130,14 @@ export function TableSearch({
             onChange("");
             ref.current?.focus();
           }}
-          className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-ink-700"
+          className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-ink-700"
         >
           <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
       ) : (
-        <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[10.5px] leading-[18px] font-medium text-slate-400 group-focus-within/search:hidden sm:block">
+        <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border border-slate-200 bg-slate-50 px-1.5 text-[10.5px] leading-[18px] font-medium text-slate-400 group-focus-within/search:hidden sm:block">
           /
         </kbd>
       )}

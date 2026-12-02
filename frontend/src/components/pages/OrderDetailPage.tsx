@@ -2,6 +2,7 @@
 
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { ActionFlow } from "@/components/domain/ActionFlow";
+import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
 import { EvidenceViewer } from "@/components/domain/EvidenceViewer";
 import { chargesOnlyBreakdown, DEFAULT_TERMS } from "@/domain/pricing";
@@ -77,6 +78,9 @@ const NEEDS_INPUT: Partial<Record<ActionId, { field: string; required: boolean; 
 };
 
 /* Sign-offs and hand-offs open a short confirm with an optional comment. */
+/** Steps where the role fills its after-creation fields: shipping (employee) or inspection (checker). */
+const RECORD_STEPS: ActionId[] = ["request_release", "resubmit_release", "approve_release"];
+
 const CONFIRM_ONLY: ActionId[] = ["validate", "generate_po", "generate_invoice", "clear_payment", "resume_payment", "request_release", "approve_release", "approve_change", "release_vehicle", "confirm_stock_found"];
 
 /** What happens when the step is confirmed — shown at the top of every step's confirmation. */
@@ -385,6 +389,8 @@ function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<
 function OrderView({ db, user, order: o, run, work }: { db: Database; user: SessionUser; order: Order; run: Run; work: boolean }) {
   const [pending, setPending] = useState<AvailableAction | null>(null);
   const [input, setInput] = useState("");
+  /** Shipping (employee) or inspection (checker) fields filled on this step. */
+  const [recordInput, setRecordInput] = useState<Record<string, string>>({});
   const [resolving, setResolving] = useState<OrderException | null>(null);
   const [note, setNote] = useState("");
   // Price & PO › Pricing: the price breakdown is edited inline and saved with "Generate PO".
@@ -474,6 +480,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       }
       if (a.id === "generate_invoice") setDueDays(DEFAULT_TERMS);
       if (a.id === "clear_payment") setFundsChecked(false);
+      if (RECORD_STEPS.includes(a.id)) setRecordInput(laterValues(o, user.role));
       setPending(a);
       return;
     }
@@ -504,9 +511,11 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         ? { amount: Number(payAmount), reference: payRef.trim(), reason: input.trim() || undefined }
         : pending.id === "generate_invoice"
           ? { dueDays, reason: input.trim() || undefined }
-          : input.trim()
-          ? { reason: input.trim() }
-          : undefined;
+          : RECORD_STEPS.includes(pending.id)
+            ? { reason: input.trim() || undefined, record: recordInput }
+            : input.trim()
+              ? { reason: input.trim() }
+              : undefined;
     return run(pending.id, o.id, payload);
   }
 
@@ -1019,7 +1028,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         title={pending?.label ?? ""}
         description={`${o.id} · ${vehicleName(o)}`}
         icon={<Workflow />}
-        size={pending?.id === "generate_invoice" ? "2xl" : pending?.id === "generate_po" || pending?.id === "record_payment" || pending?.id === "clear_payment" ? "xl" : "md"}
+        size={pending?.id === "generate_invoice" ? "2xl" : pending?.id === "generate_po" || pending?.id === "record_payment" || pending?.id === "clear_payment" || (pending && RECORD_STEPS.includes(pending.id)) ? "xl" : "md"}
         reviewLabel={pending?.label ?? "Continue"}
         reviewVariant={pending?.id.startsWith("reject") || pending?.id.startsWith("hold") || pending?.id === "confirm_stock_not_found" ? "danger" : pending?.id.startsWith("approve") || pending?.id === "clear_payment" ? "success" : "primary"}
         reviewDisabled={
@@ -1044,6 +1053,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           <PaymentReview db={db} order={o} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} note={input} onNote={setInput} />
         ) : need ? (
           <div className="space-y-4">
+          {pending && RECORD_STEPS.includes(pending.id) && <LaterFieldsForm role="employee" values={recordInput} onChange={setRecordInput} />}
           <Field
             label={need.field}
             required={need.required}
@@ -1074,6 +1084,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 <li className="flex items-center gap-2 text-sage-700"><CircleCheck className="size-4" /> No blocking exceptions</li>
                 <li className="flex items-center gap-2 text-sage-700"><CircleCheck className="size-4" /> Requested by {userName(db, db.approvals.find((a) => a.orderId === o.id && a.kind === "release" && a.status === "pending")?.requestedBy ?? "")}, not you</li>
               </ul>
+            )}
+            {pending && RECORD_STEPS.includes(pending.id) && (
+              <LaterFieldsForm role={pending.id === "approve_release" ? "checker" : "employee"} values={recordInput} onChange={setRecordInput} />
             )}
             <Field label="Comment (optional)" hint="Recorded in the audit trail with your name and the time.">
               <Textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Anything the team should know?" />

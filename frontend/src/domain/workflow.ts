@@ -7,7 +7,7 @@
 import type { Role } from "@/types/auth";
 import type { Approval, AuditEvent, Database, Evidence, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
 import { chargesOnlyBreakdown, DEFAULT_TERMS, invoiceDueAt } from "./pricing";
-import { valueNzdOf } from "./orderFields";
+import { columnOf, laterFieldsFor, valueNzdOf } from "./orderFields";
 
 /**
  * Autohub status glossary. Every screen shows ONE order status (`statusOf`),
@@ -344,6 +344,12 @@ export function runAction(
     reference?: string;
     /** attach_evidence */
     evidence?: Evidence;
+    /**
+     * request_release / resubmit_release (employee: shipping) and approve_release
+     * (checker: inspection): source-record values keyed by column, e.g. { "B/L NO": "…" }.
+     * Only the acting role's own fields are taken; the rest are ignored.
+     */
+    record?: Record<string, string>;
     /** raise_exception */
     exception?: { type: OrderException["type"]; severity: OrderException["severity"]; blocking: boolean; ownerRole: OrderException["ownerRole"] };
   } = {},
@@ -378,6 +384,20 @@ export function runAction(
   };
   const requestRelease = () =>
     draft.approvals.unshift({ id: uid("apr"), orderId, kind: "release", requestedBy: actor.id, requestedAt: now, status: "pending", requestNote: payload.reason?.trim() || undefined });
+  /** Save the acting role's own after-creation fields (shipping or inspection) from the payload, with provenance. */
+  const fillRecord = () => {
+    if (!payload.record) return;
+    const changes: FieldChange[] = laterFieldsFor(actor.role).flatMap((f) => {
+      const col = columnOf(f);
+      const before = order.record?.[col] ?? "";
+      const after = (payload.record?.[col] ?? before).trim();
+      return after === before ? [] : [{ field: `record.${col}`, label: f.label, before, after }];
+    });
+    if (!changes.length) return;
+    applyChanges(draft, order, changes, actor, now);
+    const what = actor.role === "checker" ? "Inspection recorded" : "Shipping details recorded";
+    audit(draft, actor, what, changes.map((c) => `${c.label}: ${c.after || "—"}`).join(" · "), orderId);
+  };
   const vehicle = `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model}`;
   const customer = `${order.customer.contact} <${order.customer.email}>`;
   let detail: string | undefined;
@@ -415,6 +435,8 @@ export function runAction(
       const amount = order.billing?.po?.amount ?? 0;
       const inv = order.invoice ?? (order.invoice = { instructionId: `INS-${order.id.slice(3)}`, total: amount, balance: amount });
       inv.invoiceNo = invoiceNoFor(order.id);
+      // The source record's INVOICE NO. is this invoice — Finance never types it.
+      order.record = { ...order.record, "INVOICE NO.": inv.invoiceNo };
       inv.postedAt = now;
       inv.postedBy = actor.id;
       const days = payload.dueDays && payload.dueDays > 0 ? payload.dueDays : DEFAULT_TERMS;
@@ -465,11 +487,13 @@ export function runAction(
       order.updatedAt = now;
       break;
     case "request_release":
+      fillRecord();
       requestRelease();
       move("clearance");
       notify(draft, orderId, "Checker team", "in_app", `${order.id} is waiting for release clearance`);
       break;
     case "approve_release":
+      fillRecord();
       decide("release", "approved");
       move("cleared");
       notify(draft, orderId, "Employee team", "in_app", `${order.id} cleared — release the vehicle`);
@@ -485,6 +509,7 @@ export function runAction(
     }
     case "resubmit_release": {
       const was = order.clearanceHold?.reason;
+      fillRecord();
       order.clearanceHold = undefined;
       requestRelease();
       move("clearance");

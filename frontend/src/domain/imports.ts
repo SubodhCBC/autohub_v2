@@ -19,7 +19,7 @@ import { audit, WorkflowError, type Actor } from "./workflow";
 import { columnOf, CORE_KEYS, CURRENCIES, normDate, ORDER_FIELDS, valueNzdOf, type CsvColumn } from "./orderFields";
 
 /* Order fields live in ./orderFields (shared with Edit order); re-exported for existing callers. */
-export { columnOf, CURRENCIES, normDate, ORDER_FIELDS, SECTION_LABEL, valueNzdOf, type CsvColumn, type OrderFieldSection } from "./orderFields";
+export { columnOf, CREATE_FIELDS, CURRENCIES, normDate, ORDER_FIELDS, SECTION_LABEL, valueNzdOf, type CsvColumn, type OrderFieldSection } from "./orderFields";
 
 /** Kept for existing callers: the CSV columns are exactly the order fields. */
 export const CSV_COLUMNS = ORDER_FIELDS;

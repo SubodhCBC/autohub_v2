@@ -223,7 +223,6 @@ function OverdueCollections({ db }: { db: Database }) {
 function AwaitingApproval({ items }: { items: PendingApproval[] }) {
   const now = useNow();
   const shown = items.slice(0, ROWS);
-  const oldest = items[0];
 
   return (
     <section id="attention" className={cn(cardSurface, "flex h-full scroll-mt-24 flex-col")}>
@@ -233,10 +232,7 @@ function AwaitingApproval({ items }: { items: PendingApproval[] }) {
         title="Awaiting approval"
         right={
           items.length > 0 && (
-            <AlertChip>
-              {items.length} waiting
-              {oldest && <span className="font-medium text-brand-600/80">· oldest {relative(oldest.at).replace(" ago", "")}</span>}
-            </AlertChip>
+            <AlertChip>{items.length}</AlertChip>
           )
         }
       />
@@ -325,7 +321,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />
                   <span className="relative inline-flex size-1.5 rounded-full bg-brand-600" />
                 </span>
-                {pending.length} {pending.length === 1 ? "approval" : "approvals"} waiting
+                {pending.length} pending {pending.length === 1 ? "approval" : "approvals"}
               </a>
             )}
           </div>

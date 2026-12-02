@@ -27,7 +27,8 @@ import { CardTitle } from "./CardTitle";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { FirstRunState } from "@/components/ui/FirstRunState";
 import { APPROVAL_LABEL, StatusBadge } from "@/components/domain/badges";
-import { approvalGroups, queueCount, queueFor } from "@/domain/queue";
+import { approvalGroups, queueCount, queueFor, queueStageLabel } from "@/domain/queue";
+import { queueStageRows, StageCard, type StageRow } from "./StageCard";
 import { useRecentlyChanged } from "@/store/live";
 import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
 import { useNow } from "@/hooks/useWorkspace";
@@ -46,8 +47,8 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     day: "numeric",
     month: "long",
   });
-  // Maker-Checker also shows Queue at a glance in that column, so fewer events keep both columns level.
-  const teamEvents = db.audit.slice(0, 8);
+  // Orders by stage sits above Team activity in that column, so fewer events keep both columns level.
+  const teamEvents = db.audit.slice(0, 6);
   const isChecker = user.role === "checker";
   // Checker: the same Approvals groups as the sidebar (All · Pending · Approved).
   const approvals = approvalGroups(db);
@@ -94,6 +95,13 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             { label: "Approved · 7 days", value: (approvals.find((g) => g.id === "approved")?.approvals ?? []).filter((a) => days7(a.decidedAt)).length, icon: <Activity />, tone: "sage" as const, href: "/approvals?group=approved" },
             { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ];
+
+  // Orders by stage — the same card as the Employee dashboard. Checker: the Approvals groups.
+  const stages: StageRow[] = isChecker
+    ? approvals
+        .filter((g) => g.id !== "all")
+        .map((g) => ({ id: g.id, label: g.label, count: g.approvals.length, mine: g.pending, href: `/approvals?group=${g.id}`, done: g.id === "approved" }))
+    : queueStageRows(db, groups);
 
   // One row per order whose turn is this role's, in queue order.
   const seen = new Set<string>();
@@ -191,7 +199,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                         </span>
                       </span>
                       <span className="hidden sm:inline-flex">
-                        <StatusBadge order={o} />
+                        <StatusBadge order={o} label={queueStageLabel(groups, o)} />
                       </span>
                       <span
                         className={cn(
@@ -220,6 +228,8 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         </section>
 
         <div className="flex flex-col gap-4">
+          <StageCard stages={stages} title={isChecker ? "Approvals by stage" : "Orders by stage"} href={queueHref} linkLabel={isChecker ? "View approvals" : "View queue"} />
+
           {/* Team activity */}
           <section className={cn(cardSurface, "flex flex-1 flex-col")}>
             <CardTitle

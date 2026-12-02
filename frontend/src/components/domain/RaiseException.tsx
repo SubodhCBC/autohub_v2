@@ -36,6 +36,7 @@ export function RaiseExceptionModal({
   run,
   orderId,
   onRaise,
+  onRaised,
   subject,
 }: {
   db: Database;
@@ -45,6 +46,8 @@ export function RaiseExceptionModal({
   orderId?: string;
   /** Create order: there's no order yet — the caller creates it with this exception. Returns true when done. */
   onRaise?: (e: RaisedException) => boolean;
+  /** Called once the exception has been raised on the order (after the window closes). */
+  onRaised?: () => void;
   /** Line under the title when there's no order yet. */
   subject?: string;
 }) {
@@ -81,7 +84,10 @@ export function RaiseExceptionModal({
       },
       `Exception sent to ${ROLE_LABELS[owner]}`,
     );
-    if (ok) close();
+    if (ok) {
+      close();
+      onRaised?.();
+    }
   }
 
   return (

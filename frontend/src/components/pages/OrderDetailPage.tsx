@@ -8,7 +8,7 @@ import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
 import { chargesOnlyBreakdown } from "@/domain/pricing";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { useParams } from "next/navigation";
@@ -45,12 +45,13 @@ import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { Badge } from "@/components/ui/Badge";
-import { Button, buttonClasses, Field, Input, Textarea } from "@/components/ui/FormControls";
+import { Button, buttonClasses, Checkbox, Field, Input, Textarea } from "@/components/ui/FormControls";
+import { FilePickButton } from "@/components/domain/FilePickButton";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/components/ui/Toast";
-import { ApprovalKindBadge, EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
+import { ApprovalKindBadge, CheckerRequestBadge, EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
 import { OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
 import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tabStep, type QueueGroup } from "@/domain/queue";
@@ -159,6 +160,9 @@ export function OrderDetailPage({ mode = "view" }: { mode?: "view" | "work" }) {
   }
   // /orders/AH-… (every role) and Admin everywhere: the read-only overview — hero card, timeline & logs, details by stage.
   if (mode === "view" || user.role === "admin") return <OrderOverview db={db} user={user} order={order} />;
+  // Checker › High Risk or Release approval: the request page — details up to that stage, then approve or raise an exception.
+  const request = user.role === "checker" ? checkerRequestOf(db, order.id) : undefined;
+  if (request) return <CheckerRequestView key={request.id} db={db} user={user} order={order} request={request} run={run} />;
   return <OrderView db={db} user={user} order={order} run={run} work={mode === "work"} />;
 }
 
@@ -405,7 +409,7 @@ const STEP_CARD_ICON: Partial<Record<OrderFieldSection, ReactNode>> = { customer
  * groups, labels and order as Create order and Edit order (one list: EDIT_STEPS + STEP_GROUPS).
  */
 /** One Create order step's fields (Buyer, Vehicle or Shipping) as spec groups — inside a card or an accordion. */
-function StepFieldsBody({ db, order: o, step, filledOnly, columns }: { db: Database; order: Order; step: (typeof EDIT_STEPS)[number]; filledOnly?: boolean; columns?: boolean }) {
+function StepFieldsBody({ db, order: o, step, filledOnly, columns, uniform }: { db: Database; order: Order; step: (typeof EDIT_STEPS)[number]; filledOnly?: boolean; columns?: boolean; uniform?: boolean }) {
   const show = (f: EditStepField) => {
     const raw = f.get(o).trim();
     if (!raw) return <span className="text-ink-300">—</span>;
@@ -418,7 +422,7 @@ function StepFieldsBody({ db, order: o, step, filledOnly, columns }: { db: Datab
     <div className={cn(columns ? "grid grid-cols-1 gap-4 md:grid-cols-2" : "space-y-4")}>
       {groupFields(step.section, filledOnly ? step.fields.filter((f) => f.get(o).trim()) : step.fields, (f) => f.column.key).map((g) => (
         // No heading when the group is named like its card (Buyer › Buyer).
-        <SpecGroup key={g.title} card={columns} title={g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
+        <SpecGroup key={g.title} card={columns} title={!uniform && g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
           {g.fields.map((f) => (
             <Spec
               dense
@@ -436,7 +440,7 @@ function StepFieldsBody({ db, order: o, step, filledOnly, columns }: { db: Datab
           {g.title === "Route & dates" && <Spec dense label="Arrival" value={o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span>} prov={provenanceOf(o, "voyage.arrivedAt")} db={db} createdAt={o.createdAt} />}
         </SpecGroup>
       ))}
-      {step.section === "freight" && db.settings.integrations.hubnet !== "disabled" && <p className="text-[12px] font-medium text-sage-700">Hubnet: vessel, voyage and chassis match</p>}
+      {!uniform && step.section === "freight" && db.settings.integrations.hubnet !== "disabled" && <p className="text-[12px] font-medium text-sage-700">Hubnet: vessel, voyage and chassis match</p>}
     </div>
   );
 }
@@ -1067,7 +1071,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       setPending(a);
       return;
     }
-    run(a.id, o.id, undefined, SUCCESS[a.id]);
+    if (run(a.id, o.id, undefined, SUCCESS[a.id])) backToQueue();
   }
 
   /** The price breakdown is ready to become a PO. */
@@ -1098,7 +1102,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             : input.trim()
               ? { reason: input.trim() }
               : undefined;
-    return run(pending.id, o.id, payload);
+    const ok = run(pending.id, o.id, payload);
+    if (ok) finished.current = true;
+    return ok;
   }
 
   /** Confirmation + success words for each step (shared with Invoices & payments and Approvals). */
@@ -1114,6 +1120,19 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   // The Checker always works from the request page layout (even when the last request was returned / on hold).
   const queueGroup: Pick<QueueGroup, "label"> | undefined = workGroup ?? approvalGroup ?? (work && user.role === "checker" ? { label: "Approvals" } : undefined);
   const queueHref = approvalGroup ? `/approvals?group=${approvalGroup.id}` : workGroup ? `/queue?group=${workGroup.id}` : "/queue";
+  // The queue list this job was opened from — kept when the order moves on, so finishing a step
+  // goes back to that list (to take the next job) rather than following the order to its next queue.
+  const [origin] = useState(() =>
+    user.role === "checker"
+      ? { href: approvalGroup ? queueHref : "/approvals", label: approvalGroup ? approvalGroup.title : "Approvals" }
+      : { href: !work ? "/orders" : queueHref, label: !work ? "Orders" : (queueGroup?.label ?? "My work queue") },
+  );
+  /** A step finished in a confirm window: leave for the queue list when the window closes. */
+  const finished = useRef(false);
+  function backToQueue() {
+    finished.current = false;
+    if (work) router.push(origin.href);
+  }
   // A request waiting on the checker is their turn, whatever stage the order is at (order changes, stock checks).
   const decisionMine = approvalGroup?.id === "pending";
   // Checker › Pending approvals and Approved: the cards take the full width, one under another.
@@ -1133,8 +1152,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* The checker has no Orders list: its way back is always Approvals. */}
-        <BackLink href={user.role === "checker" ? (approvalGroup ? queueHref : "/approvals") : !work ? "/orders" : queueHref} className="mb-0">
-          {user.role === "checker" ? (approvalGroup ? approvalGroup.title : "Approvals") : !work ? "Orders" : (queueGroup?.label ?? "My work queue")}
+        <BackLink href={origin.href} className="mb-0">
+          {origin.label}
         </BackLink>
         {!queueGroup && (
           <div className="min-w-0">
@@ -1324,7 +1343,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                     // Sent: the order is now in Awaiting payment — go there.
                     setInvoiceSent(sent);
                     toast.success(`${sent.invoiceNo} sent · ${moneyExact(sent.total)}`, `${o.id} has moved to Awaiting payment.`);
-                    router.push("/queue?group=payment");
+                    backToQueue();
                   }}
                 />
               ) : (
@@ -1470,7 +1489,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           onClose={() => setRecording(false)}
           run={(a, id, payload) => run(a, id, payload)}
           onRecorded={() => {
-            router.push("/queue?group=payment");
+            backToQueue();
           }}
         />
       )}
@@ -1484,25 +1503,32 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           run={(a, id, payload) => run(a, id, payload)}
           onCleared={(r) => {
             toast.success(...clearToast(o.id, r));
-            router.push("/queue?group=clear");
+            backToQueue();
           }}
         />
       )}
 
-      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} orderId={o.id} />}
+      {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} onRaised={backToQueue} run={run} orderId={o.id} />}
 
 
       {/* Generate PO: confirm, then "PO sent to Finance". */}
       <ActionFlow
         open={!!poSent}
-        onClose={() => setPoSent(null)}
+        onClose={() => {
+          setPoSent(null);
+          if (finished.current) backToQueue();
+        }}
         startConfirm
         title="Generate PO"
         description={`${o.id} · ${vehicleName(o)}`}
         icon={<FilePlus2 />}
         reviewLabel=""
         copy={poSent}
-        onConfirm={() => savePriceDraft(true) && run("generate_po", o.id)}
+        onConfirm={() => {
+          const ok = savePriceDraft(true) && run("generate_po", o.id);
+          if (ok) finished.current = true;
+          return ok;
+        }}
       >
         {null}
       </ActionFlow>
@@ -1510,7 +1536,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       {/* Every other step: review → confirm → done (see ActionFlow). */}
       <ActionFlow
         open={!!pending}
-        onClose={() => setPending(null)}
+        onClose={() => {
+          setPending(null);
+          if (finished.current) backToQueue();
+        }}
         title={pending?.label ?? ""}
         description={`${o.id} · ${vehicleName(o)}`}
         icon={<Workflow />}
@@ -2235,5 +2264,340 @@ function AwaitingCheckerPanel({ db, order: o, blockers, onEdit }: { db: Database
         )}
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Checker › request page (High Risk · Release approval)               */
+
+/**
+ * The High Risk or Release approval request on this order the Checker works on: the oldest open one,
+ * else the latest decided one. While another request (order change, stock check) is open, the step page stays.
+ */
+function checkerRequestOf(db: Database, orderId: string): Approval | undefined {
+  const mine = db.approvals.filter((a) => a.orderId === orderId && (a.kind === "inspection" || a.kind === "release"));
+  const open = mine.filter((a) => a.status === "pending").sort((a, b) => a.requestedAt.localeCompare(b.requestedAt));
+  if (open.length) return open[0];
+  if (db.approvals.some((a) => a.orderId === orderId && a.status === "pending")) return undefined;
+  return [...mine].sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
+}
+
+/** The stage each request is raised from — the page shows the order up to (and including) that stage. */
+const REQUEST_ORIGIN: Record<"inspection" | "release", string> = {
+  inspection: "Price & PO",
+  release: "Payment confirmed",
+};
+
+const EVIDENCE_NAME: Record<string, string> = { export_certificate: "Export certificate", biosecurity: "Biosecurity", remittance: "Remittance", other: "Document" };
+
+/** A numbered section of the order, as it stood at that stage. */
+function RequestSection({ n, title, icon, aside, children }: { n: number; title: string; icon: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+      <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-3.5 sm:px-6">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11.5px] font-semibold text-ink-600 tabular-nums">{n}</span>
+        <h3 className="flex items-center gap-2 text-[14.5px] font-semibold text-ink-900 [&_svg]:size-4 [&_svg]:text-ink-400">
+          {icon}
+          {title}
+        </h3>
+        {aside && <span className="ml-auto">{aside}</span>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Checker › High Risk (raised at Price & PO, before the PO) or Release approval (raised at Payment confirmed):
+ * the order up to that stage on the left; on the right, acknowledge it and decide — approve with a note and
+ * documents, or raise an exception back to the employee (the request stays open until it is fixed).
+ */
+function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Database; user: SessionUser; order: Order; request: Approval; run: Run }) {
+  const kind = a.kind as "inspection" | "release";
+  const origin = REQUEST_ORIGIN[kind];
+  const group = approvalGroupOf(db, o.id);
+  const approveId: ActionId = kind === "inspection" ? "pass_inspection" : "approve_release";
+  const waiting = a.status === "pending";
+  const blocked = waiting ? canRun(db, { id: user.id, role: user.role }, approveId, o) : null;
+  const ownRequest = a.requestedBy === user.id;
+  const blockers = blockingExceptions(db, o.id);
+  const openEx = db.exceptions.filter((e) => e.orderId === o.id && e.status === "open");
+
+  const [ack, setAck] = useState(false);
+  const [note, setNote] = useState("");
+  const [files, setFiles] = useState<{ fileName: string; sizeKb: number; mime?: string }[]>([]);
+  const [raising, setRaising] = useState(false);
+  const router = usePortalRouter();
+  // The Approvals list this request was opened from: after deciding, go back there for the next one.
+  const [backTo] = useState(() => (group ? { href: `/approvals?group=${group.id}`, label: group.title } : { href: "/approvals", label: "Approvals" }));
+
+  const roleOf = (id: string) => {
+    const r = db.users.find((u) => u.id === id)?.role;
+    return r ? ROLE_LABELS[r] : "";
+  };
+
+  function approve() {
+    if (!ack) {
+      toast.error("Acknowledge the order first", `Tick that you've reviewed the order up to ${origin}.`);
+      return;
+    }
+    const ok = run(
+      approveId,
+      o.id,
+      { reason: note.trim() || undefined, attachments: files },
+      kind === "inspection" ? "High Risk approved — the employee can generate the PO" : "Release approved — the employee can release the vehicle",
+    );
+    if (ok) router.push(backTo.href);
+  }
+
+  // Price & PO as it stands: the PO once generated, else the price breakdown being set.
+  const breakdown = o.billing?.po?.breakdown ?? chargesOnlyBreakdown(o);
+  const shipping = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
+  const docs = o.evidence ?? [];
+  // One decision for both request types: no inspection fields or figures on this page.
+  const inspectionCols = new Set(INSPECTION_FIELDS.map(columnOf));
+  const recordWithoutInspection = o.record && Object.fromEntries(Object.entries(o.record).filter(([k]) => !inspectionCols.has(k)));
+  const nowAt = ORDER_TABS[currentTab(ORDER_TABS, o)].label;
+  const decisionBadge = (
+    <Badge variant={a.status === "approved" ? "success" : "danger"} dot>
+      {a.status === "approved" ? "Approved" : "Not approved"}
+    </Badge>
+  );
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+      <BackLink href={backTo.href}>{backTo.label}</BackLink>
+
+      {/* The request at a glance */}
+      <section className={cn(cardSurface, "mb-5 flex flex-col gap-4 px-5 py-4 hover:translate-y-0 sm:flex-row sm:items-center sm:justify-between sm:px-6")}>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink-900">{o.id}</h2>
+            <CheckerRequestBadge kind={a.kind} />
+            {waiting ? (
+              <Badge variant="warning" dot pulse>
+                Pending
+              </Badge>
+            ) : (
+              decisionBadge
+            )}
+          </div>
+          <p className="mt-1 truncate text-[13px] text-ink-500">
+            {vehicleName(o)} · {o.customer.name} · <span className="font-mono text-[12px]">{o.vehicle.vin}</span>
+          </p>
+          <p className="mt-2 text-[13px] text-ink-700">{kind === "inspection" ? (a.requestNote ?? "Marked highest risk — needs your approval before the PO is generated") : requestReason(a, o)}</p>
+        </div>
+        <dl className="grid shrink-0 grid-cols-2 gap-x-8 gap-y-0.5 text-[12.5px] sm:text-right">
+          <dt className="text-ink-400">Raised by</dt>
+          <dt className="text-ink-400">Raised from</dt>
+          <dd className="font-medium text-ink-800">
+            {userName(db, a.requestedBy)}
+            <span className="block text-[11px] font-normal text-ink-400">{[roleOf(a.requestedBy), relative(a.requestedAt)].filter(Boolean).join(" · ")}</span>
+          </dd>
+          <dd className="font-medium text-ink-800">
+            {origin}
+            <span className="block text-[11px] font-normal text-ink-400">{dateTime(a.requestedAt)}</span>
+          </dd>
+          {!waiting && (
+            <>
+              <dt className="mt-2 text-ink-400">Now at</dt>
+              <dt className="mt-2 text-ink-400">{a.status === "approved" ? "Approved" : "Decided"}</dt>
+              <dd className="font-medium text-ink-800">
+                {nowAt}
+                <span className="block text-[11px] font-normal text-ink-400">{statusOf(o).label}</span>
+              </dd>
+              <dd className="font-medium text-ink-800">
+                {a.decidedBy ? (a.decidedBy === user.id ? "You" : userName(db, a.decidedBy)) : "—"}
+                <span className="block text-[11px] font-normal text-ink-400">{a.decidedAt ? dateTime(a.decidedAt) : ""}</span>
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+        {/* Left: the order up to the stage the request was raised from */}
+        <div className="min-w-0 space-y-5">
+          <p className="text-overline px-1">Order details up to {origin}</p>
+
+          {openEx.length > 0 && (
+            <div className="rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3.5">
+              <p className="flex items-center gap-2 text-[13px] font-semibold text-red-700">
+                <ShieldAlert className="size-4" /> {openEx.length} open exception{openEx.length === 1 ? "" : "s"}
+                {blockers.length > 0 && <span className="font-normal text-red-600">· {blockers.length} blocking</span>}
+              </p>
+              <ul className="mt-2 space-y-1">
+                {openEx.map((e) => (
+                  <li key={e.id} className="text-[12.5px] text-red-700/90">
+                    {e.reason} <span className="text-red-500/80">· with {ROLE_LABELS[e.ownerRole]} · {relative(e.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <RequestSection n={1} title="Order" icon={<ClipboardList />}>
+            {/* Buyer · Vehicle · Shipping: one full-width card each, built the same way — every group (titled) side by side, no tags. */}
+            <div className="space-y-4 bg-slate-50/50 p-4 sm:p-5">
+              {EDIT_STEPS.map((step) => (
+                <InfoCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]}>
+                  <StepFieldsBody db={db} order={o} step={step} columns uniform />
+                </InfoCard>
+              ))}
+              <RecordCard record={recordWithoutInspection} />
+            </div>
+          </RequestSection>
+
+          <RequestSection
+            n={2}
+            title="Price & PO"
+            icon={<ReceiptText />}
+            aside={o.billing?.po ? <Badge variant="success">{o.billing.po.number}</Badge> : <Badge variant="neutral">PO not generated yet</Badge>}
+          >
+            {breakdown.lines.length ? (
+              <PriceBreakdownCard items={breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={breakdown} threshold={db.settings.overrideThresholdPct} />
+            ) : (
+              <p className="px-5 py-4 text-[13px] text-ink-400 sm:px-6">No price breakdown yet — the PO waits for this check.</p>
+            )}
+          </RequestSection>
+
+          {kind === "release" && (
+            <>
+              <RequestSection n={3} title="Payment" icon={<CircleDollarSign />} aside={<PaymentBadge status={o.paymentStatus} />}>
+                <div className="px-5 pb-5 sm:px-6">
+                  <PoPanel db={db} order={o} />
+                  <PaymentsList db={db} order={o} />
+                </div>
+              </RequestSection>
+
+              <RequestSection n={4} title="Payment confirmed" icon={<Truck />}>
+                <div className="grid gap-5 px-5 py-4 sm:grid-cols-2 sm:px-6">
+                  <SpecGroup title="Shipping details">
+                    {shipping.length ? (
+                      shipping.map((f) => <Spec dense key={f.key} label={f.label} value={f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)]} />)
+                    ) : (
+                      <p className="py-2 text-[13px] text-ink-400">None added yet</p>
+                    )}
+                  </SpecGroup>
+                  <SpecGroup title="Documents">
+                    {docs.length ? docs.map((d) => <Spec dense key={d.id} label={EVIDENCE_NAME[d.kind] ?? "Document"} value={d.fileName} />) : <p className="py-2 text-[13px] text-ink-400">No documents</p>}
+                  </SpecGroup>
+                </div>
+              </RequestSection>
+            </>
+          )}
+        </div>
+
+        {/* Right: the decision */}
+        <aside className={cn(cardSurface, "overflow-hidden hover:translate-y-0 lg:sticky lg:top-24")}>
+          <header className="border-b border-slate-100 px-5 py-3.5">
+            <h3 className="text-[14.5px] font-semibold text-ink-900">{waiting ? "Your decision" : "Decision"}</h3>
+            <p className="text-caption mt-0.5">{waiting ? "Approve the request, or raise an exception back to the employee." : "Signed off — read only."}</p>
+          </header>
+
+          {!waiting ? (
+            <div className="space-y-4 px-5 py-4 text-[13px]">
+              {/* Who approved it and when */}
+              <div className={cn("flex items-start gap-3 rounded-xl px-3.5 py-3 ring-1 ring-inset", a.status === "approved" ? "bg-sage-50/70 ring-sage-200" : "bg-red-50/70 ring-red-200")}>
+                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", a.status === "approved" ? "bg-sage-100 text-sage-700" : "bg-red-100 text-red-600")}>
+                  {a.status === "approved" ? <CircleCheck className="size-4" /> : <TriangleAlert className="size-4" />}
+                </span>
+                <div className="min-w-0">
+                  <p className={cn("font-semibold", a.status === "approved" ? "text-sage-800" : "text-red-700")}>
+                    {a.status === "approved" ? (kind === "inspection" ? "High Risk approved" : "Release approved") : "Not approved"}
+                  </p>
+                  <p className="text-caption mt-0.5">
+                    {a.decidedBy ? (a.decidedBy === user.id ? "By you" : `By ${userName(db, a.decidedBy)}`) : ""}
+                    {a.decidedAt ? ` · ${dateTime(a.decidedAt)} · ${relative(a.decidedAt)}` : ""}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-overline">Note</p>
+                <p className="mt-1 text-ink-800">{a.reason || <span className="text-ink-400">No note</span>}</p>
+              </div>
+
+              <div>
+                <p className="text-overline">Documents</p>
+                {a.attachments?.length ? (
+                  <ul className="mt-1.5 space-y-1.5">
+                    {a.attachments.map((f, i) => (
+                      <li key={i} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-[12.5px]">
+                        <FileText className="size-4 shrink-0 text-ink-400" />
+                        <span className="min-w-0 flex-1 truncate text-ink-800">{f.fileName}</span>
+                        <span className="shrink-0 text-ink-400 tabular-nums">{f.sizeKb} KB</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 text-ink-400">None attached</p>
+                )}
+              </div>
+
+              {/* Where the order went after the sign-off */}
+              <div className="border-t border-slate-100 pt-4">
+                <p className="text-overline">What happened next</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <Badge variant={o.stage === "released" ? "success" : "info"} dot>
+                    {nowAt}
+                  </Badge>
+                  <span className="text-ink-600">{statusOf(o).label}</span>
+                </div>
+                <p className="text-caption mt-1.5">{statusOf(o).todo}</p>
+              </div>
+            </div>
+          ) : ownRequest ? (
+            <p className="px-5 py-4 text-[13px] text-ink-600">You raised this request — another Checker must decide it.</p>
+          ) : (
+            <div className="space-y-4 px-5 py-4">
+              <Field label="Note" hint="Optional · kept with the decision and in the audit trail.">
+                <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Order details verified, no issues found" />
+              </Field>
+
+              <div>
+                <p className="mb-1.5 text-[13px] font-medium text-ink-800">Documents</p>
+                {files.length > 0 && (
+                  <ul className="mb-2 space-y-1.5">
+                    {files.map((f, i) => (
+                      <li key={i} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-[12.5px]">
+                        <FileText className="size-4 shrink-0 text-ink-400" />
+                        <span className="min-w-0 flex-1 truncate text-ink-800">{f.fileName}</span>
+                        <span className="shrink-0 text-ink-400 tabular-nums">{f.sizeKb} KB</span>
+                        <button type="button" aria-label={`Remove ${f.fileName}`} onClick={() => setFiles(files.filter((_, j) => j !== i))} className="shrink-0 text-ink-400 hover:text-red-600">
+                          <X className="size-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <FilePickButton
+                  onPick={(file) => setFiles([...files, { fileName: file.name, sizeKb: Math.max(1, Math.round(file.size / 1024)), mime: file.type || undefined }])}
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 text-[13px] font-medium text-ink-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                >
+                  <FilePlus2 className="size-4" /> {files.length ? "Attach another file" : "Attach a file"}
+                </FilePickButton>
+              </div>
+
+              <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)} label="I've reviewed this order" description={`The order details up to ${origin} are correct.`} />
+
+              {blocked && <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800 ring-1 ring-amber-200 ring-inset">{blocked}</p>}
+
+              <div className="space-y-2 pt-1">
+                <Button className="w-full" leftIcon={<CircleCheck />} disabled={!ack || !!blocked} onClick={approve}>
+                  Approve
+                </Button>
+                <Button className="w-full" variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)}>
+                  Raise exception
+                </Button>
+                <p className="text-caption text-center">Something missing? Send it back to the employee — the request stays open until it is fixed.</p>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} onRaised={() => router.push(backTo.href)} run={run} orderId={o.id} />
+    </motion.div>
   );
 }

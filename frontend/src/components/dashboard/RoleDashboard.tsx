@@ -26,7 +26,8 @@ import { ReceivablesAgeing } from "./ReceivablesAgeing";
 import { CardTitle } from "./CardTitle";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { FirstRunState } from "@/components/ui/FirstRunState";
-import { APPROVAL_LABEL, StatusBadge } from "@/components/domain/badges";
+import { CheckerRequestBadge, StatusBadge } from "@/components/domain/badges";
+import type { ApprovalKind } from "@/types/domain";
 import { approvalGroups, queueCount, queueFor, queueStageLabel } from "@/domain/queue";
 import { queueStageRows, StageCard, type StageRow } from "./StageCard";
 import { useRecentlyChanged } from "@/store/live";
@@ -96,10 +97,10 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ];
 
-  // Orders by stage — the same card as the Employee dashboard. Checker: the Approvals groups.
+  // Orders by stage — the same card as the Employee dashboard. Checker: its Approvals groups (Pending · Approved).
   const stages: StageRow[] = isChecker
     ? approvals
-        .filter((g) => g.id !== "all")
+        .filter((g) => g.id === "pending" || g.id === "approved")
         .map((g) => ({ id: g.id, label: g.label, count: g.approvals.length, mine: g.pending, href: `/approvals?group=${g.id}`, done: g.id === "approved" }))
     : queueStageRows(groups);
 
@@ -107,8 +108,8 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
   const seen = new Set<string>();
   const focus = (
     isChecker
-      ? checkerFocus.map(({ a, o }) => ({ o, key: a.id, note: APPROVAL_LABEL[a.kind], at: a.requestedAt }))
-      : groups.flatMap((g) => g.actionable.slice(0, 3).map((o) => ({ o, key: `${g.id}-${o.id}`, note: undefined as string | undefined, at: o.updatedAt })))
+      ? checkerFocus.map(({ a, o }) => ({ o, key: a.id, kind: a.kind as ApprovalKind | undefined, at: a.requestedAt }))
+      : groups.flatMap((g) => g.actionable.slice(0, 3).map((o) => ({ o, key: `${g.id}-${o.id}`, kind: undefined as ApprovalKind | undefined, at: o.updatedAt })))
   )
     .filter(({ o }) => !seen.has(o.id) && !!seen.add(o.id))
     .slice(0, 8);
@@ -180,7 +181,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             </div>
           ) : (
             <ul className="divide-y divide-line border-t border-line">
-              {focus.map(({ o, key, note, at }) => {
+              {focus.map(({ o, key, kind, at }) => {
                 const old = now - Date.parse(at) > 86_400_000;
                 return (
                   <li key={key}>
@@ -195,11 +196,10 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                         <span className="block truncate text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</span>
                         <span className="block truncate text-[12px] text-ink-500">
                           {o.id} · {o.customer.name}
-                          {note ? ` · ${note}` : ""}
                         </span>
                       </span>
                       <span className="hidden sm:inline-flex">
-                        <StatusBadge order={o} label={queueStageLabel(groups, o)} />
+                        {kind ? <CheckerRequestBadge kind={kind} /> : <StatusBadge order={o} label={queueStageLabel(groups, o)} />}
                       </span>
                       <span
                         className={cn(

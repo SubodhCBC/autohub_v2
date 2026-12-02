@@ -239,6 +239,8 @@ export type Approval = {
   requestNote?: string;
   /** Proposed high-risk field changes awaiting sign-off (order_change). */
   changes?: FieldChange[];
+  /** Files the Checker attached with the decision (details only; also kept as the order's evidence). */
+  attachments?: PaymentAttachment[];
 };
 
 export type AuditEvent = {

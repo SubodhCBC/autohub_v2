@@ -7,7 +7,7 @@ import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { motion } from "framer-motion";
-import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Ship, Truck, X } from "lucide-react";
+import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -111,7 +111,6 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           : orders.filter((o) => inLifecycle(o, f)).length;
 
   const active = orders.filter(isActive);
-  const atSea = active.filter((o) => !o.voyage.arrivedAt).length;
   const releasedWithin = (days: number) =>
     orders.filter((o) => {
       const at = releasedAt(o);
@@ -154,7 +153,8 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         }
       />
 
-      <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
+      {/* Finance, employee and procurement views have four cards; the overview (Admin) has three. */}
+      <div className={cn("mb-5 grid gap-4", user.role === "finance" || employeeView || procurementOnly ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")}>
         {user.role === "finance" ? (
           <>
             <StatCard label="Generate invoice" value={count("invoice")} icon={<ClipboardList />} tone="brand" />
@@ -179,8 +179,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         ) : (
           <>
             <StatCard label="Active orders" value={active.length} icon={<ClipboardList />} tone="neutral" />
-            <StatCard label="Vehicles at sea" value={atSea} icon={<Ship />} tone="neutral" />
-            <StatCard label="Unpaid value" value={moneyCompact(unpaidValue(db))} icon={<FileWarning />} tone="brand" />
+            <StatCard label="Awaiting Payment" value={moneyCompact(unpaidValue(db))} icon={<FileWarning />} tone="brand" />
             <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
           </>
         )}

@@ -69,7 +69,8 @@ export function GenerateInvoicePage() {
       <InvoiceForm key={o.id} db={db} order={o} breakdown={breakdown} invoiceNo={invoiceNo} onCancel={() => router.push(backHref)} onSent={setSent} run={run} backHref={backHref} />
       <SuccessDialog
         open={!!sent}
-        onClose={() => router.push(backHref)}
+        // Done: back to the Generate invoice list for the next one (not on to the order's next queue).
+        onClose={() => router.push("/queue?group=invoice")}
         title="Invoice sent"
         body={`Posted to the ledger and emailed to ${o.customer.name}. ${o.id} is now in Awaiting payment.`}
         chip={sent?.invoiceNo}
@@ -85,11 +86,11 @@ export function GenerateInvoicePage() {
         }
         actions={
           <>
-            <Button variant="secondary" size="lg" onClick={() => router.push("/queue?group=invoice")} className="w-full justify-center">
-              Next invoice
-            </Button>
-            <Button size="lg" rightIcon={<ArrowRight />} onClick={() => router.push(backHref)} className="w-full justify-center">
+            <Button variant="secondary" size="lg" onClick={() => router.push(backHref)} className="w-full justify-center">
               Open {o.id}
+            </Button>
+            <Button size="lg" rightIcon={<ArrowRight />} onClick={() => router.push("/queue?group=invoice")} className="w-full justify-center">
+              Back to Generate invoice
             </Button>
           </>
         }

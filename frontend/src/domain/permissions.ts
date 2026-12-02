@@ -46,7 +46,6 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "orders.view",
     "orders.export",
     "exceptions.view",
-    "approvals.view",
     "finance.view",
     "finance.export",
     "reconciliation.view",

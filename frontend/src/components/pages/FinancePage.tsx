@@ -11,7 +11,9 @@ import { ACTIONS, statusOf } from "@/domain/workflow";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
-import { ArrowRight, CircleCheck, CircleDollarSign, CirclePause, Download, ReceiptText } from "lucide-react";
+import { usePortalRouter } from "@/hooks/usePortal";
+import { cn } from "@/lib/cn";
+import { ArrowRight, CircleCheck, CircleDollarSign, Download, ReceiptText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -22,7 +24,7 @@ import { Button, buttonClasses, Field, Textarea } from "@/components/ui/FormCont
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { createdOf, unpaidValue, vehicleName } from "@/domain/selectors";
-import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
+import { PeopleCells, PeopleHeads, TimeCell } from "@/components/domain/PeopleCells";
 import { downloadCsv } from "@/lib/csv";
 import { money, moneyCompact, moneyExact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -41,6 +43,7 @@ export function FinancePage() {
 }
 
 function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: Run }) {
+  const router = usePortalRouter();
   const live = useRecentlyChanged();
   const [filter, setFilter] = useState<Filter>("awaiting");
   const [q, setQ] = useState("");
@@ -59,7 +62,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
     held: db.orders.filter((o) => statusOf(o).key === "payment_hold"),
     cleared: db.orders.filter((o) => o.paymentStatus === "cleared"),
   };
-  const sum = (list: Order[]) => list.reduce((s, o) => s + (o.invoice?.balance ?? total(o)), 0);
   const now = useNow();
   const paidAt = (o: Order) => o.invoice?.payments?.at(-1)?.at ?? o.updatedAt;
   const cleared30 = groups.cleared.filter((o) => now - Date.parse(paidAt(o)) < 30 * 86_400_000);
@@ -107,10 +109,9 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
         }
       />
 
-      <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label="Awaiting payment" value={groups.awaiting.length} icon={<ReceiptText />} tone="neutral" />
-        <StatCard label="Unpaid" value={moneyCompact(unpaidValue(db))} icon={<CircleDollarSign />} tone="amber" />
-        <StatCard label="On hold" value={moneyCompact(sum(groups.held))} icon={<CirclePause />} tone="brand" />
+        <StatCard label="Awaiting Payment" value={moneyCompact(unpaidValue(db))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="Paid · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
       </div>
 
@@ -148,17 +149,23 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                 <TH>Customer</TH>
                 <TH>Order</TH>
                 <TH align="right">Total</TH>
-                <TH align="right">Balance</TH>
                 <TH>Status</TH>
                 <PeopleHeads />
+                <TH>Updated at</TH>
                 <TH align="right">{isFinance ? "Action" : ""}</TH>
               </tr>
             </THead>
             <TBody>
               {paged.items.map((o) => (
-                <TR key={o.id} highlight={live.has(o.id)}>
+                <TR
+                  key={o.id}
+                  highlight={live.has(o.id)}
+                  interactive={!isFinance}
+                  onClick={isFinance ? undefined : () => router.push(`/invoices/${o.id}`)}
+                  className={cn(!isFinance && "group")}
+                >
                   <TD>
-                    <p className="font-medium text-ink-800">{o.billing?.po?.number ?? o.invoice?.instructionId}</p>
+                    <p className={cn("font-medium text-ink-800", !isFinance && "group-hover:text-brand-700")}>{o.billing?.po?.number ?? o.invoice?.instructionId}</p>
                     <p className="text-caption">{o.invoice?.invoiceNo ?? "Invoice not generated yet"}</p>
                   </TD>
                   <TD>
@@ -166,7 +173,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                     <p className="text-caption">{o.customer.type === "dealer" ? "Dealer" : "Private"} · {o.customer.region}</p>
                   </TD>
                   <TD>
-                    <Link href={`/orders/${o.id}`} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
+                    <Link href={`/orders/${o.id}`} onClick={(e) => e.stopPropagation()} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
                       {o.id}
                     </Link>
                     <p className="text-caption">{vehicleName(o)}</p>
@@ -174,9 +181,9 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                   <TD align="right" className="font-medium text-ink-800">
                     {moneyExact(total(o))}
                   </TD>
-                  <TD align="right">{moneyExact(o.invoice?.balance ?? total(o))}</TD>
                   <TD><StatusBadge order={o} /></TD>
                   <PeopleCells db={db} created={createdOf(o)} />
+                  <TimeCell at={o.updatedAt} />
                   <TD align="right">
                     {isFinance && o.stage === "awaiting_payment" && statusOf(o).key === "invoice_pending" && o.paymentStatus !== "held" ? (
                       <Link href={`/queue/${o.id}/invoice`} className={buttonClasses("primary", "sm")}>
@@ -200,8 +207,8 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                         </Button>
                       </div>
                     ) : (
-                      // Admin (read-only oversight): open the order (Updated by shows when it last changed).
-                      <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
+                      // Admin (read-only oversight): the PO / invoice's own details page.
+                      <Link href={`/invoices/${o.id}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
                         View <ArrowRight className="size-3.5" />
                       </Link>
                     )}

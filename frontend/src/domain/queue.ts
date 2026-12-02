@@ -213,6 +213,3 @@ export function approvalGroupOf(db: Database, orderId: string): ApprovalGroup | 
 
 /** The Checker's Approvals menu: Pending approvals and Approved. */
 export const checkerApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id === "pending" || g.id === "approved");
-
-/** Admin's Approvals tabs: the Checker's two, plus Not approved so declined requests stay visible. */
-export const adminApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id !== "all");

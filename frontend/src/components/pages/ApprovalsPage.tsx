@@ -7,25 +7,22 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, BadgeCheck, CircleCheck, ListChecks, ShieldCheck, Timer } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
+import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
-import { StatCard } from "@/components/dashboard/StatCard";
-import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ApprovalKindBadge, PaymentBadge, StatusBadge } from "@/components/domain/badges";
-import { blockingExceptions } from "@/domain/workflow";
-import { adminApprovalGroups, checkerApprovalGroups, queueFor, queueStageLabel, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
+import { CheckerRequestBadge } from "@/components/domain/badges";
+import { statusOf } from "@/domain/workflow";
+import { checkerApprovalGroups, currentTab, ORDER_TABS, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
 import { userName, vehicleName } from "@/domain/selectors";
-import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
-import { age, relative } from "@/lib/format";
+import { PeopleCells, PeopleHeads, PersonCell, TimeCell, type PeopleColumns } from "@/components/domain/PeopleCells";
 import type { SessionUser } from "@/types/auth";
-import type { Approval, Database } from "@/types/domain";
+import type { Approval, Database, Order } from "@/types/domain";
 
 /** Created by / Created at: the row itself — who asked for it, and when. */
 function approvalPeople(a: Approval): PeopleColumns {
@@ -40,17 +37,15 @@ export function ApprovalsPage() {
 }
 
 /**
- * Approvals — the checker's work queue, one page per group (sidebar › Approvals ›
- * Pending approvals · Approved; Admin also has Not approved). /approvals on its own opens
- * Pending approvals. Counts come from the same `approvalGroups` the sidebar uses, so
- * both move live the moment a request is raised or decided — in any tab or browser.
+ * Approvals — the Checker's work queue, one page per group (sidebar › Approvals ›
+ * Pending approvals · Approved). /approvals on its own opens Pending approvals.
+ * Counts come from the same `approvalGroups` the sidebar uses, so both move live the
+ * moment a request is raised or decided — in any tab or browser.
  * Decisions are taken on the request's page (/approvals/AH-…), like the queue's steps.
  */
 function ApprovalsView({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
-  // The Checker has Pending approvals and Approved; Admin's overview keeps All too.
-  const isChecker = can(user.role, "approvals.decide");
-  const groups = useMemo(() => (isChecker ? checkerApprovalGroups(db) : adminApprovalGroups(db)), [db, isChecker]);
+  const groups = useMemo(() => checkerApprovalGroups(db), [db]);
   const groupId = useSearchParams().get("group");
   const group = groups.find((g) => g.id === groupId);
   const fallback: ApprovalGroupId = "pending";
@@ -59,20 +54,15 @@ function ApprovalsView({ db, user }: { db: Database; user: SessionUser }) {
   }, [group, fallback, router]);
   if (!group) return null;
   // Remount per group so search and paging start fresh.
-  return <GroupTable key={group.id} db={db} user={user} group={group} groups={groups} />;
+  return <GroupTable key={group.id} db={db} user={user} group={group} />;
 }
 
-function GroupTable({ db, user, group: g, groups }: { db: Database; user: SessionUser; group: ApprovalGroup; groups: ApprovalGroup[] }) {
+function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; group: ApprovalGroup }) {
   const router = usePortalRouter();
   const live = useRecentlyChanged();
-  const now = useNow();
   const [q, setQ] = useState("");
-  const isChecker = can(user.role, "approvals.decide");
-  // The checker works on the request's page; admin (read-only) opens the order.
-  const hrefOf = (a: Approval) => (isChecker ? `/approvals/${a.orderId}` : `/orders/${a.orderId}`);
+  const hrefOf = (a: Approval) => `/approvals/${a.orderId}`;
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
-  // Stage names follow the viewer's own work queue.
-  const queueGroups = useMemo(() => queueFor(db, user.role), [db, user.role]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -83,58 +73,26 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
     });
   }, [db, g, q]);
   const paged = usePaged(rows);
-  // Pending: the order's stage and who asked, instead of the checks and the request status.
-  const stageView = g.id === "pending";
-  // Approved: no Checks column (the decision and who made it are what matter there).
-  const showChecks = !stageView && g.id !== "approved";
-
-  const decidedLabel = (a: Approval) =>
-    a.kind === "stock_check"
-      ? a.status === "approved"
-        ? "Found"
-        : "Not found"
-      : a.kind === "inspection"
-        ? a.status === "approved"
-          ? "Passed"
-          : "Failed"
-        : a.status === "approved"
-          ? "Approved"
-          : a.kind === "release"
-            ? "On hold"
-            : "Returned";
-
-  // Admin has no Approvals groups in the sidebar: oversight figures and a group switch here instead.
-  const pending = groups.find((x) => x.id === "pending")?.approvals ?? [];
-  const decided = db.approvals.filter((a) => a.decidedAt);
-  const recent = decided.filter((a) => now - Date.parse(a.decidedAt!) < 30 * 86_400_000);
-  const approvalRate = recent.length ? `${Math.round((recent.filter((a) => a.status === "approved").length / recent.length) * 100)}%` : "—";
-  const avgHrs = decided.length
-    ? (decided.reduce((s, a) => s + (Date.parse(a.decidedAt!) - Date.parse(a.requestedAt)), 0) / decided.length / 3_600_000).toFixed(1)
-    : null;
+  // Approved: who raised and who approved it, and where the vehicle is now.
+  const approvedView = g.id === "approved";
+  /** The order's lifecycle step now (Order · Pricing & PO · Payment · Release request · Clearance · Release), status as caption. */
+  const stageOf = (o: Order) => {
+    const st = statusOf(o);
+    return (
+      <div className="whitespace-nowrap">
+        <Badge variant={o.stage === "released" ? "success" : "info"} dot>
+          {ORDER_TABS[currentTab(ORDER_TABS, o)].label}
+        </Badge>
+        <p className="text-caption mt-1">{st.label}</p>
+      </div>
+    );
+  };
 
   return (
     <>
-      <PageIntro title={isChecker ? g.title : "Approvals"} actions={<DatasetSwitch />} />
-
-      {!isChecker && (
-        <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatCard label="Oldest waiting" value={pending.length ? age(Math.max(...pending.map((a) => now - Date.parse(a.requestedAt)))) : "—"} icon={<BadgeCheck />} tone="brand" />
-          <StatCard label="Approval rate · 30 days" value={approvalRate} icon={<CircleCheck />} tone="sage" />
-          <StatCard label="Decided · 7 days" value={decided.filter((a) => now - Date.parse(a.decidedAt!) < 7 * 86_400_000).length} icon={<ListChecks />} tone="neutral" />
-          <StatCard label="Avg. decision time" value={avgHrs ? `${avgHrs}h` : "—"} icon={<Timer />} tone="neutral" />
-        </div>
-      )}
+      <PageIntro title={g.title} actions={<DatasetSwitch />} />
 
       <TableCard
-        tabs={
-          isChecker ? undefined : (
-            <StatusTabs
-              value={g.id}
-              onChange={(v) => router.replace(`/approvals?group=${v}`)}
-              items={groups.map((x) => ({ value: x.id, label: x.label, count: x.approvals.length }))}
-            />
-          )
-        }
         toolbar={
           <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             {/* One plain label instead of filter pills — the sidebar groups already split Approvals. */}
@@ -157,97 +115,49 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
         footer={rows.length === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="requests" />}
       >
         {rows.length === 0 ? (
-          <EmptyState icon={<ShieldCheck />} title="All clear" description={q ? "Nothing matches your search." : isChecker ? g.hint : g.id === "pending" ? "No requests waiting for the Checker's decision." : "Nothing here yet."} />
+          <EmptyState icon={<ShieldCheck />} title="All clear" description={q ? "Nothing matches your search." : g.hint} />
         ) : (
           <Table>
             <THead>
               <tr>
-                <TH>Request</TH>
                 <TH>Order</TH>
-                {stageView && <TH>Stage</TH>}
-                <PeopleHeads />
-                {showChecks && <TH>Checks</TH>}
-                {!stageView && <TH>Status</TH>}
+                <TH>Clearance type</TH>
+                {approvedView ? (
+                  <>
+                    <TH>Raised by</TH>
+                    <TH>Approved by</TH>
+                    <TH>Approved at</TH>
+                    <TH>Stage</TH>
+                  </>
+                ) : (
+                  <PeopleHeads />
+                )}
                 <TH align="right" />
               </tr>
             </THead>
             <TBody>
               {paged.items.map((a) => {
                 const o = orderOf(a.orderId);
-                const blockers = o ? blockingExceptions(db, o.id).length : 0;
                 const waiting = a.status === "pending";
-                const yours = waiting && isChecker;
                 return (
                   <TR key={a.id} interactive highlight={live.has(a.orderId)} onClick={() => router.push(hrefOf(a))} className={cn("group", !waiting && "opacity-90")}>
-                    <TD>
-                      <ApprovalKindBadge kind={a.kind} />
-                    </TD>
                     <TD>
                       <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
                       <p className="text-caption">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
                     </TD>
-                    {stageView && (
-                      <TD>
-                        {o ? (
-                          <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
-                        ) : (
-                          <span className="text-ink-300">—</span>
-                        )}
-                      </TD>
-                    )}
-                    <PeopleCells db={db} {...approvalPeople(a)} />
-                    {showChecks && (
                     <TD>
-                      {a.kind === "release" && o ? (
-                        <div className="max-w-[300px]">
-                          <div className="flex flex-wrap gap-1.5">
-                            <PaymentBadge status={o.paymentStatus} />
-                            {blockers > 0 ? <Badge variant="danger">{blockers} blocking</Badge> : <Badge variant="success">No blockers</Badge>}
-                          </div>
-                          {a.status === "rejected" && a.reason && <p className="text-caption mt-1 line-clamp-2">On hold: {a.reason}</p>}
-                          {a.requestNote && <p className="text-caption mt-1 line-clamp-2">{a.requestNote}</p>}
-                        </div>
-                      ) : (a.kind === "stock_check" || a.kind === "inspection") && o ? (
-                        <div className="text-[12.5px] text-ink-600">
-                          <span className="font-mono text-[12px] text-ink-700">{o.vehicle.vin}</span>
-                          <p className="text-caption">
-                            {o.voyage.vessel} · {o.voyage.arrivedAt ? `landed ${o.voyage.destinationPort}` : `ETA ${o.voyage.destinationPort}`}
-                          </p>
-                          {a.kind === "inspection" && <p className="text-caption">Marked highest risk</p>}
-                          {a.reason && <p className="text-caption line-clamp-2">{a.reason}</p>}
-                        </div>
-                      ) : (
-                        <ul className="max-w-[300px] space-y-0.5 text-[12.5px]">
-                          {(a.changes ?? []).map((c) => (
-                            <li key={c.field} className="truncate">
-                              <span className="text-ink-500">{c.label}:</span> <span className="text-ink-400 line-through">{c.before || "—"}</span> → <span className="text-ink-800">{c.after || "—"}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                      {/* The Checker's stage — same pill as the dashboard's "Needs your action". */}
+                      <CheckerRequestBadge kind={a.kind} />
                     </TD>
-                    )}
-                    {!stageView && (
-                    <TD>
-                      {waiting ? (
-                        <div>
-                          <Badge variant="warning" dot pulse>
-                            Pending
-                          </Badge>
-                          <p className={cn("mt-1 text-[11.5px]", yours ? "font-medium text-brand-700" : "text-ink-400")}>{yours ? "Your decision" : "With the Checker"}</p>
-                        </div>
-                      ) : (
-                        <div>
-                          <Badge variant={a.status === "approved" ? "success" : "danger"} dot>
-                            {decidedLabel(a)}
-                          </Badge>
-                          <p className="text-caption mt-1">
-                            {a.decidedBy === user.id ? "by you" : `by ${userName(db, a.decidedBy!)}`}
-                            {a.decidedAt ? ` · ${relative(a.decidedAt)}` : ""}
-                          </p>
-                        </div>
-                      )}
-                    </TD>
+                    {approvedView ? (
+                      <>
+                        <PersonCell db={db} id={a.requestedBy} />
+                        <PersonCell db={db} id={a.decidedBy} sub={a.decidedBy === user.id ? "You" : undefined} />
+                        <TimeCell at={a.decidedAt} />
+                        <TD>{o ? stageOf(o) : <span className="text-ink-300">—</span>}</TD>
+                      </>
+                    ) : (
+                      <PeopleCells db={db} {...approvalPeople(a)} />
                     )}
                     <TD align="right">
                       <Link
@@ -255,7 +165,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap text-brand-600 hover:text-brand-700"
                       >
-                        {yours ? "Review" : "View"} <ArrowRight className="size-3.5" />
+                        {waiting ? "Review" : "View"} <ArrowRight className="size-3.5" />
                       </Link>
                     </TD>
                   </TR>

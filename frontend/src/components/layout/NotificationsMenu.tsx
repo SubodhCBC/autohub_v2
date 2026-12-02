@@ -47,7 +47,7 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
             title: `${APPROVAL_LABEL[a.kind]} waiting for approval`,
             detail: `${a.orderId} · ${o ? vehicleName(o) : ""} · ${userName(db, a.requestedBy)}`,
             at: a.requestedAt,
-            href: user.role === "checker" ? `/approvals/${a.orderId}` : "/approvals",
+            href: user.role === "checker" ? `/approvals/${a.orderId}` : `/orders/${a.orderId}`,
           };
         }),
     );

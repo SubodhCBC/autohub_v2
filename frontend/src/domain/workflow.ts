@@ -394,8 +394,12 @@ export function runAction(
   };
   const decide = (kind: Approval["kind"], status: "approved" | "rejected") => {
     const a = draft.approvals.find((x) => x.orderId === orderId && x.kind === kind && x.status === "pending");
-    if (a) Object.assign(a, { status, decidedBy: actor.id, decidedAt: now, reason: payload.reason?.trim() || undefined });
+    const files = payload.attachments?.length ? payload.attachments : undefined;
+    if (a) Object.assign(a, { status, decidedBy: actor.id, decidedAt: now, reason: payload.reason?.trim() || undefined, ...(files ? { attachments: files } : {}) });
+    // Files attached to the decision stay with the order's documents too.
+    if (files) order.evidence = [...(order.evidence ?? []), ...files.map((f) => ({ id: uid("evd"), kind: "other" as const, fileName: f.fileName, sizeKb: f.sizeKb, ...(f.mime ? { mime: f.mime } : {}), at: now, by: actor.id }))];
   };
+  const filesNote = () => (payload.attachments?.length ? ` · ${payload.attachments.length} file${payload.attachments.length === 1 ? "" : "s"} attached (${payload.attachments.map((f) => f.fileName).join(", ")})` : "");
   const requestRelease = () =>
     draft.approvals.unshift({ id: uid("apr"), orderId, kind: "release", requestedBy: actor.id, requestedAt: now, status: "pending", requestNote: payload.reason?.trim() || undefined });
   /** Save the acting role's own after-creation fields (shipping or inspection) from the payload, with provenance. */
@@ -530,6 +534,7 @@ export function runAction(
       decide("release", "approved");
       move("cleared");
       notify(draft, orderId, "Employee team", "in_app", `${order.id} cleared — release the vehicle`);
+      detail = `${payload.reason?.trim() || vehicle}${filesNote()}`;
       break;
     case "hold_release": {
       const reason = payload.reason!.trim();
@@ -603,7 +608,7 @@ export function runAction(
         });
       }
       notify(draft, orderId, "Employee team", "in_app", `${order.id} inspection ${passed ? "passed" : `failed — ${note}`}`);
-      detail = passed ? `Passed${note ? ` · ${note}` : ""}` : `Failed · ${note} · blocking exception sent to the employee`;
+      detail = (passed ? `Passed${note ? ` · ${note}` : ""}` : `Failed · ${note} · blocking exception sent to the employee`) + filesNote();
       break;
     }
     case "mark_high_risk": {

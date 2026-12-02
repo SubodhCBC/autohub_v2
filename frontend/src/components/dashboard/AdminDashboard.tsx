@@ -13,7 +13,6 @@ import {
   BadgeCheck,
   ChartColumn,
   CircleCheck,
-  CirclePause,
   Check,
   CircleDollarSign,
   ClipboardList,
@@ -91,12 +90,17 @@ const PAY = [
   { key: "cleared", label: "Payment cleared", color: "#12b76a", icon: CircleCheck },
   { key: "completed", label: "Payment Completed", color: "#0ea5e9", icon: BadgeCheck },
   { key: "awaiting", label: "Awaiting payment", color: "#f59e0b", icon: Clock },
-  { key: "held", label: "Payment on hold", color: "#e5271a", icon: CirclePause },
 ] as const;
 
 /** Orders with a PO, not yet released, split by payment state. */
 function PaymentPosition({ db }: { db: Database }) {
-  const pay = paymentPosition(db);
+  const pos = paymentPosition(db);
+  // No separate "on hold" row: a held balance is still owed, so it counts as awaiting payment here.
+  const pay = {
+    ...pos,
+    awaiting: pos.awaiting + pos.held,
+    count: { ...pos.count, awaiting: pos.count.awaiting + pos.count.held },
+  };
   return (
     <section className={cn(cardSurface, "flex flex-col")}>
       <CardTitle
@@ -284,10 +288,7 @@ function AwaitingApproval({ items }: { items: PendingApproval[] }) {
 
       {items.length > ROWS && (
         <div className="mt-auto border-t border-line px-5 py-3 text-[12.5px] text-ink-500">
-          Showing {ROWS} of {items.length} ·{" "}
-          <Link href="/approvals?group=pending" className="font-semibold text-ink-700 hover:text-brand-600">
-            see all
-          </Link>
+          Showing {ROWS} of {items.length}
         </div>
       )}
     </section>
@@ -339,7 +340,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="neutral" href="/orders" />
-        <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/invoices" />
+        <StatCard label="Awaiting Payment" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/invoices" />
         <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
         <StatCard label="Released · 30 days" value={k.released.value} icon={<Truck />} tone="sage" href="/orders?stage=released" />
       </div>

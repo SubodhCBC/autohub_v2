@@ -49,7 +49,6 @@ export const NAVIGATION: NavSection[] = [
       // The checker works from Approvals (Pending approvals · Approved), like the other roles' work queue.
       { label: "Orders", href: "/orders", icon: ClipboardList, roles: ["admin", "employee", "finance"] },
       { label: "Exceptions", href: "/exceptions", icon: TriangleAlert, roles: ALL, badge: "exceptions" },
-      { label: "Approvals", href: "/approvals", icon: BadgeCheck, roles: ["admin"], badge: "approvals" },
     ],
   },
   {

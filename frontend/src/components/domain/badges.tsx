@@ -87,6 +87,23 @@ export const APPROVAL_LABEL: Record<ApprovalKind, string> = {
   inspection: "Inspection",
 };
 
+/** What the Checker is asked to do — the status pill on the Checker's "Needs your action" list. */
+const CHECKER_REQUEST: Record<ApprovalKind, [string, BadgeVariant]> = {
+  inspection: ["High Risk", "danger"],
+  release: ["Release approval", "violet"],
+  order_change: ["Order change", "neutral"],
+  stock_check: ["Stock check", "neutral"],
+};
+
+export function CheckerRequestBadge({ kind }: { kind: ApprovalKind }) {
+  const [label, v] = CHECKER_REQUEST[kind];
+  return (
+    <Badge variant={v} dot>
+      {label}
+    </Badge>
+  );
+}
+
 export function ApprovalKindBadge({ kind }: { kind: ApprovalKind }) {
   return <Badge variant={kind === "release" ? "violet" : "neutral"}>{APPROVAL_LABEL[kind]}</Badge>;
 }

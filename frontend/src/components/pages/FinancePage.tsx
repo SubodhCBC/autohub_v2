@@ -111,7 +111,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
 
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label="Awaiting payment" value={groups.awaiting.length} icon={<ReceiptText />} tone="neutral" />
-        <StatCard label="Awaiting Payment" value={moneyCompact(unpaidValue(db))} icon={<CircleDollarSign />} tone="amber" />
+        <StatCard label="Amount awaiting" value={moneyCompact(unpaidValue(db))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="Paid · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
       </div>
 

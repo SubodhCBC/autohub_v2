@@ -14,7 +14,6 @@ import {
   Mail,
   MailCheck,
   MapPin,
-  Minus,
   Pencil,
   Phone,
   RotateCcw,
@@ -25,7 +24,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
-import { PageIntro, Panel, TableCard, TableSearch } from "@/components/layout/PageSection";
+import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
@@ -707,7 +706,7 @@ const ROLE_TONE: Record<Role, { chip: string; ring: string }> = {
 
 /**
  * Users & roles › Roles: one card per role — who holds it, what they can do in the workflow and
- * which areas they can open (read straight from ACTIONS and domain/permissions) — then the full matrix.
+ * which areas they can open (read straight from ACTIONS and domain/permissions).
  */
 function RolesTab({ db }: { db: Database }) {
   return (
@@ -793,93 +792,6 @@ function RolesTab({ db }: { db: Database }) {
             </section>
           );
         })}
-      </div>
-
-      {/* Permission matrix — workflow actions and area access side by side */}
-        <Panel title="Permissions" flush>
-          <div className="grid grid-cols-1 divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-            <PermissionMatrix
-              heading="Workflow actions"
-              firstColumn="Action"
-              roles={["employee", "finance", "checker"]}
-              rows={Object.entries(ACTIONS)
-                .filter(([id]) => !id.startsWith("reject_") && id !== "hold_payment")
-                .map(([id, rule]) => ({ key: id, label: DOING[id] ?? rule.label, allowed: (r: Role) => rule.roles.includes(r) }))}
-            />
-            <PermissionMatrix
-              heading="Area access"
-              firstColumn="Area"
-              roles={["admin", "employee", "finance", "checker"]}
-              rows={AREA_ROWS.map(([label, permission]) => ({ key: permission, label, allowed: (r: Role) => can(r, permission) }))}
-            />
-          </div>
-          <p className="text-caption border-t border-line bg-slate-50/50 px-5 py-3 sm:px-6">Admins configure the workspace but don&apos;t take workflow actions or approvals.</p>
-        </Panel>
-    </div>
-  );
-}
-
-const ROLE_DOT: Record<Role, string> = {
-  admin: "bg-ink-700",
-  employee: "bg-sky-500",
-  finance: "bg-amber-500",
-  checker: "bg-violet-500",
-};
-
-/** One half of the permissions card: a role × capability grid with tick / dash cells. */
-function PermissionMatrix({
-  heading,
-  firstColumn,
-  roles,
-  rows,
-}: {
-  heading: string;
-  firstColumn: string;
-  roles: Role[];
-  rows: { key: string; label: string; allowed: (r: Role) => boolean }[];
-}) {
-  return (
-    <div className="min-w-0">
-      <div className="flex items-center justify-between px-5 pt-5 pb-3 sm:px-6">
-        <h4 className="text-[13.5px] font-semibold text-ink-900">{heading}</h4>
-        <span className="text-caption">{rows.length} rules</span>
-      </div>
-      <div className="scrollbar-thin overflow-x-auto pb-2">
-        <table className="w-full min-w-[440px] text-[13px]">
-          <thead>
-            <tr className="border-y border-line bg-slate-50/70">
-              <th className="text-overline px-5 py-2.5 text-left text-ink-400 sm:px-6">{firstColumn}</th>
-              {roles.map((r) => (
-                <th key={r} className="px-2 py-2.5 text-center">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.06em] text-ink-500 uppercase">
-                    <span className={cn("size-1.5 rounded-full", ROLE_DOT[r])} aria-hidden />
-                    {ROLE_LABELS[r]}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((row) => (
-              <tr key={row.key} className="transition-colors hover:bg-slate-50/60">
-                <td className="px-5 py-3 font-medium text-ink-700 sm:px-6">{row.label}</td>
-                {roles.map((r) => (
-                  <td key={r} className="px-2 py-3 text-center">
-                    {row.allowed(r) ? (
-                      <span className="mx-auto flex size-6 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-1 ring-sage-100 ring-inset">
-                        <Check className="size-3.5" strokeWidth={2.75} aria-label="Allowed" />
-                      </span>
-                    ) : (
-                      <span className="mx-auto flex size-6 items-center justify-center rounded-full text-slate-300">
-                        <Minus className="size-3.5" aria-label="Not allowed" />
-                      </span>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
     </div>
   );

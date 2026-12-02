@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { APPROVAL_LABEL } from "@/components/domain/badges";
 import { cardSurface } from "@/lib/surfaces";
 import Link from "@/components/layout/PortalLink";
@@ -226,7 +227,9 @@ function OverdueCollections({ db }: { db: Database }) {
 /** Sign-offs waiting on the maker-checker, oldest first. */
 function AwaitingApproval({ items }: { items: PendingApproval[] }) {
   const now = useNow();
-  const shown = items.slice(0, ROWS);
+  // Admin has no Approvals page, so the full list opens here rather than behind a "see all" link.
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, ROWS);
 
   return (
     <section id="attention" className={cn(cardSurface, "flex h-full scroll-mt-24 flex-col")}>
@@ -288,7 +291,10 @@ function AwaitingApproval({ items }: { items: PendingApproval[] }) {
 
       {items.length > ROWS && (
         <div className="mt-auto border-t border-line px-5 py-3 text-[12.5px] text-ink-500">
-          Showing {ROWS} of {items.length}
+          {all ? `Showing all ${items.length}` : `Showing ${ROWS} of ${items.length}`} ·{" "}
+          <button type="button" onClick={() => setAll((v) => !v)} className="font-semibold text-ink-700 hover:text-brand-600">
+            {all ? "show less" : "see all"}
+          </button>
         </div>
       )}
     </section>

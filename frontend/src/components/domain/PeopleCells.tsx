@@ -5,31 +5,25 @@ import { dateTime, relative } from "@/lib/format";
 import type { Database } from "@/types/domain";
 
 /**
- * The people & time columns every order / request table shares:
- * Created by · Requested by · Updated by · Created at · Requested at.
+ * The people & time columns every order / request table shares: Created by · Created at.
+ * For an order row that is the order's creator; for a request or exception row, whoever raised it.
  */
-export type PeopleColumns = { created: ByAt; requested?: ByAt; updated: ByAt };
+export type PeopleColumns = { created: ByAt };
 
 export function PeopleHeads() {
   return (
     <>
       <TH>Created by</TH>
-      <TH>Requested by</TH>
-      <TH>Updated by</TH>
       <TH>Created at</TH>
-      <TH>Requested at</TH>
     </>
   );
 }
 
-export function PeopleCells({ db, created, requested, updated }: PeopleColumns & { db: Database }) {
+export function PeopleCells({ db, created }: PeopleColumns & { db: Database }) {
   return (
     <>
       <PersonCell db={db} id={created.by} />
-      <PersonCell db={db} id={requested?.by} />
-      <PersonCell db={db} id={updated.by} sub={relative(updated.at)} />
       <TimeCell at={created.at} />
-      <TimeCell at={requested?.at} />
     </>
   );
 }

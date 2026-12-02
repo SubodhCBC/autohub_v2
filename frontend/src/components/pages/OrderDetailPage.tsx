@@ -10,9 +10,14 @@ import { useState, type ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight,
+  CalendarDays,
+  ChevronDown,
+  History,
+  Layers,
+  Lock,
   ClipboardList,
   ShieldCheck,
   BadgeCheck,
@@ -38,7 +43,7 @@ import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
+import { Button, buttonClasses, Field, Input, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
@@ -46,7 +51,7 @@ import { toast } from "@/components/ui/Toast";
 import { ApprovalKindBadge, EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
 import { OrderProgress, OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
-import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, tabStep, type QueueGroup } from "@/domain/queue";
+import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tabStep, type QueueGroup } from "@/domain/queue";
 import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, type EditStepField } from "@/domain/orders";
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
@@ -54,9 +59,10 @@ import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockChec
 import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
-import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
+import { employeeIdOf, requestedOf, updatedOf, userName, vehicleName } from "@/domain/selectors";
+import { Avatar } from "@/components/ui/Avatar";
 import { date, dateTime, money, moneyExact, relative } from "@/lib/format";
-import { ROLE_LABELS, type SessionUser } from "@/types/auth";
+import { ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
 import type { Approval, Database, Order, OrderException, Provenance } from "@/types/domain";
 import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
@@ -149,8 +155,8 @@ export function OrderDetailPage({ mode = "view" }: { mode?: "view" | "work" }) {
       </Card>
     );
   }
-  // Admin is view only: a read-only overview — no step tabs, buttons, menus, edits or Raise exception.
-  if (user.role === "admin") return <AdminOrderView db={db} order={order} />;
+  // /orders/AH-… (every role) and Admin everywhere: the read-only overview — hero card, timeline & logs, details by stage.
+  if (mode === "view" || user.role === "admin") return <OrderOverview db={db} user={user} order={order} />;
   return <OrderView db={db} user={user} order={order} run={run} work={mode === "work"} />;
 }
 
@@ -396,7 +402,8 @@ const STEP_CARD_ICON: Partial<Record<OrderFieldSection, ReactNode>> = { customer
  * Order tab: the Create order fields as three cards — Buyer · Vehicle · Shipping — with the same
  * groups, labels and order as Create order and Edit order (one list: EDIT_STEPS + STEP_GROUPS).
  */
-function OrderFieldsCards({ db, order: o, filledOnly }: { db: Database; order: Order; filledOnly?: boolean }) {
+/** One Create order step's fields (Buyer, Vehicle or Shipping) as spec groups — inside a card or an accordion. */
+function StepFieldsBody({ db, order: o, step, filledOnly, columns }: { db: Database; order: Order; step: (typeof EDIT_STEPS)[number]; filledOnly?: boolean; columns?: boolean }) {
   const show = (f: EditStepField) => {
     const raw = f.get(o).trim();
     if (!raw) return <span className="text-ink-300">—</span>;
@@ -405,37 +412,50 @@ function OrderFieldsCards({ db, order: o, filledOnly }: { db: Database; order: O
     if (f.type === "number" && f.column.key !== "year" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString("en-NZ");
     return raw;
   };
-  const action: Partial<Record<OrderFieldSection, ReactNode>> = {
-    customer: <Badge variant="neutral">{o.customer.type === "dealer" ? "Dealer" : "Private buyer"}</Badge>,
-    freight: o.voyage.arrivedAt ? <Badge variant="success">Landed</Badge> : <Badge variant="violet">At sea</Badge>,
-  };
+  return (
+    <div className={cn(columns ? "grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2" : "space-y-4")}>
+      {groupFields(step.section, filledOnly ? step.fields.filter((f) => f.get(o).trim()) : step.fields, (f) => f.column.key).map((g) => (
+        // No heading when the group is named like its card (Buyer › Buyer).
+        <SpecGroup key={g.title} title={g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
+          {g.fields.map((f) => (
+            <Spec
+              dense
+              key={f.key}
+              label={f.label}
+              value={show(f)}
+              mono={f.column.key === "vin" || f.column.key === "voyage_no" || f.column.key === "booking_no"}
+              prov={f.key.startsWith("record.") ? undefined : provenanceOf(o, f.key)}
+              db={db}
+              createdAt={o.createdAt}
+            />
+          ))}
+          {/* Worked out from the price — not entered, so shown under it. */}
+          {g.title === "Price" && <Spec dense label="Customs value (NZD)" value={<span className="font-semibold">{money(o.vehicle.valueNzd)}</span>} prov={provenanceOf(o, "vehicle.valueNzd")} db={db} createdAt={o.createdAt} />}
+          {g.title === "Route & dates" && <Spec dense label="Arrival" value={o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span>} prov={provenanceOf(o, "voyage.arrivedAt")} db={db} createdAt={o.createdAt} />}
+        </SpecGroup>
+      ))}
+      {step.section === "freight" && db.settings.integrations.hubnet !== "disabled" && <p className="text-[12px] font-medium text-sage-700">Hubnet: vessel, voyage and chassis match</p>}
+    </div>
+  );
+}
+
+/** Buyer / Vehicle / Shipping tags: dealer or private, landed or at sea. */
+function stepTag(o: Order, section: OrderFieldSection): ReactNode {
+  if (section === "customer") return <Badge variant="neutral">{o.customer.type === "dealer" ? "Dealer" : "Private buyer"}</Badge>;
+  if (section === "freight") return o.voyage.arrivedAt ? <Badge variant="success">Landed</Badge> : <Badge variant="violet">At sea</Badge>;
+  return undefined;
+}
+
+/**
+ * Order tab: the Create order fields as three cards — Buyer · Vehicle · Shipping — with the same
+ * groups, labels and order as Create order and Edit order (one list: EDIT_STEPS + STEP_GROUPS).
+ */
+function OrderFieldsCards({ db, order: o, filledOnly }: { db: Database; order: Order; filledOnly?: boolean }) {
   return (
     <>
       {EDIT_STEPS.map((step) => (
-        <InfoCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]} action={action[step.section]}>
-          <div className="space-y-4">
-            {groupFields(step.section, filledOnly ? step.fields.filter((f) => f.get(o).trim()) : step.fields, (f) => f.column.key).map((g) => (
-              // No heading when the group is named like its card (Buyer › Buyer).
-              <SpecGroup key={g.title} title={g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
-                {g.fields.map((f) => (
-                  <Spec
-                    dense
-                    key={f.key}
-                    label={f.label}
-                    value={show(f)}
-                    mono={f.column.key === "vin" || f.column.key === "voyage_no" || f.column.key === "booking_no"}
-                    prov={f.key.startsWith("record.") ? undefined : provenanceOf(o, f.key)}
-                    db={db}
-                    createdAt={o.createdAt}
-                  />
-                ))}
-                {/* Worked out from the price — not entered, so shown under it. */}
-                {g.title === "Price" && <Spec dense label="Customs value (NZD)" value={<span className="font-semibold">{money(o.vehicle.valueNzd)}</span>} prov={provenanceOf(o, "vehicle.valueNzd")} db={db} createdAt={o.createdAt} />}
-                {g.title === "Route & dates" && <Spec dense label="Arrival" value={o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span>} prov={provenanceOf(o, "voyage.arrivedAt")} db={db} createdAt={o.createdAt} />}
-              </SpecGroup>
-            ))}
-            {step.section === "freight" && db.settings.integrations.hubnet !== "disabled" && <p className="text-[12px] font-medium text-sage-700">Hubnet: vessel, voyage and chassis match</p>}
-          </div>
+        <InfoCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]} action={stepTag(o, step.section)}>
+          <StepFieldsBody db={db} order={o} step={step} filledOnly={filledOnly} />
         </InfoCard>
       ))}
     </>
@@ -443,18 +463,19 @@ function OrderFieldsCards({ db, order: o, filledOnly }: { db: Database; order: O
 }
 
 /** Source-record fields filled after creation (system refs, logistics, inspection…). Hidden when there are none. */
-function RecordCard({ record }: { record?: Record<string, string> }) {
-  if (!record || !Object.keys(record).length) return null;
-  const groups = RECORD_SECTIONS.map((sec) => ({
+function recordGroups(record?: Record<string, string>) {
+  if (!record || !Object.keys(record).length) return [];
+  return RECORD_SECTIONS.map((sec) => ({
     sec,
     fields: ORDER_FIELDS.filter((f) => f.section === sec && !CREATE_KEYS.has(f.key) && record[columnOf(f)]).map((f) => ({
       label: f.label,
       value: f.options?.find((o) => o.value === record[columnOf(f)])?.label ?? record[columnOf(f)],
     })),
   })).filter((g) => g.fields.length);
-  if (!groups.length) return null;
+}
+
+function RecordBody({ groups }: { groups: ReturnType<typeof recordGroups> }) {
   return (
-    <InfoCard className="lg:col-span-3" icon={<ClipboardList />} title="Added after creation">
       <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
         {groups.map((g) => (
           <SpecGroup key={g.sec} title={SECTION_LABEL[g.sec]}>
@@ -464,6 +485,15 @@ function RecordCard({ record }: { record?: Record<string, string> }) {
           </SpecGroup>
         ))}
       </div>
+  );
+}
+
+function RecordCard({ record }: { record?: Record<string, string> }) {
+  const groups = recordGroups(record);
+  if (!groups.length) return null;
+  return (
+    <InfoCard className="lg:col-span-3" icon={<ClipboardList />} title="Added after creation">
+      <RecordBody groups={groups} />
     </InfoCard>
   );
 }
@@ -906,35 +936,6 @@ function OrderStory({ db, order: o, fileInline, className = "mt-5" }: { db: Data
         ))}
       </ol>
     </section>
-  );
-}
-
-/**
- * Admin › order page: a read-only overview, top to bottom — the order card (status, whose turn it
- * is, progress and key facts), the order journey, requests & exceptions, then the full order file.
- * No step tabs, buttons or menus: Admin oversees, the teams act.
- */
-function AdminOrderView({ db, order: o }: { db: Database; order: Order }) {
-  const st = statusOf(o);
-  const stage = ORDER_TABS[currentTab(ORDER_TABS, o)];
-  const blocked = blockingExceptions(db, o.id).length > 0;
-  const turn = st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <BackLink href="/orders" className="mb-0">
-          Orders
-        </BackLink>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[12px] font-semibold text-ink-600 ring-1 ring-slate-200 ring-inset">View only</span>
-      </div>
-      <QueueOrderCard db={db} wide group={{ label: stage.label }} order={o} turn={turn} mine={false} blocked={blocked} />
-      <OrderStory db={db} order={o} fileInline className="mt-0" />
-      <RequestCard wide db={db} order={o} />
-      {/* The order file: order details, pricing & PO, payment and release — each its own card. */}
-      <div className="[&>div]:space-y-5">
-        <OrderFile db={db} order={o} asCards />
-      </div>
-    </motion.div>
   );
 }
 
@@ -1533,5 +1534,559 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         </Field>
       </Modal>
     </motion.div>
+  );
+}
+
+/* ------------------------------------------------------------------
+ * Order overview (/orders/AH-…, and Admin everywhere): read-only, for every role.
+ *   Hero card — the order, its stage for this role, whose turn it is, the lifecycle and the people.
+ *   Below, one row: Timeline / Logs on the left, the details by stage as an accordion on the right.
+ * Stages follow ORDER_TABS: reached ones open, the current one (and this role's own) starts expanded,
+ * later ones stay locked until the order gets there.
+ * ------------------------------------------------------------------ */
+
+type TabId = (typeof ORDER_TABS)[number]["id"];
+type SectionState = "done" | "current" | "upcoming" | "skipped";
+
+const STATE_CHIP: Record<SectionState, { label: string; cls: string }> = {
+  done: { label: "Done", cls: "bg-sage-50 text-sage-700 ring-sage-200" },
+  current: { label: "Current", cls: "bg-brand-50 text-brand-700 ring-brand-100" },
+  upcoming: { label: "Upcoming", cls: "bg-slate-50 text-ink-400 ring-slate-200" },
+  skipped: { label: "Not needed", cls: "bg-slate-50 text-ink-400 ring-slate-200" },
+};
+
+/** Who owns each lifecycle stage. */
+const TAB_OWNER: Record<TabId, Role> = {
+  order: "employee",
+  pricing: "employee",
+  payment: "finance",
+  release_request: "employee",
+  clearance: "checker",
+  release: "employee",
+};
+
+/** The role's own stage — opened by default when reached (Finance › Payment, Checker › Clearance). */
+const ROLE_FOCUS: Partial<Record<Role, TabId>> = { finance: "payment", checker: "clearance" };
+
+function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser; order: Order }) {
+  const st = statusOf(o);
+  const isAdmin = user.role === "admin";
+  const released = o.stage === "released";
+  const blockers = blockingExceptions(db, o.id);
+  const blocked = blockers.length > 0 && !released;
+  const tabs = ORDER_TABS;
+  const cur = released ? tabs.length - 1 : currentTab(tabs, o);
+  const hadClearance = o.highRisk || db.approvals.some((a) => a.orderId === o.id && a.kind === "release");
+  const stateOf = (id: TabId): SectionState => {
+    const i = tabs.findIndex((t) => t.id === id);
+    if (id === "order") return "done";
+    if (id === "clearance" && !hadClearance && (cur > i || released)) return "skipped";
+    if (released || i < cur) return "done";
+    return i === cur ? "current" : "upcoming";
+  };
+
+  // The stage named the way this role's work queue names it; Admin sees the status.
+  const stageLabel = isAdmin ? st.label : queueStageLabel(queueFor(db, user.role), o);
+  const mine = st.owner === user.role;
+  // No chip when it's this role's turn ("Your step" isn't shown on the overview).
+  const turn = isAdmin ? "View only" : released ? "Completed" : mine ? null : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
+  const actor = { id: user.id, role: user.role };
+  const workHref =
+    !isAdmin && actionsFor(db, actor, o).some((a) => !a.blocked) ? (user.role === "checker" ? `/approvals/${o.id}` : can(user.role, "queue.view") ? `/queue/${o.id}` : undefined) : undefined;
+  const value = o.invoice?.invoiceNo ? o.invoice.total : o.billing?.po?.amount;
+  const requested = requestedOf(db, o);
+  const updated = updatedOf(db, o);
+
+  const people: { label: string; id?: string; at: string; sub: string }[] = [
+    { label: "Created by", id: o.ownerId, at: o.createdAt, sub: employeeIdOf(db, o.ownerId) || relative(o.createdAt) },
+    { label: "Created at", at: o.createdAt, sub: relative(o.createdAt) },
+    { label: "Requested by", id: requested.by, at: requested.at, sub: relative(requested.at) },
+    { label: "Updated by", id: updated.by, at: updated.at, sub: relative(updated.at) },
+  ];
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
+      <BackLink href={user.role === "checker" ? "/approvals" : "/orders"} className="mb-0">
+        {user.role === "checker" ? "Approvals" : "Orders"}
+      </BackLink>
+
+      {/* Hero */}
+      <section className="relative overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_24px_48px_-32px_rgb(16_24_40/0.28)]">
+
+        <div className="relative flex flex-col gap-5 px-5 pt-6 pb-5 sm:px-7 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-ink-900 text-white shadow-[0_10px_24px_-12px_rgb(17_19_24/0.6)] [&_svg]:size-6">
+              <CarFront />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-[28px] leading-none font-bold tracking-[-0.035em] text-ink-900">{o.id}</h1>
+                <StatusBadge order={o} label={stageLabel} />
+                {(blocked || turn) && (
+                  <span className={cn("rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ring-1 ring-inset", blocked ? "bg-red-50 text-red-700 ring-red-100" : "bg-white/80 text-ink-600 ring-slate-200")}>
+                    {blocked ? "Blocked by an exception" : turn}
+                  </span>
+                )}
+                {o.highRisk && (
+                  <Badge variant="danger" icon={<ShieldAlert />}>
+                    Highest risk
+                  </Badge>
+                )}
+                {o.source === "import" && <Badge variant="neutral">Import</Badge>}
+              </div>
+              <p className="mt-2 truncate text-[15px] font-medium text-ink-800">{vehicleName(o)}</p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-col items-start gap-3 lg:items-end">
+            <div className="lg:text-right">
+              <p className="text-overline">{o.invoice?.invoiceNo ? "Invoice total" : value ? "PO total" : "Value"}</p>
+              <p className="mt-1 text-[26px] leading-none font-semibold tracking-[-0.03em] text-ink-900 tabular-nums">{value ? moneyExact(value) : "—"}</p>
+              <div className="mt-2 flex items-center gap-2 lg:justify-end">
+                <PaymentBadge status={o.paymentStatus} />
+                {o.invoice?.invoiceNo && o.invoice.balance > 0.005 && <span className="text-[12px] font-medium text-amber-700">{moneyExact(o.invoice.balance)} due</span>}
+              </div>
+            </div>
+            {workHref && (
+              <Link href={workHref} className={buttonClasses("primary", "md", "group")}>
+                Open in {user.role === "checker" ? "Approvals" : "my work queue"}
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Lifecycle: the five stages after the order is created */}
+        <div className="relative px-5 pb-5 sm:px-7">
+          <ol className="grid grid-cols-5 gap-2">
+            {tabs.slice(1).map((t) => {
+              const s = stateOf(t.id);
+              const held = s === "current" && (blocked || st.key === "payment_hold" || st.key === "clearance_hold");
+              return (
+                <li key={t.id} className="min-w-0">
+                  <span
+                    className={cn(
+                      "block h-1.5 rounded-full",
+                      s === "done" ? (released ? "bg-sage-500" : "bg-brand-600") : s === "current" ? (held ? "bg-red-400" : "bg-brand-300") : "bg-slate-200",
+                      s === "skipped" && "opacity-50",
+                    )}
+                  />
+                  <p className={cn("mt-2 truncate text-[12px] font-semibold", s === "current" ? (held ? "text-red-700" : "text-brand-700") : s === "done" ? "text-ink-800" : "text-ink-400")}>{t.label}</p>
+                  <p className="truncate text-[11px] text-ink-400">{s === "current" ? st.label : s === "skipped" ? "Not needed" : s === "done" ? "Done" : ROLE_LABELS[TAB_OWNER[t.id]]}</p>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        {/* People & times */}
+        <dl className="relative grid grid-cols-2 border-t border-slate-100 bg-slate-50/50 sm:grid-cols-4 sm:divide-x sm:divide-slate-100">
+          {people.map((p) => (
+            <div key={p.label} className="flex min-w-0 items-center gap-2.5 px-5 py-3.5 sm:px-6">
+              {p.id ? (
+                <Avatar name={userName(db, p.id)} size="sm" />
+              ) : (
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-ink-500 ring-1 ring-slate-200 ring-inset">
+                  <CalendarDays className="size-4" />
+                </span>
+              )}
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">{p.label}</dt>
+                <dd className="truncate text-[13px] font-semibold text-ink-900">{p.id ? userName(db, p.id) : dateTime(p.at)}</dd>
+                <dd className="truncate text-[11.5px] text-ink-400">{p.sub}</dd>
+              </div>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {/* Holds, open requests and blockers — the same banners as the step page, read-only. */}
+      <div className="space-y-3 empty:hidden">
+        {blocked && (
+          <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
+              <ShieldAlert className="size-[18px]" />
+            </span>
+            <div>
+              <p className="text-sm font-medium text-red-700">Progress blocked</p>
+              <p className="mt-0.5 text-[13px] text-red-600/90">
+                {blockers.length} blocking exception{blockers.length === 1 ? "" : "s"} · with {[...new Set(blockers.map((b) => ROLE_LABELS[b.ownerRole]))].join(", ")}
+              </p>
+            </div>
+          </div>
+        )}
+        <PendingChangeBanner db={db} order={o} user={user} readOnly onDecide={() => undefined} />
+        <ClearanceHoldBanner db={db} order={o} />
+        <PaymentHoldBanner db={db} order={o} />
+        <RiskInspectionBanner db={db} order={o} />
+        <StockCheckBanner db={db} order={o} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start">
+        <div className="lg:sticky lg:top-24">
+          <TimelineCard db={db} order={o} stateOf={stateOf} />
+        </div>
+        <DetailsAccordion db={db} user={user} order={o} stateOf={stateOf} cur={tabs[cur].id} />
+      </div>
+    </motion.div>
+  );
+}
+
+/** Left column: Timeline (milestones, the current step and what's next) and Logs (every audit event). */
+function TimelineCard({ db, order: o, stateOf }: { db: Database; order: Order; stateOf: (id: TabId) => SectionState }) {
+  const [tab, setTab] = useState<"timeline" | "logs">("timeline");
+  const st = statusOf(o);
+  const story = storyOf(db, o);
+  const logs = db.audit.filter((e) => e.orderId === o.id);
+  const upcoming = ORDER_TABS.slice(1).filter((t) => stateOf(t.id) === "upcoming");
+  return (
+    <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+      <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+        <h3 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset">
+            <History className="size-[15px]" />
+          </span>
+          Activity
+        </h3>
+        <div role="tablist" className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[12px] font-semibold">
+          {(["timeline", "logs"] as const).map((t) => (
+            <button
+              key={t}
+              role="tab"
+              type="button"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={cn("rounded-md px-2.5 py-1 transition-colors", tab === t ? "bg-white text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.08)]" : "text-ink-500 hover:text-ink-800")}
+            >
+              {t === "timeline" ? "Timeline" : `Logs · ${logs.length}`}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="scrollbar-thin max-h-[560px] overflow-y-auto px-4 py-4">
+        {tab === "timeline" ? (
+          <ol className="relative space-y-4 before:absolute before:top-2 before:bottom-2 before:left-[13px] before:w-px before:bg-slate-200">
+            {story.map((e) => (
+              <li key={e.key} className="relative flex gap-3">
+                <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full bg-sage-50 text-sage-700 ring-4 ring-white [&_svg]:size-3.5">{e.icon}</span>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="truncate text-[13px] font-semibold text-ink-900">{e.title}</p>
+                    {e.value && <span className="shrink-0 text-[12.5px] font-semibold text-ink-900 tabular-nums">{e.value}</span>}
+                  </div>
+                  <p className="truncate text-[12px] text-ink-500">{e.text}</p>
+                  <p className="text-[11.5px] text-ink-400" title={dateTime(e.at)}>
+                    {e.by ? `${e.by} · ` : ""}
+                    {relative(e.at)}
+                  </p>
+                </div>
+              </li>
+            ))}
+            {o.stage !== "released" && (
+              <li className="relative flex gap-3">
+                <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow-brand ring-4 ring-white">
+                  <span className="size-2 animate-pulse rounded-full bg-white" />
+                </span>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <p className="text-[13px] font-semibold text-brand-700">{st.label}</p>
+                  <p className="text-[12px] leading-snug text-ink-500">{st.todo}</p>
+                  {st.owner !== "none" && <p className="text-[11.5px] text-ink-400">With {ROLE_LABELS[st.owner]}</p>}
+                </div>
+              </li>
+            )}
+            {upcoming.map((t) => (
+              <li key={t.id} className="relative flex gap-3 opacity-70">
+                <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-300 bg-white text-ink-300 ring-4 ring-white">
+                  <Lock className="size-3" />
+                </span>
+                <div className="min-w-0 flex-1 pt-1">
+                  <p className="text-[13px] font-medium text-ink-500">{t.label}</p>
+                  <p className="text-[11.5px] text-ink-400">{ROLE_LABELS[TAB_OWNER[t.id]]}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : logs.length === 0 ? (
+          <p className="py-8 text-center text-[13px] text-ink-400">No activity logged yet.</p>
+        ) : (
+          <ol className="space-y-1">
+            {logs.map((ev) => (
+              <li key={ev.id} className="flex gap-3 rounded-xl px-2 py-2 hover:bg-slate-50/80">
+                <Avatar name={userName(db, ev.actorId)} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="truncate text-[13px] font-semibold text-ink-900">{actionLabel(ev.action)}</p>
+                    <span className="shrink-0 text-[11px] text-ink-400 tabular-nums" title={dateTime(ev.at)}>
+                      {relative(ev.at)}
+                    </span>
+                  </div>
+                  <p className="truncate text-[12px] text-ink-500">
+                    {userName(db, ev.actorId)}
+                    {ev.actorRole !== "system" && <span className="text-ink-400"> · {ROLE_LABELS[ev.actorRole]}</span>}
+                  </p>
+                  {ev.detail && <p className="mt-0.5 line-clamp-2 text-[12px] text-ink-400">{ev.detail}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
+}
+
+type AccSection = { id: string; tab: TabId; icon: ReactNode; title: string; meta?: ReactNode; tag?: ReactNode; body: ReactNode };
+
+const emptyNote = (text: string) => <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">{text}</p>;
+
+/** Right column: the order's details by stage, as an accordion. */
+function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; user: SessionUser; order: Order; stateOf: (id: TabId) => SectionState; cur: TabId }) {
+  const po = o.billing?.po;
+  const record = recordGroups(o.record);
+  const ship = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
+  const release = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  const requests = db.approvals.filter((a) => a.orderId === o.id).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+  const exceptions = db.exceptions.filter((e) => e.orderId === o.id);
+  const openEx = exceptions.filter((e) => e.status === "open");
+  const pendingReq = requests.filter((a) => a.status === "pending");
+  const shipLabel = (f: (typeof ship)[number]) => f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)];
+  const breakdown = po?.breakdown ?? chargesOnlyBreakdown(o);
+
+  const sections: AccSection[] = [
+    ...(requests.length || exceptions.length
+      ? [
+          {
+            id: "requests",
+            tab: cur,
+            icon: <TriangleAlert />,
+            title: "Requests & exceptions",
+            meta: [pendingReq.length && `${pendingReq.length} pending`, openEx.length && `${openEx.length} open exception${openEx.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ") || "All settled",
+            body: (
+              <div className="space-y-2">
+                {requests.map((a) => (
+                  <div key={a.id} className="rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ApprovalKindBadge kind={a.kind} />
+                      {a.status === "pending" ? (
+                        <Badge variant="warning" dot pulse>
+                          Pending
+                        </Badge>
+                      ) : (
+                        <Badge variant={a.status === "approved" ? "success" : "danger"} dot>
+                          {a.status === "approved" ? "Approved" : "Not approved"}
+                        </Badge>
+                      )}
+                      <span className="ml-auto text-[11.5px] text-ink-400">{relative(a.requestedAt)}</span>
+                    </div>
+                    <p className="mt-1.5 text-[13px] font-medium text-ink-900">{requestReason(a, o)}</p>
+                    <p className="mt-0.5 text-[12px] text-ink-500">
+                      Requested by {userName(db, a.requestedBy)}
+                      {a.decidedBy && ` · decided by ${userName(db, a.decidedBy)}`}
+                      {a.reason && ` · ${a.reason}`}
+                    </p>
+                  </div>
+                ))}
+                {exceptions.map((e) => (
+                  <div key={e.id} className={cn("rounded-xl border px-3.5 py-3", e.status === "open" ? (e.blocking ? "border-red-200 bg-red-50/50" : "border-amber-200 bg-amber-50/40") : "border-slate-200 bg-slate-50/60")}>
+                    <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
+                    {e.resolution && <p className="text-caption mt-1">Resolved: {e.resolution}</p>}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Badge variant="neutral">{EXCEPTION_TYPE_LABEL[e.type]}</Badge>
+                      <SeverityBadge severity={e.severity} />
+                      <Badge variant="neutral">Owner · {ROLE_LABELS[e.ownerRole]}</Badge>
+                      {e.status === "resolved" ? <Badge variant="success">Resolved</Badge> : e.blocking && <Badge variant="danger">Blocking</Badge>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ),
+          },
+        ]
+      : []),
+    ...EDIT_STEPS.map((step) => ({
+      id: step.section,
+      tab: "order" as const,
+      icon: STEP_CARD_ICON[step.section] ?? <ClipboardList />,
+      title: SECTION_LABEL[step.section],
+      tag: stepTag(o, step.section),
+      // The facts taken off the hero card: chassis no., buyer, vessel and arrival.
+      meta:
+        step.section === "customer" ? (
+          o.customer.name
+        ) : step.section === "vehicle" ? (
+          <>
+            {vehicleName(o)} · <span className="font-mono tracking-tight">{o.vehicle.vin}</span>
+          </>
+        ) : (
+          `${o.voyage.vessel} · ${o.voyage.arrivedAt ? `landed ${o.voyage.destinationPort}` : `${o.voyage.destinationPort} · ETA ${date(o.voyage.eta)}`}`
+        ),
+      body: <StepFieldsBody db={db} order={o} step={step} columns />,
+    })),
+    ...(record.length ? [{ id: "record", tab: "order" as const, icon: <ScrollText />, title: "Added after creation", meta: `${record.reduce((n, g) => n + g.fields.length, 0)} fields`, body: <RecordBody groups={record} /> }] : []),
+    {
+      id: "pricing",
+      tab: "pricing",
+      icon: <ReceiptText />,
+      title: "Pricing & PO",
+      meta: po ? `${po.number} · ${moneyExact(po.amount)}` : o.charges.length ? "Draft breakdown" : undefined,
+      body:
+        o.charges.length === 0 && !po ? (
+          emptyNote("The price breakdown is set in Pricing & PO.")
+        ) : (
+          <div className="-mx-5 -mt-1 -mb-4 sm:-mx-6 [&>div]:px-5 [&>div]:py-4 sm:[&>div]:px-6">
+            <PriceBreakdownCard items={breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={breakdown} threshold={db.settings.overrideThresholdPct} />
+          </div>
+        ),
+    },
+    {
+      id: "payment",
+      tab: "payment",
+      icon: <CircleDollarSign />,
+      title: "Payment",
+      meta: o.invoice?.invoiceNo ? `${o.invoice.invoiceNo} · ${moneyExact(o.invoice.total)}` : po ? "Invoice not generated yet" : undefined,
+      tag: po || o.invoice ? <PaymentBadge status={o.paymentStatus} /> : undefined,
+      body: (
+        <div>
+          <PoPanel db={db} order={o} />
+          <PaymentsList db={db} order={o} />
+        </div>
+      ),
+    },
+    {
+      id: "release_request",
+      tab: "release_request",
+      icon: <Ship />,
+      title: "Release request",
+      meta: ship.length ? `${ship.length} shipping details` : undefined,
+      body: ship.length ? (
+        <SpecGroup title="Shipping details">
+          {ship.map((f) => (
+            <Spec dense key={f.key} label={f.label} value={shipLabel(f)} />
+          ))}
+        </SpecGroup>
+      ) : (
+        emptyNote("No shipping details yet — the employee adds them on the release request.")
+      ),
+    },
+    {
+      id: "clearance",
+      tab: "clearance",
+      icon: <ShieldCheck />,
+      title: "Clearance",
+      meta: release ? (release.status === "approved" ? "Approved" : release.status === "pending" ? "With the Checker" : "On hold") : undefined,
+      body: (
+        <SpecGroup>
+          <Spec dense label="Highest risk" value={o.highRisk ? "Yes" : "No"} />
+          {o.riskInspection && <Spec dense label="Risk check" value={o.riskInspection.status === "passed" ? "Passed" : o.riskInspection.status === "failed" ? "Failed" : "With the Checker"} />}
+          <Spec
+            dense
+            label="Release clearance"
+            value={
+              !release ? (
+                <span className="text-ink-400">Not requested</span>
+              ) : release.status === "approved" ? (
+                `Approved · ${userName(db, release.decidedBy!)} · ${dateTime(release.decidedAt!)}`
+              ) : release.status === "pending" ? (
+                <Badge variant="violet">With the {ROLE_LABELS.checker}</Badge>
+              ) : (
+                <Badge variant="danger">On hold</Badge>
+              )
+            }
+          />
+          {o.clearanceHold && <Spec dense label="Hold reason" value={o.clearanceHold.reason} />}
+        </SpecGroup>
+      ),
+    },
+    { id: "release", tab: "release", icon: <Truck />, title: "Release", meta: o.releasedAt ? `Released ${date(o.releasedAt)}` : undefined, body: <ReleasePanel db={db} order={o} /> },
+  ];
+
+  const stateFor = (s: AccSection): SectionState => (s.id === "requests" ? (pendingReq.length || openEx.length ? "current" : "done") : stateOf(s.tab));
+  const openable = sections.filter((s) => stateFor(s) !== "upcoming");
+  // Open at first: the current stage, this role's own stage and anything still pending.
+  const focus = ROLE_FOCUS[user.role];
+  const [open, setOpen] = useState<Set<string>>(
+    () =>
+      new Set(
+        openable
+          .filter((s) => (s.id === "requests" ? stateFor(s) === "current" : s.tab !== "order" && (s.tab === cur || (s.tab === focus && stateFor(s) !== "skipped"))))
+          .map((s) => s.id),
+      ),
+  );
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allOpen = openable.length > 0 && openable.every((s) => open.has(s.id));
+
+  return (
+    <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+      <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+        <h3 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset">
+            <Layers className="size-[15px]" />
+          </span>
+          Order details
+          <span className="text-[12px] font-medium text-ink-400">· by stage</span>
+        </h3>
+        <button type="button" onClick={() => setOpen(allOpen ? new Set() : new Set(openable.map((s) => s.id)))} className="text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+          {allOpen ? "Collapse all" : "Expand all"}
+        </button>
+      </header>
+      <ul className="divide-y divide-slate-100">
+        {sections.map((s) => {
+          const state = stateFor(s);
+          const locked = state === "upcoming";
+          const isOpen = !locked && open.has(s.id);
+          const chip = STATE_CHIP[state];
+          const owner = s.id === "requests" ? undefined : TAB_OWNER[s.tab];
+          return (
+            <li key={s.id} className={cn("transition-colors", isOpen && "bg-slate-50/40")}>
+              <button
+                type="button"
+                disabled={locked}
+                aria-expanded={isOpen}
+                onClick={() => toggle(s.id)}
+                className={cn("group flex w-full items-center gap-3 px-5 py-3 text-left transition-colors", locked ? "cursor-not-allowed opacity-60" : "hover:bg-slate-50/80")}
+              >
+                <span
+                  className={cn(
+                    "flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset [&_svg]:size-4",
+                    state === "current" ? "bg-brand-600 text-white shadow-brand ring-brand-600" : state === "done" ? "bg-white text-ink-700 ring-slate-200" : "bg-slate-50 text-ink-300 ring-slate-200",
+                  )}
+                >
+                  {locked ? <Lock /> : s.icon}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13.5px] font-semibold text-ink-900">{s.title}</span>
+                    {s.tag}
+                  </span>
+                  {locked && owner ? (
+                    <span className="block truncate text-[12px] text-ink-400">Opens when the order gets here · {ROLE_LABELS[owner]}</span>
+                  ) : (
+                    s.meta && <span className="block truncate text-[12px] text-ink-500">{s.meta}</span>
+                  )}
+                </span>
+                {/* Another role's stage: who owns it. Your own stages carry no label. */}
+                {owner && !locked && owner !== user.role && <span className="hidden shrink-0 text-[11.5px] font-medium text-ink-400 sm:inline">{ROLE_LABELS[owner]}</span>}
+                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset", chip.cls)}>{chip.label}</span>
+                <ChevronDown className={cn("size-4 shrink-0 text-ink-300 transition-transform duration-200", isOpen && "rotate-180 text-ink-600", locked && "invisible")} />
+              </button>
+              <AnimatePresence initial={false}>
+                {isOpen && (
+                  <motion.div key="body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease: "easeOut" }} className="overflow-hidden">
+                    <div className="px-5 pt-1 pb-4 sm:px-6 sm:pl-[68px]">{s.body}</div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

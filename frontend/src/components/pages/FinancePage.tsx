@@ -19,7 +19,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Button, buttonClasses, Field, Textarea } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
-import { createdOf, requestedOf, unpaidValue, updatedOf, vehicleName } from "@/domain/selectors";
+import { createdOf, unpaidValue, vehicleName } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { downloadCsv } from "@/lib/csv";
 import { money, moneyCompact, moneyExact } from "@/lib/format";
@@ -170,7 +170,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                   </TD>
                   <TD align="right">{moneyExact(o.invoice?.balance ?? total(o))}</TD>
                   <TD><StatusBadge order={o} /></TD>
-                  <PeopleCells db={db} created={createdOf(o)} requested={requestedOf(db, o)} updated={updatedOf(db, o)} />
+                  <PeopleCells db={db} created={createdOf(o)} />
                   <TD align="right">
                     {isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
                       <Link href={`/queue/${o.id}/${statusOf(o).key === "invoice_pending" ? "invoice" : "clear"}`} className={buttonClasses("primary", "sm")}>

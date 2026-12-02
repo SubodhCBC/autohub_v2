@@ -20,9 +20,9 @@ import { Button, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
-import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
+import { ownerText } from "@/components/domain/OrderProgress";
 import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf, type StatusKey } from "@/domain/workflow";
-import { createdOf, isActive, isProcurementOrder, requestedOf, unpaidValue, updatedOf, vehicleName, releasedAt } from "@/domain/selectors";
+import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { ORDER_TABS, ordersPageTabs, queueFor, queueStageLabel } from "@/domain/queue";
 import { downloadCsv } from "@/lib/csv";
@@ -331,7 +331,6 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     <TD>
                       <div className="space-y-1.5">
                         <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
-                        <OrderProgress order={o} blocked={blocked} />
                         <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : "text-ink-400")}>{blocked ? "Blocked by an exception" : ownerText(o)}</p>
                       </div>
                     </TD>
@@ -339,7 +338,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       <PaymentBadge status={o.paymentStatus} />
                       {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Blocked</p>}
                     </TD>
-                    <PeopleCells db={db} created={createdOf(o)} requested={requestedOf(db, o)} updated={updatedOf(db, o)} />
+                    <PeopleCells db={db} created={createdOf(o)} />
                   </motion.tr>
                 );
               })}

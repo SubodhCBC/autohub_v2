@@ -11,7 +11,8 @@ import { cn } from "@/lib/cn";
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
     <div className="scrollbar-thin w-full overflow-x-auto">
-      <table className={cn("w-full border-collapse text-[13.5px] leading-5", className)} {...props} />
+      {/* data-table: the shared table type scale in globals.css (12px text, 10px sub text & badges). */}
+      <table className={cn("data-table w-full border-collapse text-[12px] leading-5", className)} {...props} />
     </div>
   );
 }

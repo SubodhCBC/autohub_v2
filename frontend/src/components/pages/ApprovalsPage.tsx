@@ -21,21 +21,15 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ApprovalKindBadge, PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { blockingExceptions } from "@/domain/workflow";
 import { adminApprovalGroups, checkerApprovalGroups, queueFor, queueStageLabel, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
-import { createdOf, updatedOf, userName, vehicleName } from "@/domain/selectors";
+import { userName, vehicleName } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Approval, Database } from "@/types/domain";
 
-/** Created = the order; Requested = this request; Updated = the decision, else the order's last change. */
-function approvalPeople(db: Database, a: Approval): PeopleColumns {
-  const o = db.orders.find((x) => x.id === a.orderId);
-  const requested = { by: a.requestedBy, at: a.requestedAt };
-  return {
-    created: o ? createdOf(o) : requested,
-    requested,
-    updated: a.decidedBy && a.decidedAt ? { by: a.decidedBy, at: a.decidedAt } : o ? updatedOf(db, o) : requested,
-  };
+/** Created by / Created at: the row itself — who asked for it, and when. */
+function approvalPeople(a: Approval): PeopleColumns {
+  return { created: { by: a.requestedBy, at: a.requestedAt } };
 }
 
 export function ApprovalsPage() {
@@ -206,7 +200,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                         )}
                       </TD>
                     )}
-                    <PeopleCells db={db} {...approvalPeople(db, a)} />
+                    <PeopleCells db={db} {...approvalPeople(a)} />
                     {showChecks && (
                     <TD>
                       {a.kind === "release" && o ? (

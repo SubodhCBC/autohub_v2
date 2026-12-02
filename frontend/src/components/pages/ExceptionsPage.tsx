@@ -20,7 +20,7 @@ import { Modal } from "@/components/ui/Modal";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
-import { createdOf, updatedOf, vehicleName, myOpenExceptions } from "@/domain/selectors";
+import { vehicleName, myOpenExceptions } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -28,15 +28,9 @@ import type { Database, ExceptionType, OrderException } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 
-/** Created = the order; Requested = who raised the exception (System for checks at entry); Updated = the resolution, else the order's last change. */
-function exceptionPeople(db: Database, e: OrderException): PeopleColumns {
-  const o = db.orders.find((x) => x.id === e.orderId);
-  const requested = { by: e.raisedBy ?? "system", at: e.createdAt };
-  return {
-    created: o ? createdOf(o) : requested,
-    requested,
-    updated: e.resolvedBy && e.resolvedAt ? { by: e.resolvedBy, at: e.resolvedAt } : o ? updatedOf(db, o) : requested,
-  };
+/** Created by / Created at: the row itself — who raised it (System for checks at order entry), and when. */
+function exceptionPeople(e: OrderException): PeopleColumns {
+  return { created: { by: e.raisedBy ?? "system", at: e.createdAt } };
 }
 
 export function ExceptionsPage() {
@@ -206,7 +200,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                     <TD>
                       <SeverityBadge severity={e.severity} />
                     </TD>
-                    <PeopleCells db={db} {...exceptionPeople(db, e)} />
+                    <PeopleCells db={db} {...exceptionPeople(e)} />
                     <TD align="right">
                       {canResolve(e) ? (
                         <Button size="sm" variant="secondary" onClick={() => setResolving(e)}>

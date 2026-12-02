@@ -16,11 +16,10 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
-import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { NoAccess } from "./NoAccess";
 import { queueFor, type QueueGroup } from "@/domain/queue";
-import { blockingExceptions, STATUS, statusOf } from "@/domain/workflow";
-import { createdOf, requestedOf, updatedOf, vehicleName } from "@/domain/selectors";
+import { STATUS, statusOf } from "@/domain/workflow";
+import { createdOf, vehicleName } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { money } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -133,7 +132,6 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
             </THead>
             <TBody>
               {paged.items.map((o) => {
-                const blocked = blockingExceptions(db, o.id).length > 0;
                 const yours = mine(o);
                 const total = o.invoice?.total ?? o.charges.reduce((s, c) => s + c.amount, 0);
                 return (
@@ -158,22 +156,13 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                     </TD>
                     {isStageQueue && (
                       <TD>
-                        <div className="space-y-1">
-                          <StatusBadge order={o} label={g.label} />
-                          <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
-                            {blocked ? "Blocked by an exception" : yours ? "Your step" : ownerText(o)}
-                          </p>
-                        </div>
+                        <StatusBadge order={o} label={g.label} />
                       </TD>
                     )}
                     {showStatus && (
                     <TD>
                       <div className="space-y-1.5">
                         <StatusBadge order={o} />
-                        <OrderProgress order={o} blocked={blocked} />
-                        <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
-                          {blocked ? "Blocked by an exception" : yours ? "Your step" : ownerText(o)}
-                        </p>
                       </div>
                     </TD>
                     )}
@@ -185,7 +174,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                         )}
                       </TD>
                     )}
-                    <PeopleCells db={db} created={createdOf(o)} requested={requestedOf(db, o)} updated={updatedOf(db, o)} />
+                    <PeopleCells db={db} created={createdOf(o)} />
                     <TD align="right">
                       <Link
                         href={`/queue/${o.id}`}

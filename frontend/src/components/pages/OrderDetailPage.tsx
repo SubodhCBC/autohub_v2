@@ -149,6 +149,8 @@ export function OrderDetailPage({ mode = "view" }: { mode?: "view" | "work" }) {
       </Card>
     );
   }
+  // Admin is view only: a read-only overview — no step tabs, buttons, menus, edits or Raise exception.
+  if (user.role === "admin") return <AdminOrderView db={db} order={order} />;
   return <OrderView db={db} user={user} order={order} run={run} work={mode === "work"} />;
 }
 
@@ -785,6 +787,15 @@ function storyOf(db: Database, o: Order): StoryEntry[] {
  * fields, what was added after creation, the PO, the invoice and payments, and the release.
  */
 function FullDetailsModal({ db, order: o, open, onClose }: { db: Database; order: Order; open: boolean; onClose: () => void }) {
+  return (
+    <Modal open={open} onClose={onClose} size="2xl" title={`${o.id} · Order file`} description={`${vehicleName(o)} · ${o.customer.name}`} icon={<ClipboardList />}>
+      <OrderFile db={db} order={o} />
+    </Modal>
+  );
+}
+
+/** The order file: the Create order fields, what was added after creation, the PO, payment and release. */
+function OrderFile({ db, order: o }: { db: Database; order: Order }) {
   const po = o.billing?.po;
   const ship = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
   const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
@@ -798,7 +809,6 @@ function FullDetailsModal({ db, order: o, open, onClose }: { db: Database; order
     </section>
   );
   return (
-    <Modal open={open} onClose={onClose} size="2xl" title={`${o.id} · Order file`} description={`${vehicleName(o)} · ${o.customer.name}`} icon={<ClipboardList />}>
       <div className="space-y-7">
         {block(
           "Order",
@@ -847,24 +857,25 @@ function FullDetailsModal({ db, order: o, open, onClose }: { db: Database; order
             </div>,
           )}
       </div>
-    </Modal>
   );
 }
 
 /** "Order journey": one short card under the current step — a line per milestone reached. */
-function OrderStory({ db, order: o }: { db: Database; order: Order }) {
+function OrderStory({ db, order: o, fileInline, className = "mt-5" }: { db: Database; order: Order; fileInline?: boolean; className?: string }) {
   const entries = storyOf(db, o);
   const [full, setFull] = useState(false);
   if (!entries.length) return null;
   return (
-    <section aria-label="Order journey" className={cn(cardSurface, "mt-5 hover:translate-y-0")}>
+    <section aria-label="Order journey" className={cn(cardSurface, className, "hover:translate-y-0")}>
       <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 sm:px-6">
         <h3 className="text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">
           Order journey <span className="ml-1 font-medium tracking-normal text-ink-400 normal-case tabular-nums">· {entries.length} milestone{entries.length === 1 ? "" : "s"} reached</span>
         </h3>
-        <button type="button" onClick={() => setFull(true)} className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
-          View order file <ArrowRight className="size-3.5" />
-        </button>
+        {!fileInline && (
+          <button type="button" onClick={() => setFull(true)} className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+            View order file <ArrowRight className="size-3.5" />
+          </button>
+        )}
       </header>
       <FullDetailsModal db={db} order={o} open={full} onClose={() => setFull(false)} />
       <ol className="divide-y divide-slate-100">
@@ -885,6 +896,42 @@ function OrderStory({ db, order: o }: { db: Database; order: Order }) {
         ))}
       </ol>
     </section>
+  );
+}
+
+/**
+ * Admin › order page: a read-only overview, top to bottom — the order card (status, whose turn it
+ * is, progress and key facts), the order journey, requests & exceptions, then the full order file.
+ * No step tabs, buttons or menus: Admin oversees, the teams act.
+ */
+function AdminOrderView({ db, order: o }: { db: Database; order: Order }) {
+  const st = statusOf(o);
+  const stage = ORDER_TABS[currentTab(ORDER_TABS, o)];
+  const blocked = blockingExceptions(db, o.id).length > 0;
+  const turn = st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <BackLink href="/orders" className="mb-0">
+          Orders
+        </BackLink>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[12px] font-semibold text-ink-600 ring-1 ring-slate-200 ring-inset">View only</span>
+      </div>
+      <QueueOrderCard db={db} wide group={{ label: stage.label }} order={o} turn={turn} mine={false} blocked={blocked} />
+      <OrderStory db={db} order={o} fileInline className="mt-0" />
+      <RequestCard wide db={db} order={o} />
+      <section aria-label="Order file" className={cn(cardSurface, "hover:translate-y-0")}>
+        <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-7">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset [&_svg]:size-[18px]">
+            <ClipboardList />
+          </span>
+          <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">Order file</h3>
+        </header>
+        <div className="px-5 py-6 sm:px-7">
+          <OrderFile db={db} order={o} />
+        </div>
+      </section>
+    </motion.div>
   );
 }
 

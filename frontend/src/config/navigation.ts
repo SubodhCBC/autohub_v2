@@ -3,7 +3,6 @@ import {
   ClipboardList,
   FileClock,
   LayoutDashboard,
-  Plug,
   ReceiptText,
   ScrollText,
   TriangleAlert,
@@ -57,7 +56,7 @@ export const NAVIGATION: NavSection[] = [
     title: "Finance",
     items: [
       // Finance works from My work queue (Generate invoice · Awaiting payment · Clear payment).
-      { label: "Invoices & payments", href: "/finance", icon: ReceiptText, roles: ["admin"] },
+      { label: "Invoices & payments", href: "/invoices", icon: ReceiptText, roles: ["admin"] },
     ],
   },
   {
@@ -70,7 +69,6 @@ export const NAVIGATION: NavSection[] = [
     title: "Setup",
     items: [
       { label: "Users & roles", href: "/users", icon: Users, roles: ["admin"] },
-      { label: "Integrations", href: "/integrations", icon: Plug, roles: ["admin"] },
     ],
   },
 ];

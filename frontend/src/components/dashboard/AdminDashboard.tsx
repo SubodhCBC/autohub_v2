@@ -82,10 +82,12 @@ const APPROVAL_STYLE: Record<ApprovalKind, { icon: typeof BadgeCheck; tile: stri
 
 const ROWS = 5;
 
+/** The same payment names as Invoices & payments and the work queues. */
 const PAY = [
-  { key: "cleared", label: "Cleared", color: "#12b76a", icon: CircleCheck },
-  { key: "awaiting", label: "Awaiting", color: "#f59e0b", icon: Clock },
-  { key: "held", label: "On hold", color: "#e5271a", icon: CirclePause },
+  { key: "cleared", label: "Payment cleared", color: "#12b76a", icon: CircleCheck },
+  { key: "completed", label: "Payment Completed", color: "#0ea5e9", icon: BadgeCheck },
+  { key: "awaiting", label: "Awaiting payment", color: "#f59e0b", icon: Clock },
+  { key: "held", label: "Payment on hold", color: "#e5271a", icon: CirclePause },
 ] as const;
 
 /** Orders with a PO, not yet released, split by payment state. */
@@ -97,8 +99,8 @@ function PaymentPosition({ db }: { db: Database }) {
         icon={<Wallet />}
         title="Payment position"
         right={
-          <Link href="/finance" className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
-            Finance <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          <Link href="/invoices" className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
+            Invoices &amp; payments <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
           </Link>
         }
       />
@@ -118,6 +120,9 @@ function PaymentPosition({ db }: { db: Database }) {
               <span className="h-6 w-1 shrink-0 rounded-full" style={{ background: color }} />
               <span className="flex flex-1 items-center gap-1.5 text-[13px] text-ink-600">
                 <Icon className="size-4" style={{ color }} /> {label}
+                <span className="rounded-md bg-slate-100 px-1.5 text-[11px] leading-[18px] font-semibold text-ink-500 tabular-nums" title="Orders">
+                  {pay.count[key]}
+                </span>
               </span>
               <span className="text-[15px] font-semibold text-ink-900 tabular-nums">{money(pay[key])}</span>
             </li>
@@ -263,7 +268,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="neutral" href="/orders" />
-        <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/finance" />
+        <StatCard label="Unpaid" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/invoices" />
         <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
         <StatCard label="Released · 30 days" value={k.released.value} icon={<Truck />} tone="sage" href="/orders" />
       </div>

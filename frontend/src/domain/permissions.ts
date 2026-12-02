@@ -104,10 +104,9 @@ const ROUTES: { path: string; permission: Permission }[] = [
   { path: "/orders/import", permission: "orders.import" },
   { path: "/exceptions", permission: "exceptions.view" },
   { path: "/approvals", permission: "approvals.view" },
-  { path: "/finance", permission: "finance.view" },
+  { path: "/invoices", permission: "finance.view" },
   { path: "/audit", permission: "audit.view" },
   { path: "/users", permission: "users.manage" },
-  { path: "/integrations", permission: "integrations.manage" },
 ];
 
 export function permissionForPath(path: string): Permission | undefined {

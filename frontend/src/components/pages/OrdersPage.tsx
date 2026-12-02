@@ -126,7 +126,17 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
   return (
     <>
       <PageIntro
-        title="Orders"
+        title={
+          user.role === "admin" ? (
+            // Admin oversees orders: it can open and read every order, but takes no action on them.
+            <span className="inline-flex items-center gap-3">
+              Orders
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 align-middle font-sans text-[12px] font-semibold tracking-normal text-ink-600 ring-1 ring-slate-200 ring-inset">View only</span>
+            </span>
+          ) : (
+            "Orders"
+          )
+        }
         actions={
           <>
             <DatasetSwitch />
@@ -250,7 +260,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           <EmptyState
             icon={<CarFront />}
             title={procurementOnly ? "No procurement orders yet" : "No orders yet"}
-            description={procurementOnly ? "An order shows up here once its vehicle is released." : user.role === "finance" ? "An order shows up here once the employee sends its PO." : employeeView ? "An order shows up here once its PO is generated." : "Orders you create or upload show up here."}
+            description={procurementOnly ? "An order shows up here once its vehicle is released." : user.role === "finance" ? "An order shows up here once the employee sends its PO." : employeeView ? "An order shows up here once its PO is generated." : user.role === "admin" ? "Orders the employees create or upload show up here." : "Orders you create or upload show up here."}
           />
         ) : paged.items.length === 0 ? (
           <EmptyState icon={<CarFront />} title="No orders found" description="Try a different filter or search term." />

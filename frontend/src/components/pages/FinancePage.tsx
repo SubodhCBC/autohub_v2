@@ -138,7 +138,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                 <TH align="right">Total</TH>
                 <TH align="right">Balance</TH>
                 <TH>Status</TH>
-                <TH align="right">{isFinance ? "Action" : "Updated"}</TH>
+                <TH align="right">{isFinance ? "Action" : ""}</TH>
               </tr>
             </THead>
             <TBody>
@@ -182,7 +182,13 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                         </Button>
                       </div>
                     ) : (
-                      <span className="text-caption">{relative(o.updatedAt)}</span>
+                      // Admin (read-only oversight): open the order; when it last changed.
+                      <div className="flex flex-col items-end">
+                        <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
+                          View <ArrowRight className="size-3.5" />
+                        </Link>
+                        <span className="text-caption">Updated {relative(o.updatedAt)}</span>
+                      </div>
                     )}
                   </TD>
                 </TR>

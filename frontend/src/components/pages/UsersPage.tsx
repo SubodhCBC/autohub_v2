@@ -5,6 +5,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   BadgeCheck,
   Briefcase,
+  KeyRound,
+  Shield,
+  Users,
   Check,
   Copy,
   Link2,
@@ -37,6 +40,8 @@ import { ACTIONS } from "@/domain/workflow";
 import { nextEmployeeId } from "@/domain/selectors";
 import { update } from "@/store/db";
 import { relative } from "@/lib/format";
+import { useSearchParams } from "next/navigation";
+import { usePortalRouter } from "@/hooks/usePortal";
 import { ROLES, ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
 import type { Database, StaffUser } from "@/types/domain";
 
@@ -44,6 +49,7 @@ import type { Database, StaffUser } from "@/types/domain";
 const INVITABLE: Role[] = ["employee", "finance", "checker"];
 
 const ROLE_CARDS: Record<string, { icon: ReactNode; blurb: string }> = {
+  admin: { icon: <Shield />, blurb: "Oversees the workspace — users, rules and every order, view only" },
   employee: { icon: <Briefcase />, blurb: "Captures orders and works the queue" },
   finance: { icon: <Wallet />, blurb: "Invoices, payments and clearance" },
   checker: { icon: <BadgeCheck />, blurb: "Reviews and approves releases" },
@@ -74,7 +80,7 @@ const AREA_ROWS: [string, Permission][] = [
   ["Decide approvals", "approvals.decide"],
   ["Invoices & payments", "finance.view"],
   ["Audit trail", "audit.view"],
-  ["Users & integrations", "users.manage"],
+  ["Users & roles", "users.manage"],
 ];
 
 export function UsersPage() {
@@ -85,6 +91,10 @@ export function UsersPage() {
 }
 
 function UsersView({ db, me }: { db: Database; me: SessionUser }) {
+  // Two tabs: Users (the people) and Roles (what each role can do). Kept in the URL (?tab=roles).
+  const router = usePortalRouter();
+  const tab: "users" | "roles" = useSearchParams().get("tab") === "roles" ? "roles" : "users";
+  const setTab = (t: "users" | "roles") => router.replace(t === "roles" ? "/users?tab=roles" : "/users");
   const [filter, setFilter] = useState<Role | "all">("all");
   const [q, setQ] = useState("");
   const [inviting, setInviting] = useState(false);
@@ -215,6 +225,35 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         }
       />
 
+      {/* Users · Roles */}
+      <div role="tablist" aria-label="Users and roles" className="mb-5 inline-flex rounded-xl bg-slate-100/80 p-1 ring-1 ring-slate-200/70 ring-inset">
+        {(
+          [
+            { id: "users", label: "Users", icon: <Users />, count: db.users.length },
+            { id: "roles", label: "Roles", icon: <KeyRound />, count: ROLES.length },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "inline-flex h-9 items-center gap-2 rounded-lg px-4 text-[13.5px] font-semibold transition-all [&_svg]:size-4",
+              tab === t.id ? "bg-white text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.08),0_4px_12px_-6px_rgb(16_24_40/0.18)]" : "text-ink-500 hover:text-ink-800",
+            )}
+          >
+            {t.icon}
+            {t.label}
+            <span className={cn("rounded-md px-1.5 text-[11px] leading-[18px] tabular-nums", tab === t.id ? "bg-brand-50 text-brand-700" : "bg-white/70 text-ink-500")}>{t.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {tab === "roles" ? (
+        <RolesTab db={db} />
+      ) : (
       <div className="space-y-6">
         <div>
           <TableCard
@@ -305,27 +344,8 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
           </TableCard>
         </div>
 
-        {/* Permission matrix — workflow actions and area access side by side */}
-        <Panel title="Permissions" flush>
-          <div className="grid grid-cols-1 divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-            <PermissionMatrix
-              heading="Workflow actions"
-              firstColumn="Action"
-              roles={["employee", "finance", "checker"]}
-              rows={Object.entries(ACTIONS)
-                .filter(([id]) => !id.startsWith("reject_") && id !== "hold_payment")
-                .map(([id, rule]) => ({ key: id, label: rule.label, allowed: (r: Role) => rule.roles.includes(r) }))}
-            />
-            <PermissionMatrix
-              heading="Area access"
-              firstColumn="Area"
-              roles={["admin", "employee", "finance", "checker"]}
-              rows={AREA_ROWS.map(([label, permission]) => ({ key: permission, label, allowed: (r: Role) => can(r, permission) }))}
-            />
-          </div>
-          <p className="text-caption border-t border-line bg-slate-50/50 px-5 py-3 sm:px-6">Admins configure the workspace but don&apos;t take workflow actions or approvals.</p>
-        </Panel>
       </div>
+      )}
 
       <Modal
         open={inviting}
@@ -502,6 +522,128 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         )}
       </Modal>
     </>
+  );
+}
+
+/** Each role's tone: icon chip and accents. */
+const ROLE_TONE: Record<Role, { chip: string; ring: string }> = {
+  admin: { chip: "bg-ink-800 text-white", ring: "hover:border-ink-300" },
+  employee: { chip: "bg-sky-50 text-sky-700 ring-1 ring-sky-100 ring-inset", ring: "hover:border-sky-200" },
+  finance: { chip: "bg-amber-50 text-amber-700 ring-1 ring-amber-100 ring-inset", ring: "hover:border-amber-200" },
+  checker: { chip: "bg-violet-50 text-violet-700 ring-1 ring-violet-100 ring-inset", ring: "hover:border-violet-200" },
+};
+
+/**
+ * Users & roles › Roles: one card per role — who holds it, what they can do in the workflow and
+ * which areas they can open (read straight from ACTIONS and domain/permissions) — then the full matrix.
+ */
+function RolesTab({ db }: { db: Database }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {ROLES.map((r) => {
+          const members = db.users.filter((u) => u.role === r);
+          const active = members.filter((u) => u.status === "active").length;
+          const invited = members.filter((u) => u.status === "invited").length;
+          const suspended = members.filter((u) => u.status === "suspended").length;
+          const actions = Object.values(ACTIONS).filter((a) => a.roles.includes(r)).map((a) => a.label);
+          const areas = AREA_ROWS.filter(([, perm]) => can(r, perm)).map(([label]) => label);
+          return (
+            <section key={r} className={cn("flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-all hover:shadow-[0_12px_32px_-18px_rgb(16_24_40/0.25)] sm:p-6", ROLE_TONE[r].ring)}>
+              <div className="flex items-start gap-4">
+                <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl [&_svg]:size-5", ROLE_TONE[r].chip)}>{ROLE_CARDS[r]?.icon}</span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">{ROLE_LABELS[r]}</h3>
+                  <p className="mt-0.5 text-[13px] text-ink-500">{ROLE_CARDS[r]?.blurb}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{members.length}</p>
+                  <p className="text-caption mt-1">{members.length === 1 ? "member" : "members"}</p>
+                </div>
+              </div>
+
+              {/* Who holds it */}
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-slate-50/80 px-3.5 py-2.5 ring-1 ring-slate-100 ring-inset">
+                <div className="flex -space-x-2">
+                  {members.slice(0, 5).map((u) => (
+                    <span key={u.id} title={u.name} className="rounded-full ring-2 ring-white">
+                      <Avatar name={u.name} size="sm" />
+                    </span>
+                  ))}
+                  {members.length > 5 && <span className="flex size-7 items-center justify-center rounded-full bg-white text-[11px] font-semibold text-ink-600 ring-2 ring-white">+{members.length - 5}</span>}
+                  {!members.length && <span className="text-[12.5px] text-ink-400">No one yet</span>}
+                </div>
+                <p className="flex flex-wrap justify-end gap-x-3 text-[12px] text-ink-500 tabular-nums">
+                  <span>
+                    <span className="font-semibold text-sage-700">{active}</span> active
+                  </span>
+                  {invited > 0 && (
+                    <span>
+                      <span className="font-semibold text-sky-700">{invited}</span> invited
+                    </span>
+                  )}
+                  {suspended > 0 && (
+                    <span>
+                      <span className="font-semibold text-ink-700">{suspended}</span> suspended
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              {/* What they can do */}
+              <div className="mt-4 grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-overline mb-2">Workflow actions</p>
+                  {actions.length ? (
+                    <ul className="space-y-1.5">
+                      {actions.map((a) => (
+                        <li key={a} className="flex items-start gap-2 text-[13px] text-ink-700">
+                          <Check className="mt-0.5 size-3.5 shrink-0 text-sage-600" strokeWidth={2.75} />
+                          {a}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[13px] text-ink-400">None — view only</p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-overline mb-2">Areas</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {areas.map((a) => (
+                      <span key={a} className="rounded-md bg-slate-50 px-2 py-1 text-[12px] font-medium text-ink-700 ring-1 ring-slate-200/80 ring-inset">
+                        {a}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Permission matrix — workflow actions and area access side by side */}
+        <Panel title="Permissions" flush>
+          <div className="grid grid-cols-1 divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+            <PermissionMatrix
+              heading="Workflow actions"
+              firstColumn="Action"
+              roles={["employee", "finance", "checker"]}
+              rows={Object.entries(ACTIONS)
+                .filter(([id]) => !id.startsWith("reject_") && id !== "hold_payment")
+                .map(([id, rule]) => ({ key: id, label: rule.label, allowed: (r: Role) => rule.roles.includes(r) }))}
+            />
+            <PermissionMatrix
+              heading="Area access"
+              firstColumn="Area"
+              roles={["admin", "employee", "finance", "checker"]}
+              rows={AREA_ROWS.map(([label, permission]) => ({ key: permission, label, allowed: (r: Role) => can(r, permission) }))}
+            />
+          </div>
+          <p className="text-caption border-t border-line bg-slate-50/50 px-5 py-3 sm:px-6">Admins configure the workspace but don&apos;t take workflow actions or approvals.</p>
+        </Panel>
+    </div>
   );
 }
 

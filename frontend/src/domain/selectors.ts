@@ -106,9 +106,17 @@ export function paymentPosition(db: Database) {
   const owing = (o: Order) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced" || o.paymentStatus === "held";
   const awaiting = balance((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced");
   const held = balance((o) => o.paymentStatus === "held");
-  const cleared = sum((o) => o.paymentStatus === "cleared" || o.paymentStatus === "received") + (sum(owing) - awaiting - held);
-  const total = cleared + awaiting + held;
-  return { cleared, awaiting, held, total, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
+  // Payment Completed: money in that Finance hasn't cleared yet — paid in full, plus what has come in on part-paid invoices.
+  const completed = sum((o) => o.paymentStatus === "received") + (sum(owing) - awaiting - held);
+  const cleared = sum((o) => o.paymentStatus === "cleared");
+  const total = cleared + completed + awaiting + held;
+  const count = {
+    cleared: open.filter((o) => o.paymentStatus === "cleared").length,
+    completed: open.filter((o) => o.paymentStatus === "received").length,
+    awaiting: open.filter((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced").length,
+    held: open.filter((o) => o.paymentStatus === "held").length,
+  };
+  return { cleared, completed, awaiting, held, total, count, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
 }
 
 /** Vessels with active vehicles, soonest ETA first. */

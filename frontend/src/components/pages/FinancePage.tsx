@@ -140,7 +140,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
         footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="POs" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ReceiptText />} title="Nothing to show" description="No POs in this view." />
+          <EmptyState icon={<ReceiptText />} title={db.orders.length === 0 ? "No POs yet" : "No POs found"} description={db.orders.length === 0 ? "POs show up here once employees send them to Finance, with their invoice and payment." : "No POs match this view or search."} />
         ) : (
           <Table>
             <THead>

@@ -7,7 +7,7 @@ import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { motion } from "framer-motion";
-import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, X } from "lucide-react";
+import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, UserPlus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -16,7 +16,7 @@ import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Select } from "@/components/ui/FormControls";
+import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
@@ -264,11 +264,28 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         {firstRun ? (
           <EmptyState
             icon={<CarFront />}
-            title={procurementOnly ? "No procurement orders yet" : "No orders yet"}
-            description={procurementOnly ? "An order shows up here once its vehicle is released." : user.role === "finance" ? "An order shows up here once the employee sends its PO." : employeeView ? "An order shows up here once its PO is generated." : user.role === "admin" ? "Orders the employees create or upload show up here." : "Orders you create or upload show up here."}
+            title={procurementOnly ? "No procurement orders yet" : user.role === "finance" ? "No orders with Finance yet" : "No active orders yet"}
+            description={
+              procurementOnly
+                ? "Orders show up here once their vehicle is released."
+                : user.role === "finance"
+                  ? "Orders show up here once an employee sends the PO to Finance."
+                  : employeeView
+                    ? "Orders show up here once their PO is generated. Create an order to get started."
+                    : "Orders your employees create or upload show up here, with their stage and payment."
+            }
+            action={
+              user.role === "employee" ? (
+                <CreateOrderButton />
+              ) : user.role === "admin" ? (
+                <Link href="/users" className={buttonClasses("primary", "md")}>
+                  <UserPlus /> Invite your team
+                </Link>
+              ) : undefined
+            }
           />
         ) : paged.items.length === 0 ? (
-          <EmptyState icon={<CarFront />} title="No orders found" description="Try a different filter or search term." />
+          <EmptyState icon={<CarFront />} title="No orders found" description="No orders match your filter or search." />
         ) : (
           <Table>
             <THead>

@@ -139,9 +139,9 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
         footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="exceptions" />}
       >
         {firstRun ? (
-          <EmptyState icon={<ShieldCheck />} title="No exceptions" description="Problems with an order show up here." />
+          <EmptyState icon={<ShieldCheck />} title="No exceptions raised" description="Anything that blocks an order — a pricing issue, a payment on hold or a failed check — shows up here for its owner to resolve." />
         ) : paged.items.length === 0 ? (
-          <EmptyState icon={<CircleCheck />} title="Nothing here" description="No exceptions match these filters." />
+          <EmptyState icon={<CircleCheck />} title="No exceptions found" description="No exceptions match your filter." />
         ) : (
           <Table>
             <THead>

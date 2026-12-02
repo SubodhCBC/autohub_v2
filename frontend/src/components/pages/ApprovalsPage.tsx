@@ -115,7 +115,15 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
         footer={rows.length === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="requests" />}
       >
         {rows.length === 0 ? (
-          <EmptyState icon={<ShieldCheck />} title="All clear" description={q ? "Nothing matches your search." : g.hint} />
+          db.approvals.length === 0 && !q ? (
+          <EmptyState
+            icon={<ShieldCheck />}
+            title="No clearance requests yet"
+            description="Highest-risk vehicles come here for a risk check before their PO, and for release clearance once payment is cleared."
+          />
+        ) : (
+          <EmptyState icon={<ShieldCheck />} title={q ? "No requests found" : "All clear"} description={q ? "No requests match your search." : g.hint} />
+        )
         ) : (
           <Table>
             <THead>

@@ -404,7 +404,7 @@ export function createEmptySeed(now = Date.now()): Database {
   return {
     version: DB_VERSION,
     seededAt: new Date(now).toISOString(),
-    settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true, dataset: "empty" },
+    settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true, dataset: "empty", emptyDefaulted: true },
     users: STAFF,
     orders: [],
     exceptions: [],

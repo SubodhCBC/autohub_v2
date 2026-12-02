@@ -133,7 +133,7 @@ function AuditView({ db }: { db: Database }) {
         footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="events" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ScrollText />} title="No events" description={period === "all" ? "Nothing matches these filters." : "Nothing in this period — try a longer one."} />
+          <EmptyState icon={<ScrollText />} title={db.audit.length === 0 ? "No activity yet" : "No events found"} description={db.audit.length === 0 ? "Every action on an order — created, priced, invoiced, cleared, released — is recorded here." : period === "all" ? "No events match your filter." : "Nothing in this period — try a longer one."} />
         ) : (
           <Table>
             <THead>

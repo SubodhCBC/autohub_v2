@@ -13,7 +13,7 @@ import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
+import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { NoAccess } from "./NoAccess";
@@ -113,7 +113,25 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
         footer={firstRun || rows.length === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />}
       >
         {firstRun ? (
-          <EmptyState icon={<Inbox />} title="Your queue is empty" description="New orders show up here." />
+          user.role === "finance" ? (
+            <EmptyState
+              icon={<Inbox />}
+              title="Nothing has reached Finance yet"
+              description="Orders land here once an employee generates their PO — ready to invoice, record payment and clear."
+            />
+          ) : (
+            <EmptyState
+              icon={<Inbox />}
+              title="Your work queue is empty"
+              description="Create your first order — it waits here for pricing and the PO, and comes back to you when it's ready for release."
+              action={
+                <>
+                  <CreateOrderButton />
+                  <SampleDataButton size="md" />
+                </>
+              }
+            />
+          )
         ) : rows.length === 0 ? (
           <EmptyState icon={<CircleCheck />} title="All clear" description={q ? "Nothing matches your search." : g.hint} />
         ) : (

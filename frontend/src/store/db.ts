@@ -54,8 +54,8 @@ function load(): Database {
       }
     } catch {}
   }
-  // First run (or schema change): seed and persist.
-  cache = createSeed();
+  // First run (or schema change): start "without data" and persist.
+  cache = createEmptySeed();
   cacheRaw = JSON.stringify(cache);
   try {
     localStorage.setItem(KEY, cacheRaw);
@@ -411,7 +411,8 @@ export function loadDataset(kind: Dataset) {
     const { parked, ...current } = db;
     const next = parked && datasetOf(parked) === kind ? parked : kind === "empty" ? createEmptySeed() : createSeed();
     upgrade(next);
-    return { ...next, parked: current };
+    // A chosen side sticks: the server's one-time "without data" default (server/store) never re-applies.
+    return { ...next, settings: { ...next.settings, emptyDefaulted: true }, parked: current };
   });
 }
 

@@ -304,6 +304,8 @@ export type Settings = {
   backfilled?: true;
   /** "empty" = the workspace was started with no orders (day-one view); absent = sample data. */
   dataset?: "empty";
+  /** Set once the workspace was moved to "without data" as the default (server/store), so a later switch to sample data sticks. */
+  emptyDefaulted?: true;
 };
 
 export type Database = {

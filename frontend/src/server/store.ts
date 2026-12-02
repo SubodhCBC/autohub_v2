@@ -17,7 +17,7 @@
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
-import { createSeed, DB_VERSION } from "@/mocks/seed";
+import { createEmptySeed, DB_VERSION } from "@/mocks/seed";
 import type { Database } from "@/types/domain";
 
 export type Snapshot = { rev: number; db: Database };
@@ -136,7 +136,20 @@ export async function readRev(): Promise<number> {
 }
 
 /**
- * Current data; seeds the demo dataset the first time, and reseeds once when the
+ * "Without data" is the default: a workspace that has never been moved there
+ * is switched to an empty one once, with its current data parked (the
+ * "With data" switch brings it back as it was). Returns null when no change.
+ */
+function defaultToEmpty(db: Database): Database | null {
+  if (db.settings.emptyDefaulted) return null;
+  if (db.settings.dataset === "empty") return { ...db, settings: { ...db.settings, emptyDefaulted: true } };
+  const { parked: _drop, ...current } = db;
+  void _drop;
+  return { ...createEmptySeed(), parked: current };
+}
+
+/**
+ * Current data; seeds an empty ("without data") workspace the first time, and reseeds once when the
  * saved copy is from an older schema (DB_VERSION), so every browser moves to the
  * new workflow together. The revision keeps counting up, so clients pick it up.
  */
@@ -144,8 +157,13 @@ export async function read(): Promise<Snapshot> {
   if (REDIS) {
     const [rev, raw] = await Promise.all([redis<string | null>(["GET", KEY_REV]), redis<string | null>(["GET", KEY_DB])]);
     const saved = raw ? (JSON.parse(raw) as Database) : null;
-    if (saved?.version === DB_VERSION) return { rev: Number(rev ?? 0), db: saved };
-    const seeded = createSeed();
+    if (saved?.version === DB_VERSION) {
+      const moved = defaultToEmpty(saved);
+      if (!moved) return { rev: Number(rev ?? 0), db: saved };
+      const res = await redis<[number, string?]>(["EVAL", CAS, 2, KEY_REV, KEY_DB, Number(rev ?? 0), JSON.stringify(moved)]);
+      return res.length === 1 ? { rev: res[0], db: moved } : { rev: res[0], db: JSON.parse(res[1]!) as Database };
+    }
+    const seeded = createEmptySeed();
     const next = Number(rev ?? 0) + 1;
     await redis(["SET", KEY_DB, JSON.stringify(seeded)]);
     await redis(["SET", KEY_REV, next]);
@@ -153,9 +171,16 @@ export async function read(): Promise<Snapshot> {
   }
   await loadFile();
   if (!mem.db || mem.db.version !== DB_VERSION) {
-    mem.db = createSeed();
+    mem.db = createEmptySeed();
     mem.rev += 1;
     saveFile();
+  } else {
+    const moved = defaultToEmpty(mem.db);
+    if (moved) {
+      mem.db = moved;
+      mem.rev += 1;
+      saveFile();
+    }
   }
   return { rev: mem.rev, db: mem.db };
 }

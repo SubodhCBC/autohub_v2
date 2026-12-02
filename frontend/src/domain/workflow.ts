@@ -5,7 +5,7 @@
  * The NestJS service will implement the same table server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Approval, AuditEvent, Database, FieldChange, Notice, Order, OrderException, OrderStage } from "@/types/domain";
+import type { Approval, AuditEvent, Database, FieldChange, Notice, Order, OrderException, OrderStage, PaymentAttachment } from "@/types/domain";
 import { chargesOnlyBreakdown, DEFAULT_TERMS, invoiceDueAt } from "./pricing";
 import { columnOf, INSPECTION_FIELDS, INVOICE_EDIT_FIELDS, laterFieldsFor, valueNzdOf, type CsvColumn } from "./orderFields";
 
@@ -69,7 +69,8 @@ export type ActionId =
   | "pass_inspection"
   | "fail_inspection"
   | "resolve_exception"
-  | "raise_exception";
+  | "raise_exception"
+  | "mark_high_risk";
 
 type ActionRule = { roles: Role[]; from?: OrderStage[]; label: string };
 
@@ -98,6 +99,9 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   fail_inspection: { roles: ["checker"], label: "Fail inspection" },
   resolve_exception: { roles: ["employee", "finance", "checker"], label: "Resolve" },
   raise_exception: { roles: ["employee", "finance", "checker"], label: "Raise exception" },
+  // Edit order › Mark highest risk: before the PO it sends the Checker's risk check (Generate PO waits
+  // for it); with Finance it sends the order to the Checker's release clearance once the payment clears.
+  mark_high_risk: { roles: ["employee"], from: ["draft", "pricing", "awaiting_payment"], label: "Marked highest risk" },
 };
 
 export type Actor = { id: string; role: Role };
@@ -351,6 +355,8 @@ export function runAction(
     /** record_payment */
     amount?: number;
     reference?: string;
+    /** record_payment: files attached as proof (details only). */
+    attachments?: PaymentAttachment[];
     /**
      * save_shipping / resubmit_release (employee: shipping), approve_release
      * (checker: inspection) and pass / fail_inspection (checker: inspection fields only):
@@ -478,7 +484,8 @@ export function runAction(
       const amount = Math.round(payload.amount! * 100) / 100;
       const ref = payload.reference!.trim();
       const note = payload.reason?.trim() || undefined;
-      inv.payments = [...(inv.payments ?? []), { amount, reference: ref, ...(note ? { note } : {}), at: now, by: actor.id }];
+      const files = payload.attachments?.length ? payload.attachments : undefined;
+      inv.payments = [...(inv.payments ?? []), { amount, reference: ref, ...(note ? { note } : {}), ...(files ? { attachments: files } : {}), at: now, by: actor.id }];
       inv.balance = Math.max(0, Math.round((inv.balance - amount) * 100) / 100);
       order.updatedAt = now;
       if (inv.balance === 0) {
@@ -489,6 +496,7 @@ export function runAction(
         detail = `Part payment ${nzd(amount)} · ref ${ref} · balance ${nzd(inv.balance)}`;
       }
       if (note) detail += ` · ${note}`;
+      if (files) detail += ` · ${files.length} file${files.length === 1 ? "" : "s"} attached (${files.map((f) => f.fileName).join(", ")})`;
       break;
     }
     case "clear_payment": {
@@ -596,6 +604,20 @@ export function runAction(
       }
       notify(draft, orderId, "Employee team", "in_app", `${order.id} inspection ${passed ? "passed" : `failed — ${note}`}`);
       detail = passed ? `Passed${note ? ` · ${note}` : ""}` : `Failed · ${note} · blocking exception sent to the employee`;
+      break;
+    }
+    case "mark_high_risk": {
+      if (order.highRisk) throw new WorkflowError("This order is already marked highest risk.");
+      order.highRisk = true;
+      order.updatedAt = now;
+      if (order.stage === "draft" || order.stage === "pricing") {
+        order.riskInspection = { status: "requested", requestedBy: actor.id, requestedAt: now };
+        draft.approvals.unshift({ id: uid("apr"), orderId, kind: "inspection", requestedBy: actor.id, requestedAt: now, status: "pending" });
+        notify(draft, orderId, "Checker team", "in_app", `${order.id} marked highest risk — risk check (inspection) requested`);
+        detail = "Risk check (inspection) sent to the Checker · Generate PO waits for it";
+      } else {
+        detail = "Goes to the Checker for release clearance once the payment clears";
+      }
       break;
     }
     case "raise_exception": {

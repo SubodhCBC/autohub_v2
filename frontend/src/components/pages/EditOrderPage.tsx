@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, ClipboardCheck, CircleAlert, CircleCheck, PencilLine, Ship, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, ClipboardCheck, CircleAlert, CircleCheck, PencilLine, Ship, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -13,16 +13,18 @@ import { usePortalRouter } from "@/hooks/usePortal";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
+import { Modal } from "@/components/ui/Modal";
 import { NoAccess } from "./NoAccess";
 import { can, PermissionError } from "@/domain/permissions";
 import { EDIT_STEPS, isValidChassis, validateEdits, type EditStepField } from "@/domain/orders";
-import { pendingApproval, WorkflowError } from "@/domain/workflow";
+import { canRun, pendingApproval, WorkflowError } from "@/domain/workflow";
 import { groupFields, SECTION_LABEL, valueNzdOf, type OrderFieldSection } from "@/domain/orderFields";
 import { vehicleName } from "@/domain/selectors";
 import { saveOrderEdits } from "@/store/db";
 import { money } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
+import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
 /**
  * Edit order — the same page as Create order (Buyer · Vehicle · Shipping, then
@@ -68,6 +70,11 @@ const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
 function EditForm({ db, user, order }: { db: Database; user: SessionUser; order: Order }) {
   const router = usePortalRouter();
+  const { run } = useWorkspace();
+  /** Review › Mark highest risk: the confirmation window. */
+  const [confirmRisk, setConfirmRisk] = useState(false);
+  const canMarkRisk = !order.highRisk && !canRun(db, { id: user.id, role: user.role }, "mark_high_risk", order);
+  const beforePo = order.stage === "draft" || order.stage === "pricing";
   // Opened from a queue step (e.g. Clearance on hold): go back there, where Resubmit is.
   const backHref = useSearchParams().get("back") === "queue" ? `/queue/${order.id}` : `/orders/${order.id}`;
   const vessels = useMemo(() => [...new Set(db.orders.map((o) => o.voyage.vessel))].sort(), [db]);
@@ -224,6 +231,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           <p className="mt-1 truncate text-[13.5px] text-ink-500">
             <span className="font-medium text-ink-700">{order.id}</span> · {vehicleName(order)} · {order.customer.name}
           </p>
+          <CreatedMeta db={db} order={order} className="mt-1.5" />
         </div>
         <span className={cn("rounded-full px-3 py-1 text-[12.5px] font-medium ring-1 ring-inset", changed.length ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-slate-50 text-ink-500 ring-slate-200")}>
           {changed.length ? `${changed.length} change${changed.length > 1 ? "s" : ""}${risky.length ? ` · ${risky.length} need${risky.length === 1 ? "s" : ""} approval` : ""}` : "No changes yet"}
@@ -332,6 +340,23 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                   </span>
                 </div>
               )}
+              {order.highRisk && (
+                <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                    <ShieldAlert className="size-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-amber-900">Marked highest risk</p>
+                    <p className="text-[12.5px] text-amber-800">
+                      {order.riskInspection?.status === "requested"
+                        ? "The Checker's risk check is open — Generate PO waits for it."
+                        : order.riskInspection?.status === "passed"
+                          ? "The Checker passed the risk check."
+                          : "Goes to the Checker for release clearance once the payment clears."}
+                    </p>
+                  </div>
+                </div>
+              )}
               {changed.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-10 text-center text-[13px] text-ink-500">Nothing has changed yet — go back to a step to edit it.</p>
               ) : (
@@ -399,6 +424,12 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               <Button variant="ghost" onClick={leave}>
                 Cancel
               </Button>
+              {/* Review only, like Create order: send a risk check to the Checker (asks to confirm first). */}
+              {step === REVIEW && canMarkRisk && (
+                <Button variant="secondary" leftIcon={<ShieldAlert />} onClick={() => setConfirmRisk(true)} className="text-amber-700 hover:text-amber-800">
+                  Mark highest risk
+                </Button>
+              )}
               {step < REVIEW ? (
                 <>
                   <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>
@@ -415,6 +446,55 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           </footer>
         </motion.section>
       </div>
+
+      <Modal
+        open={confirmRisk}
+        onClose={() => setConfirmRisk(false)}
+        title="Mark highest risk?"
+        description={`${order.id} · ${vehicleName(order)} · ${order.vehicle.vin}`}
+        icon={<ShieldAlert />}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmRisk(false)}>
+              Cancel
+            </Button>
+            <Button
+              leftIcon={<ShieldAlert />}
+              onClick={() => {
+                if (!run("mark_high_risk", order.id, undefined, "Marked highest risk")) return;
+                setConfirmRisk(false);
+                // Before the PO the risk check is now with the Checker: straight to My work queue › Awaiting Checker.
+                if (beforePo) {
+                  setEdits({});
+                  router.push("/queue?group=checker");
+                }
+              }}
+            >
+              Mark highest risk
+            </Button>
+          </>
+        }
+      >
+        <ul className="space-y-2.5 text-[13.5px] text-ink-700">
+          {(beforePo
+            ? [
+                "A risk check (inspection) is sent to the Checker now — maker-checker.",
+                "The order moves to My work queue › Awaiting Checker — you can still set the price breakdown there.",
+                "Generate PO stays locked until the Checker passes the inspection. If it fails, a blocking exception comes back to you.",
+              ]
+            : ["The PO is already with Finance, so no risk check is sent now.", "Once the payment clears, the order goes to the Checker for release clearance instead of straight to Ready for release."]
+          ).map((t) => (
+            <li key={t} className="flex items-start gap-2.5">
+              <CircleCheck className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              {t}
+            </li>
+          ))}
+          <li className="flex items-start gap-2.5 text-ink-500">
+            <CircleAlert className="mt-0.5 size-4 shrink-0 text-ink-400" />
+            This applies at once — separately from the field changes on this page — and is kept in the audit trail.
+          </li>
+        </ul>
+      </Modal>
     </>
   );
 }

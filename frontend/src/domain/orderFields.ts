@@ -118,8 +118,8 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "width_cm", later: "employee", column: "WIDTH", label: "Width (cm)", section: "vehicle", type: "number", example: "175" },
   { key: "height_cm", later: "employee", column: "HEIGHT", label: "Height (cm)", section: "vehicle", type: "number", example: "149" },
   { key: "m3", later: "employee", column: "M3", label: "M3", section: "vehicle", type: "number", example: "11.69" },
-  { key: "currency", column: "CURRENCY", label: "Currency", section: "vehicle", required: true, type: "select", example: "¥", options: CURRENCIES.map(({ value, label }) => ({ value, label })) },
-  { key: "price", column: "PRICE", label: "Price", section: "vehicle", required: true, type: "number", example: "1250000", hint: "Customs value is worked out in NZD from this" },
+  { key: "currency", later: "finance", column: "CURRENCY", label: "Currency", section: "vehicle", type: "select", example: "¥", options: CURRENCIES.map(({ value, label }) => ({ value, label })) },
+  { key: "price", later: "finance", column: "PRICE", label: "Price", section: "vehicle", type: "number", example: "1250000", hint: "Customs value is worked out in NZD from this" },
   { key: "finance", later: "finance", column: "FINANCE", label: "Finance", section: "vehicle", example: "", hint: "Finance arrangement, if any" },
   { key: "landed", later: "finance", column: "LANDED", label: "Landed", section: "vehicle", example: "" },
   { key: "landed_price", later: "finance", column: "LANDED PRICE", label: "Landed price", section: "vehicle", type: "number", example: "0" },
@@ -175,7 +175,6 @@ export const STEP_GROUPS: Partial<Record<OrderFieldSection, { title: string; key
   vehicle: [
     { title: "Identification", keys: ["vin", "make", "model", "model_code", "model_variant", "grade", "year", "colour"] },
     { title: "Specifications", keys: ["odometer_km", "engine_cc", "fuel", "seats", "shape"] },
-    { title: "Price", keys: ["currency", "price"] },
   ],
   freight: [
     { title: "Carrier", keys: ["shipping_company", "vessel", "voyage_no", "booking_no"] },

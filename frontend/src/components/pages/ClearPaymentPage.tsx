@@ -17,6 +17,7 @@ import { can } from "@/domain/permissions";
 import { canRun } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { moneyExact } from "@/lib/format";
+import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
 /**
  * Finance › Clear payment on its own page (it's too big for a modal): the
@@ -121,6 +122,7 @@ export function ClearPaymentPage() {
             <span className="font-medium text-ink-700">{o.id}</span> · {vehicleName(o)} · {o.customer.name}
             {o.invoice?.invoiceNo ? ` · ${o.invoice.invoiceNo}` : ""}
           </p>
+          <CreatedMeta db={db} order={o} className="mt-1.5" />
         </div>
       </div>
 

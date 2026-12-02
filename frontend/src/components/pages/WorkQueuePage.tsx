@@ -72,9 +72,10 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
   // Price & PO: everything is the employee's own draft/pricing work, so instead of
   // Status and Value (not priced yet) it shows who created the order.
   const isPoQueue = g.id === "po";
-  // Employee › Awaiting payment / Awaiting Checker / Ready for release: shows which
-  // stage it is at, who created it and when — instead of Status and Value.
-  const isStageQueue = user.role === "employee" && ["payment", "checker", "ready"].includes(g.id);
+  // Employee › Awaiting payment / Awaiting Checker / Ready for release and Finance › Generate invoice,
+  // Awaiting payment, Payment Completed: shows which stage it is at, who created it and when — instead of Status and Value
+  // (both stay on the order page's card).
+  const isStageQueue = (user.role === "employee" && ["payment", "checker", "ready"].includes(g.id)) || (user.role === "finance" && ["invoice", "payment", "clear"].includes(g.id));
   const showCreatedBy = isPoQueue || isStageQueue;
   const showStatus = !isPoQueue && !isStageQueue;
   const showValue = !isPoQueue && !isStageQueue;

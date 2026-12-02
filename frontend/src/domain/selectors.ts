@@ -131,7 +131,19 @@ export function incomingVoyages(db: Database) {
  * badge and the Exceptions page's first tab both use this, so they always match.
  */
 export function myOpenExceptions(db: Database, role: Role) {
-  return db.exceptions.filter((e) => e.status === "open" && (role === "admin" || e.ownerRole === role || (role === "checker" && checkerTracks(db, e))));
+  return db.exceptions.filter(
+    (e) => e.status === "open" && (role === "admin" || (e.ownerRole === role && (role !== "employee" || employeeSees(e))) || (role === "checker" && checkerTracks(db, e))),
+  );
+}
+
+/**
+ * Employee › Exceptions: exceptions someone raised by hand with a reason (an employee, Finance or the
+ * Checker) for the Employee team, plus the Create order chassis checks the system raises (format,
+ * duplicate) — those block the order from Price & PO, so they're fixed here. Failed CSV upload rows
+ * show on the same page in their own panel.
+ */
+export function employeeSees(e: Database["exceptions"][number]) {
+  return !!e.raisedBy || e.type === "validation" || e.type === "duplicate";
 }
 
 /**

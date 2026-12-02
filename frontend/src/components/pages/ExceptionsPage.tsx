@@ -20,9 +20,9 @@ import { Modal } from "@/components/ui/Modal";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
-import { vehicleName, myOpenExceptions } from "@/domain/selectors";
-import { age, relative } from "@/lib/format";
-import type { SessionUser } from "@/types/auth";
+import { vehicleName, myOpenExceptions, userName } from "@/domain/selectors";
+import { age, dateTime, relative } from "@/lib/format";
+import { ROLE_LABELS, type SessionUser } from "@/types/auth";
 import type { Database, ExceptionType, OrderException } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
@@ -43,6 +43,10 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   const [note, setNote] = useState("");
 
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
+  const raiserRole = (id: string) => {
+    const r = db.users.find((u) => u.id === id)?.role;
+    return r ? ROLE_LABELS[r] : "";
+  };
   const [raising, setRaising] = useState(false);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const view = useSearchParams().get("view");
@@ -128,7 +132,13 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                 className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-44"
                 value={type}
                 onChange={(e) => setType(e.target.value as ExceptionType | "")}
-                options={[{ label: "All types", value: "" }, ...Object.entries(EXCEPTION_TYPE_LABEL).map(([value, label]) => ({ value, label }))]}
+                // Only the types in this list, so every option finds something.
+                options={[
+                  { label: "All types", value: "" },
+                  ...Object.entries(EXCEPTION_TYPE_LABEL)
+                    .filter(([value]) => mine.some((e) => e.type === value))
+                    .map(([value, label]) => ({ value, label })),
+                ]}
               />
               <TableSearch value={q} onChange={setQ} placeholder="Search reason, order, chassis…" />
             </div>
@@ -146,9 +156,10 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
               <tr>
                 <TH>Exception</TH>
                 <TH>Order</TH>
+                <TH>Requested by</TH>
                 <TH>Owner</TH>
                 <TH>Severity</TH>
-                <TH>Age</TH>
+                <TH>Requested at</TH>
                 <TH align="right">Action</TH>
               </tr>
             </THead>
@@ -182,6 +193,19 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       </Link>
                       <p className="text-caption">{o ? vehicleName(o) : ""}</p>
                     </TD>
+                    <TD className="whitespace-nowrap">
+                      {e.raisedBy ? (
+                        <>
+                          <p className="font-medium text-ink-800">{userName(db, e.raisedBy)}</p>
+                          <p className="text-caption">{raiserRole(e.raisedBy)}</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-medium text-ink-800">System check</p>
+                          <p className="text-caption">At order entry</p>
+                        </>
+                      )}
+                    </TD>
                     <TD>
                       <RoleBadge role={e.ownerRole} />
                     </TD>
@@ -189,10 +213,11 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       <SeverityBadge severity={e.severity} />
                     </TD>
                     <TD className="whitespace-nowrap">
+                      <p className="text-ink-700">{dateTime(e.createdAt)}</p>
                       {e.status === "resolved" ? (
-                        <span className="text-sage-700">Resolved {relative(e.resolvedAt!)}</span>
+                        <p className="text-caption text-sage-700">Resolved {relative(e.resolvedAt!)}</p>
                       ) : (
-                        relative(e.createdAt)
+                        <p className="text-caption">{relative(e.createdAt)}</p>
                       )}
                     </TD>
                     <TD align="right">

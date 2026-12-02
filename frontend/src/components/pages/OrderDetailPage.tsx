@@ -1,6 +1,7 @@
 "use client";
 
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
+import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
 import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
@@ -42,7 +43,7 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/components/ui/Toast";
-import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
+import { ApprovalKindBadge, EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
 import { OrderProgress, OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
 import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, tabStep, type QueueGroup } from "@/domain/queue";
@@ -50,13 +51,14 @@ import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, t
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
-import { ACTIONS, actionLabel, blockingExceptions, catalogueCharges, isOverride, statusOf, type ActionId } from "@/domain/workflow";
+import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
-import { userName, vehicleName } from "@/domain/selectors";
+import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, moneyExact, relative } from "@/lib/format";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
-import type { Database, Order, OrderException, Provenance } from "@/types/domain";
+import type { Approval, Database, Order, OrderException, Provenance } from "@/types/domain";
+import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 
@@ -574,13 +576,146 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
   );
 }
 
+/** Why a request was raised: the requester's note, else what the request kind means. */
+function requestReason(a: Approval, o: Order): string {
+  if (a.requestNote) return a.requestNote;
+  switch (a.kind) {
+    case "release":
+      return o.highRisk ? "Highest risk — sent for release clearance when the payment cleared" : "Payment cleared — verify the vehicle before release";
+    case "inspection":
+      return "Marked highest risk — risk check (inspection) before the PO is generated";
+    case "stock_check":
+      return "Confirm the vehicle is physically in stock";
+    case "order_change":
+      return `High-risk field change${(a.changes?.length ?? 0) === 1 ? "" : "s"} — needs a second person's sign-off`;
+  }
+}
+
+/**
+ * Checker › request page: the request(s) on this order in full — what was asked, who asked and when,
+ * why (the requester's note, failed checks, missing fields or other exceptions) and the facts to decide on.
+ */
+function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?: boolean }) {
+  const mine = db.approvals.filter((a) => a.orderId === o.id);
+  // Open requests first (oldest first), else the latest decided one.
+  const open = mine.filter((a) => a.status === "pending").sort((a, b) => a.requestedAt.localeCompare(b.requestedAt));
+  const latest = mine.filter((a) => a.status !== "pending").sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
+  const list = open.length ? open : latest ? [latest] : [];
+  const issues = db.exceptions.filter((e) => e.orderId === o.id && e.status === "open");
+  const roleOf = (id: string) => {
+    const r = db.users.find((u) => u.id === id)?.role;
+    return r ? ROLE_LABELS[r] : "";
+  };
+  if (!list.length && !issues.length) return null;
+  const row = (label: string, value: ReactNode, mono?: boolean) => (
+    <div className="flex items-baseline justify-between gap-3 py-1.5">
+      <dt className="shrink-0 text-[12px] text-ink-400">{label}</dt>
+      <dd className={cn("min-w-0 text-right text-[12.5px] break-words text-ink-800", mono && "font-mono text-[12px] tracking-tight")}>{value}</dd>
+    </div>
+  );
+  return (
+    <section aria-label="Request" className={cn(cardSurface, "hover:translate-y-0")}>
+      <header className="flex items-center justify-between gap-2 border-b border-line px-5 py-3">
+        <h3 className="text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">Request</h3>
+        {open.length > 1 && <span className="text-[11.5px] font-medium text-ink-400">{open.length} open</span>}
+      </header>
+      {/* Wide (Checker request page, full layout): request · exceptions · extra information side by side. */}
+      <div className={cn("divide-y divide-slate-100", wide && "lg:grid lg:grid-cols-3 lg:divide-x lg:divide-y-0")}>
+        {list.map((a) => (
+          <div key={a.id} className="px-5 py-3.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ApprovalKindBadge kind={a.kind} />
+              {a.status === "pending" ? (
+                <Badge variant="warning" dot pulse>
+                  Pending
+                </Badge>
+              ) : (
+                <Badge variant={a.status === "approved" ? "success" : "danger"} dot>
+                  {a.status === "approved" ? "Approved" : "Not approved"}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-2 text-[13px] leading-snug font-medium text-ink-900">{requestReason(a, o)}</p>
+            <dl className="mt-2 divide-y divide-slate-100">
+              {row(
+                "Requested by",
+                <>
+                  {userName(db, a.requestedBy)}
+                  <span className="block text-[11px] text-ink-400">{[roleOf(a.requestedBy), employeeIdOf(db, a.requestedBy)].filter(Boolean).join(" · ")}</span>
+                </>,
+              )}
+              {row(
+                "Requested at",
+                <>
+                  {dateTime(a.requestedAt)}
+                  <span className="block text-[11px] text-ink-400">{relative(a.requestedAt)}</span>
+                </>,
+              )}
+              {a.kind === "release" && o.clearanceHold && row("Was on hold", o.clearanceHold.reason)}
+              {a.status !== "pending" && a.decidedBy && row("Decided", `${userName(db, a.decidedBy)} · ${dateTime(a.decidedAt!)}`)}
+              {a.status !== "pending" && a.reason && row("Decision note", a.reason)}
+            </dl>
+            {a.kind === "order_change" && !!a.changes?.length && (
+              <ul className="mt-2 space-y-1 rounded-lg bg-slate-50/80 px-3 py-2 text-[12px] ring-1 ring-slate-100 ring-inset">
+                {a.changes.map((c) => (
+                  <li key={c.field}>
+                    <span className="text-ink-500">{c.label}:</span> <span className="text-ink-400 line-through">{c.before || "—"}</span> → <span className="font-medium text-ink-900">{c.after || "—"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+
+        {/* Failed checks, missing fields and other problems on the order. */}
+        {issues.length > 0 && (
+          <div className="px-5 py-3.5">
+            <p className="text-overline mb-2">Open exceptions · {issues.length}</p>
+            <ul className="space-y-2">
+              {issues.map((e) => (
+                <li key={e.id} className={cn("rounded-lg border px-3 py-2", e.blocking ? "border-red-200 bg-red-50/60" : "border-amber-200 bg-amber-50/50")}>
+                  <p className="text-[12.5px] font-medium text-ink-900">{e.reason}</p>
+                  <p className="mt-0.5 text-[11.5px] text-ink-500">
+                    {EXCEPTION_TYPE_LABEL[e.type]} · {e.raisedBy ? `by ${userName(db, e.raisedBy)}` : "System check"} · {relative(e.createdAt)}
+                    {e.blocking && <span className="font-semibold text-red-600"> · Blocking</span>}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Extra information to decide on. */}
+        <dl className="px-5 py-3">
+          {row("Highest risk", o.highRisk ? "Yes" : "No")}
+          {row("Chassis no.", o.vehicle.vin, true)}
+          {row("Voyage", `${o.voyage.vessel} · ${o.voyage.arrivedAt ? `landed ${o.voyage.destinationPort}` : `ETA ${date(o.voyage.eta)}`}`)}
+          {row("Payment", <PaymentBadge status={o.paymentStatus} />)}
+          {o.billing?.po && row("PO", o.billing.po.number, true)}
+          {o.invoice?.invoiceNo && row("Invoice", o.invoice.invoiceNo, true)}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 /** Top card when an order is opened from a work-queue group: the group, the status and the order in brief. */
-function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<QueueGroup, "label">; order: Order; turn: string; mine: boolean; blocked: boolean }) {
+function QueueOrderCard({ db, group, order: o, turn, mine, blocked, wide }: { db: Database; group: Pick<QueueGroup, "label">; order: Order; turn: string; mine: boolean; blocked: boolean; wide?: boolean }) {
   const facts: { label: string; value: ReactNode; sub?: ReactNode; mono?: boolean }[] = [
-    { label: "Order", value: o.id, sub: `Created ${relative(o.createdAt)}` },
+    { label: "Order", value: o.id, sub: o.source === "import" ? "File import" : "Manual entry" },
     { label: "Vehicle", value: vehicleName(o), sub: <span className="font-mono text-[11.5px] tracking-tight">{o.vehicle.vin}</span> },
     { label: "Customer", value: o.customer.name, sub: o.customer.region },
+    { label: "Created by", value: userName(db, o.ownerId), sub: employeeIdOf(db, o.ownerId) || undefined },
+    { label: "Created at", value: dateTime(o.createdAt), sub: relative(o.createdAt) },
   ];
+  // Value: the invoice once there is one, else the PO (not shown before the PO).
+  const value = o.invoice?.invoiceNo ? o.invoice.total : o.billing?.po?.amount;
+  if (value)
+    facts.push({
+      label: "Value",
+      value: moneyExact(value),
+      sub: o.invoice?.invoiceNo ? (o.invoice.balance > 0.005 && o.invoice.balance < value - 0.005 ? `Invoice · ${moneyExact(o.invoice.balance)} due` : "Invoice total") : "PO total",
+    });
   return (
     <section aria-label={group.label} className={cn(cardSurface, "hover:translate-y-0", mine && !blocked && "border-brand-200")}>
       <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4">
@@ -598,11 +733,12 @@ function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<
         </div>
         <OrderProgress order={o} blocked={blocked} />
       </div>
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-3 lg:grid-cols-1">
+      <dl className={cn("grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2", wide ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-1")}>
         {facts.map((f) => (
           <div key={f.label} className="min-w-0">
             <dt className="text-[11.5px] font-medium tracking-[0.04em] text-ink-400 uppercase">{f.label}</dt>
-            <dd className="mt-1 truncate text-[14px] font-semibold text-ink-900">{f.value}</dd>
+            {/* The order ID is the focus of the card: larger than the other facts. */}
+            <dd className={cn("mt-1 truncate font-semibold text-ink-900", f.label === "Order" ? "text-[24px] leading-tight tracking-[-0.02em]" : "text-[14px]")}>{f.value}</dd>
             {f.sub && <dd className="text-caption truncate">{f.sub}</dd>}
           </div>
         ))}
@@ -611,120 +747,142 @@ function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<
   );
 }
 
-/** One finished step in the order's story. */
-type StoryEntry = { key: string; icon: ReactNode; title: string; text: ReactNode; by?: string; at: string; value?: ReactNode };
+/** One finished step in the order's story: one short line. */
+type StoryEntry = { key: string; icon: ReactNode; title: string; text: ReactNode; by?: string; at: string; value?: string };
+
+const monoText = (v: string) => <span className="font-mono text-[11.5px] tracking-tight">{v}</span>;
 
 /** The earlier steps of an order, oldest first — what happened, who did it, when, and its key figure. */
 function storyOf(db: Database, o: Order): StoryEntry[] {
   const lastBy = (label: string) => db.audit.find((e) => e.orderId === o.id && e.action === label);
-  const out: StoryEntry[] = [
-    {
-      key: "created",
-      icon: <ClipboardList />,
-      title: "Order created",
-      text: (
-        <>
-          {vehicleName(o)} for <span className="font-medium text-ink-700">{o.customer.name}</span>
-        </>
-      ),
-      by: userName(db, o.ownerId),
-      at: o.createdAt,
-    },
-  ];
+  const out: StoryEntry[] = [{ key: "created", icon: <ClipboardList />, title: "Order created", text: `${vehicleName(o)} · ${o.customer.name}`, by: userName(db, o.ownerId), at: o.createdAt }];
   const ri = o.riskInspection;
-  if (ri?.status === "passed" && ri.checkedAt)
-    out.push({ key: "risk", icon: <ShieldCheck />, title: "Risk check passed", text: "Highest-risk vehicle inspected by the Checker", by: ri.checkedBy && userName(db, ri.checkedBy), at: ri.checkedAt });
+  if (ri?.status === "passed" && ri.checkedAt) out.push({ key: "risk", icon: <ShieldCheck />, title: "Risk check passed", text: "Inspected by the Checker", by: ri.checkedBy && userName(db, ri.checkedBy), at: ri.checkedAt });
   const po = o.billing?.po;
-  if (po)
-    out.push({
-      key: "po",
-      icon: <FilePlus2 />,
-      title: "PO generated",
-      text: <span className="font-mono text-[11.5px] tracking-tight">{po.number}</span>,
-      by: userName(db, po.generatedBy),
-      at: po.generatedAt,
-      value: moneyExact(po.amount),
-    });
+  if (po) out.push({ key: "po", icon: <FilePlus2 />, title: "PO generated", text: monoText(po.number), by: userName(db, po.generatedBy), at: po.generatedAt, value: moneyExact(po.amount) });
   const inv = o.invoice;
-  if (inv?.invoiceNo && inv.postedAt)
-    out.push({
-      key: "invoice",
-      icon: <ReceiptText />,
-      title: "Invoice sent",
-      text: <span className="font-mono text-[11.5px] tracking-tight">{inv.invoiceNo}</span>,
-      by: inv.postedBy && userName(db, inv.postedBy),
-      at: inv.postedAt,
-      value: moneyExact(inv.total),
-    });
+  if (inv?.invoiceNo && inv.postedAt) out.push({ key: "invoice", icon: <ReceiptText />, title: "Invoice sent", text: monoText(inv.invoiceNo), by: inv.postedBy && userName(db, inv.postedBy), at: inv.postedAt, value: moneyExact(inv.total) });
   const pays = inv?.payments ?? [];
   if (inv && pays.length) {
-    const paid = pays.reduce((n, x) => n + x.amount, 0);
     const last = pays[pays.length - 1];
-    out.push({
-      key: "paid",
-      icon: <CircleDollarSign />,
-      title: inv.balance > 0.005 ? "Part payment received" : "Payment received",
-      text: inv.balance > 0.005 ? `${moneyExact(inv.balance)} still due` : "Paid in full",
-      by: userName(db, last.by),
-      at: last.at,
-      value: moneyExact(paid),
-    });
+    const part = inv.balance > 0.005;
+    out.push({ key: "paid", icon: <CircleDollarSign />, title: part ? "Part payment received" : "Payment received", text: part ? `${moneyExact(inv.balance)} still due` : "Paid in full", by: userName(db, last.by), at: last.at, value: moneyExact(pays.reduce((n, x) => n + x.amount, 0)) });
   }
   if (o.paymentStatus === "cleared") {
     const ev = lastBy(ACTIONS.clear_payment.label);
-    out.push({ key: "cleared", icon: <BadgeCheck />, title: "Payment cleared", text: "Verified by Finance · ledger updated", by: ev && userName(db, ev.actorId), at: ev?.at ?? o.updatedAt });
+    out.push({ key: "cleared", icon: <BadgeCheck />, title: "Payment cleared", text: "Ledger updated", by: ev && userName(db, ev.actorId), at: ev?.at ?? o.updatedAt });
   }
+  const shipEv = lastBy(ACTIONS.save_shipping.label);
+  if (shipEv) out.push({ key: "shipping", icon: <Ship />, title: "Shipping details saved", text: "For the release", by: userName(db, shipEv.actorId), at: shipEv.at });
   const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release" && a.status === "approved").sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))[0];
-  if (rel?.decidedAt) out.push({ key: "clearance", icon: <ShieldCheck />, title: "Cleared for release", text: "Vehicle details verified by the Checker", by: rel.decidedBy && userName(db, rel.decidedBy), at: rel.decidedAt });
-  if (o.releasedAt) out.push({ key: "released", icon: <Truck />, title: "Vehicle released", text: o.delivery ? o.delivery.transporter : "Handed over", at: o.releasedAt });
+  if (rel?.decidedAt) out.push({ key: "clearance", icon: <ShieldCheck />, title: "Cleared for release", text: "Verified by the Checker", by: rel.decidedBy && userName(db, rel.decidedBy), at: rel.decidedAt });
+  if (o.releasedAt) out.push({ key: "released", icon: <Truck />, title: "Vehicle released", text: o.delivery?.transporter ?? "Handed over", at: o.releasedAt });
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
-/** "Story so far": the steps behind this order, then where it is now. */
-function OrderStory({ db, order: o, now, mine }: { db: Database; order: Order; now: string; mine: boolean }) {
-  const entries = storyOf(db, o);
-  const st = statusOf(o);
+/**
+ * Everything about the order in one window (from Order journey › View order file): the Create order
+ * fields, what was added after creation, the PO, the invoice and payments, and the release.
+ */
+function FullDetailsModal({ db, order: o, open, onClose }: { db: Database; order: Order; open: boolean; onClose: () => void }) {
+  const po = o.billing?.po;
+  const ship = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
+  const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  const block = (title: string, icon: ReactNode, children: ReactNode) => (
+    <section className="space-y-3">
+      <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900 [&_svg]:size-4 [&_svg]:text-ink-400">
+        {icon}
+        {title}
+      </p>
+      {children}
+    </section>
+  );
   return (
-    <section aria-label="Story so far" className={cn(cardSurface, "hover:translate-y-0")}>
-      <header className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h3 className="text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">Story so far</h3>
-        <span className="text-[11px] font-medium text-ink-400 tabular-nums">
-          {entries.length} step{entries.length === 1 ? "" : "s"}
-        </span>
+    <Modal open={open} onClose={onClose} size="2xl" title={`${o.id} · Order file`} description={`${vehicleName(o)} · ${o.customer.name}`} icon={<ClipboardList />}>
+      <div className="space-y-7">
+        {block(
+          "Order",
+          <ClipboardList />,
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <OrderFieldsCards db={db} order={o} />
+            <RecordCard record={o.record} />
+          </div>,
+        )}
+        {po &&
+          block(
+            "Pricing & PO",
+            <ReceiptText />,
+            <div className="overflow-hidden rounded-xl border border-slate-200 [&>div]:px-4 [&>div]:py-4">
+              <PriceBreakdownCard items={po.breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={po.breakdown} threshold={db.settings.overrideThresholdPct} />
+            </div>,
+          )}
+        {(po || o.invoice) &&
+          block(
+            "Payment",
+            <FileText />,
+            <div className="rounded-xl border border-slate-200 p-4 sm:p-5">
+              <PoPanel db={db} order={o} />
+              <PaymentsList db={db} order={o} />
+            </div>,
+          )}
+        {(ship.length > 0 || rel || o.releasedAt) &&
+          block(
+            "Release",
+            <Truck />,
+            <div className="rounded-xl border border-slate-200 p-4 sm:p-5">
+              <SpecGroup>
+                {ship.map((f) => (
+                  <Spec dense key={f.key} label={f.label} value={f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)]} />
+                ))}
+                {rel && (
+                  <Spec
+                    dense
+                    label="Release clearance"
+                    value={rel.status === "approved" ? `Approved · ${userName(db, rel.decidedBy!)} · ${dateTime(rel.decidedAt!)}` : rel.status === "pending" ? "With the Checker" : "On hold"}
+                  />
+                )}
+                {o.clearanceHold && <Spec dense label="Hold reason" value={o.clearanceHold.reason} />}
+                {o.releasedAt && <Spec dense label="Released" value={dateTime(o.releasedAt)} />}
+              </SpecGroup>
+            </div>,
+          )}
+      </div>
+    </Modal>
+  );
+}
+
+/** "Order journey": one short card under the current step — a line per milestone reached. */
+function OrderStory({ db, order: o }: { db: Database; order: Order }) {
+  const entries = storyOf(db, o);
+  const [full, setFull] = useState(false);
+  if (!entries.length) return null;
+  return (
+    <section aria-label="Order journey" className={cn(cardSurface, "mt-5 hover:translate-y-0")}>
+      <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 sm:px-6">
+        <h3 className="text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">
+          Order journey <span className="ml-1 font-medium tracking-normal text-ink-400 normal-case tabular-nums">· {entries.length} milestone{entries.length === 1 ? "" : "s"} reached</span>
+        </h3>
+        <button type="button" onClick={() => setFull(true)} className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+          View order file <ArrowRight className="size-3.5" />
+        </button>
       </header>
-      <ol className="px-5 py-4">
+      <FullDetailsModal db={db} order={o} open={full} onClose={() => setFull(false)} />
+      <ol className="divide-y divide-slate-100">
         {entries.map((e) => (
-          <li key={e.key} className="relative flex gap-3 pb-4 before:absolute before:top-8 before:bottom-0.5 before:left-[13px] before:w-px before:bg-slate-200">
-            <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-sage-50 text-sage-700 ring-1 ring-sage-200/80 ring-inset [&_svg]:size-3.5">
-              {e.icon}
+          <li key={e.key} className="flex items-center gap-3 px-5 py-2.5 sm:px-6">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sage-50 text-sage-700 ring-1 ring-sage-200/80 ring-inset [&_svg]:size-3.5">{e.icon}</span>
+            <p className="min-w-0 flex-1 truncate text-[13px]">
+              <span className="font-semibold text-ink-900">{e.title}</span>
+              <span className="text-ink-300"> · </span>
+              <span className="text-ink-500">{e.text}</span>
+            </p>
+            {e.value && <span className="shrink-0 text-[13px] font-semibold text-ink-900 tabular-nums">{e.value}</span>}
+            <span className="hidden w-40 shrink-0 truncate text-right text-[12px] text-ink-400 sm:block" title={dateTime(e.at)}>
+              {e.by ? `${e.by} · ` : ""}
+              {relative(e.at)}
             </span>
-            <div className="min-w-0 flex-1 pt-0.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="truncate text-[13px] font-semibold text-ink-900">{e.title}</p>
-                {e.value && <p className="shrink-0 text-[12.5px] font-semibold text-ink-800 tabular-nums">{e.value}</p>}
-              </div>
-              <p className="truncate text-[12.5px] text-ink-500">{e.text}</p>
-              <p className="mt-0.5 truncate text-[11.5px] text-ink-400" title={dateTime(e.at)}>
-                {e.by ? `${e.by} · ` : ""}
-                {relative(e.at)}
-              </p>
-            </div>
           </li>
         ))}
-        {o.stage !== "released" && (
-          <li className="relative flex gap-3">
-            <span className="relative flex size-7 shrink-0 items-center justify-center">
-              <span className={cn("absolute inset-0 animate-ping rounded-full opacity-30", mine ? "bg-brand-400" : "bg-slate-300")} />
-              <span className={cn("relative size-3 rounded-full ring-4", mine ? "bg-brand-600 ring-brand-100" : "bg-slate-400 ring-slate-100")} />
-            </span>
-            <div className="min-w-0 flex-1 pt-0.5">
-              <p className="text-[13px] font-semibold text-ink-900">
-                Now · <span className={mine ? "text-brand-700" : "text-ink-600"}>{now}</span>
-              </p>
-              <p className="text-[12.5px] leading-snug text-ink-500">{st.todo}</p>
-            </div>
-          </li>
-        )}
       </ol>
     </section>
   );
@@ -747,6 +905,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   );
   const router = usePortalRouter();
   const [raising, setRaising] = useState(false);
+  /** Finance › Generate invoice on this page: what was sent (keeps the "Sent" step after the order moves on). */
+  const [invoiceSent, setInvoiceSent] = useState<InvoiceSent | null>(null);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const canEditDetails = work && can(user.role, "orders.edit") && o.stage !== "released";
   const threshold = db.settings.overrideThresholdPct;
@@ -795,6 +955,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const tabId = tabs[selTab].id;
   /** Payment tab for anyone but Finance: read-only, no footer actions. */
   const paymentWatchOnly = tabId === "payment" && user.role !== "finance";
+  // Finance › Generate invoice runs right here as steps (Review invoice · Confirm & send · Sent).
+  const invoiceFlow = work && user.role === "finance" && tabId === "payment" && (!!invoiceSent || (st.key === "invoice_pending" && !canRun(db, actor, "generate_invoice", o)));
   const releaseIdx = tabs.findIndex((t) => t.id === "release");
   // Release request is passed through automatically; Clearance only happens for highest-risk orders.
   const tabNotes: Partial<Record<number, string>> =
@@ -902,14 +1064,18 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   // The checker's counterpart: the Approvals group the request sits in now (Pending → Approved…).
   const approvalGroup = work && user.role === "checker" ? approvalGroupOf(db, o.id) : undefined;
   const workGroup = work && can(user.role, "queue.view") ? queueFor(db, user.role).find((g) => g.orders.some((x) => x.id === o.id)) : undefined;
-  const queueGroup: Pick<QueueGroup, "label"> | undefined = workGroup ?? approvalGroup;
+  // The Checker always works from the request page layout (even when the last request was returned / on hold).
+  const queueGroup: Pick<QueueGroup, "label"> | undefined = workGroup ?? approvalGroup ?? (work && user.role === "checker" ? { label: "Approvals" } : undefined);
   const queueHref = approvalGroup ? `/approvals?group=${approvalGroup.id}` : workGroup ? `/queue?group=${workGroup.id}` : "/queue";
   // A request waiting on the checker is their turn, whatever stage the order is at (order changes, stock checks).
   const decisionMine = approvalGroup?.id === "pending";
+  // Checker › Pending approvals and Approved: the cards take the full width, one under another.
+  const fullView = user.role === "checker" && work;
   // Employee › Price & PO, Awaiting payment, Payment Completed, Awaiting Checker: only the step's
   // own buttons — no ⋯ menu. Raise exception only on Ready for release.
   const plainActions = user.role === "employee" && !!workGroup && ["po", "payment", "paid", "checker"].includes(workGroup.id);
-  const employeeCanRaise = user.role !== "employee" || workGroup?.id === "ready";
+  // Checker › Approved: nothing left to decide, so no Raise exception (and no ⋯ menu, below) either.
+  const employeeCanRaise = user.role === "employee" ? workGroup?.id === "ready" : user.role === "checker" ? approvalGroup?.id !== "approved" : true;
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
@@ -919,9 +1085,12 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           {user.role === "checker" ? (approvalGroup ? approvalGroup.title : "Approvals") : !work ? "Orders" : (queueGroup?.label ?? "My work queue")}
         </BackLink>
         {!queueGroup && (
-          <p className="min-w-0 truncate text-[13px] text-ink-500">
-            <span className="font-semibold text-ink-900">{o.id}</span> · {vehicleName(o)} · {o.customer.name}
-          </p>
+          <div className="min-w-0">
+            <p className="truncate text-[13px] text-ink-500">
+              <span className="font-semibold text-ink-900">{o.id}</span> · {vehicleName(o)} · {o.customer.name}
+            </p>
+            <CreatedMeta db={db} order={o} className="mt-1" />
+          </div>
         )}
         {/* Read-only here; if it's this role's turn, the work happens from the queue. */}
         {!work && workHref && (
@@ -933,11 +1102,11 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       </div>
 
       {/* From the work queue: the queue card beside the step (one row). Elsewhere: the step tabs on top. */}
-      <div className={cn(queueGroup && "grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start")}>
+      <div className={cn(queueGroup && (fullView ? "space-y-5" : "grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start"))}>
       {queueGroup ? (
-        <div className="space-y-5 lg:sticky lg:top-24">
-          <QueueOrderCard group={queueGroup} order={o} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
-          {(user.role === "employee" || user.role === "finance") && <OrderStory db={db} order={o} now={blockers.length > 0 ? "Blocked by an exception" : turnChip} mine={st.owner === user.role && blockers.length === 0} />}
+        <div className={cn("space-y-5", !fullView && "lg:sticky lg:top-24")}>
+          <QueueOrderCard db={db} wide={fullView} group={queueGroup} order={o} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
+          {user.role === "checker" && <RequestCard wide={fullView} db={db} order={o} />}
         </div>
       ) : (
         <section aria-label="Order progress" className={cn(cardSurface, "p-2 hover:translate-y-0")}>
@@ -1091,12 +1260,22 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 })()
               ))}
 
-            {sel === 2 && (
-              <Sub>
-                <PoPanel db={db} order={o} />
-                <PaymentsList db={db} order={o} />
-              </Sub>
-            )}
+            {sel === 2 &&
+              (invoiceFlow ? (
+                <InvoiceSteps
+                  order={o}
+                  run={(a, id, payload) => run(a, id, payload)}
+                  sent={invoiceSent}
+                  onSent={setInvoiceSent}
+                  onRecordPayment={() => setInvoiceSent(null)}
+                  onNextInvoice={() => router.push("/queue?group=invoice")}
+                />
+              ) : (
+                <Sub>
+                  <PoPanel db={db} order={o} />
+                  <PaymentsList db={db} order={o} />
+                </Sub>
+              ))}
 
             {tabId === "release_request" && <ShippingPanel db={db} order={o} user={user} work={work} run={run} />}
 
@@ -1150,7 +1329,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 <ReleasePanel db={db} order={o} />
               </Sub>
             )}
-            {work && isCurrent && (
+            {/* The invoice steps carry their own buttons. */}
+            {work && isCurrent && !invoiceFlow && (
               <footer className="flex flex-col gap-3 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
                 <p className="text-[13px] text-ink-600">
                   {sideTask ? (
@@ -1180,13 +1360,13 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 )}
                 <OrderActions
                   hideHint
-                  hideMenu={plainActions}
+                  hideMenu={plainActions || (user.role === "checker" && approvalGroup?.id === "approved")}
                   actions={actions}
                   nextRole={next.role}
                   nextText={next.text}
                   role={user.role}
-                  // Price & PO is only the price breakdown and the PO — no Edit details here.
-                  canEditDetails={canEditDetails && !(sel === 1 && canEditCharges)}
+                  // No Edit details on Price & PO (only the price breakdown and the PO) or on Release.
+                  canEditDetails={canEditDetails && !(sel === 1 && canEditCharges) && tabId !== "release" && tabs[curTab].id !== "release" && workGroup?.id !== "ready"}
                   onStart={start}
                   onEdit={() => router.push(`/orders/${o.id}/edit${work ? "?back=queue" : ""}`)}
                   done={
@@ -1202,6 +1382,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   </footer>
             )}
           </motion.section>
+
+          {/* From the work queue: every finished step, in full, under the step to work on. */}
+          {queueGroup && (user.role === "employee" || user.role === "finance") && <OrderStory db={db} order={o} />}
         </div>
 
       </div>

@@ -2,7 +2,7 @@
 
 import { RoleBadge } from "./badges";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Banknote, BellRing, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
+import { ArrowRight, Banknote, BellRing, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
 import { BillingDocModal, billingDocs } from "./BillingDocs";
 import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
@@ -121,6 +121,12 @@ export function PaymentsList({ db, order }: { db: Database; order: Order }) {
                   {userName(db, p.by)} · {dateTime(p.at)}
                   {p.note && ` · ${p.note}`}
                 </p>
+                {!!p.attachments?.length && (
+                  <p className="mt-0.5 flex items-center gap-1 truncate text-[12px] text-ink-500" title={p.attachments.map((f) => f.fileName).join(", ")}>
+                    <Paperclip className="size-3 shrink-0" />
+                    {p.attachments.map((f) => f.fileName).join(", ")}
+                  </p>
+                )}
               </div>
               <span className="shrink-0 text-[14px] font-semibold text-ink-900 tabular-nums">{moneyExact(p.amount)}</span>
             </li>

@@ -17,6 +17,8 @@ import { can } from "@/domain/permissions";
 import { canRun } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { moneyExact } from "@/lib/format";
+import type { PaymentAttachment } from "@/types/domain";
+import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
 /**
  * Finance › Record payment (Awaiting payment) on its own page, like Generate
@@ -31,6 +33,7 @@ export function RecordPaymentPage() {
   const [amount, setAmount] = useState(() => String(db?.orders.find((x) => x.id === id)?.invoice?.balance ?? ""));
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
+  const [attachments, setAttachments] = useState<PaymentAttachment[]>([]);
   const [done, setDone] = useState<{ amount: number; reference: string; balance: number } | null>(null);
   if (!db || !user || !actor) return null;
   const o = db.orders.find((x) => x.id === id);
@@ -115,7 +118,7 @@ export function RecordPaymentPage() {
 
   function record() {
     const ref = reference.trim();
-    if (run("record_payment", o!.id, { amount: n, reference: ref, reason: note.trim() || undefined })) setDone({ amount: n, reference: ref, balance: Math.max(0, Math.round((balance - n) * 100) / 100) });
+    if (run("record_payment", o!.id, { amount: n, reference: ref, reason: note.trim() || undefined, attachments })) setDone({ amount: n, reference: ref, balance: Math.max(0, Math.round((balance - n) * 100) / 100) });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -132,10 +135,11 @@ export function RecordPaymentPage() {
             <span className="font-medium text-ink-700">{o.id}</span> · {vehicleName(o)} · {o.customer.name}
             {o.invoice?.invoiceNo ? ` · ${o.invoice.invoiceNo}` : ""}
           </p>
+          <CreatedMeta db={db} order={o} className="mt-1.5" />
         </div>
       </div>
 
-      <PaymentReview db={db} order={o} amount={amount} reference={reference} onAmount={setAmount} onReference={setReference} note={note} onNote={setNote} />
+      <PaymentReview db={db} order={o} amount={amount} reference={reference} onAmount={setAmount} onReference={setReference} note={note} onNote={setNote} attachments={attachments} onAttachments={setAttachments} />
 
       {/* Action bar */}
       <div className="sticky bottom-4 z-10 mt-6">

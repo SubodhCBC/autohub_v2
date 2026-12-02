@@ -1,14 +1,15 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, BadgeCheck, CalendarClock, CircleCheck, Hash, Landmark, ReceiptText } from "lucide-react";
+import { CalendarClock, Hash, Paperclip, ReceiptText, Upload, X } from "lucide-react";
+import { FilePickButton } from "./FilePickButton";
 import { cn } from "@/lib/cn";
 import { Field, Input, Textarea } from "@/components/ui/FormControls";
-import { invoiceDueAt, quotesPo } from "@/domain/pricing";
+import { invoiceDueAt } from "@/domain/pricing";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, moneyExact } from "@/lib/format";
 import { useNow } from "@/hooks/useWorkspace";
 import { StatusPill, type InvoiceStatus } from "./TaxInvoice";
-import type { Database, Order } from "@/types/domain";
+import type { Database, Order, PaymentAttachment } from "@/types/domain";
 
 const DAY = 86_400_000;
 
@@ -27,6 +28,8 @@ export function PaymentReview({
   onReference,
   note,
   onNote,
+  attachments = [],
+  onAttachments,
 }: {
   db: Database;
   order: Order;
@@ -36,6 +39,9 @@ export function PaymentReview({
   onReference: (v: string) => void;
   note?: string;
   onNote?: (v: string) => void;
+  /** Files attached as proof of the payment (remittance advice, bank slip…). */
+  attachments?: PaymentAttachment[];
+  onAttachments?: (files: PaymentAttachment[]) => void;
 }) {
   const now = useNow();
   const inv = o.invoice;
@@ -45,19 +51,10 @@ export function PaymentReview({
   const paidBefore = payments.reduce((s, p) => s + p.amount, 0);
   const n = Number(amount) || 0;
   const over = n > balance + 0.005;
-  const after = Math.max(0, Math.round((balance - n) * 100) / 100);
-  const full = n > 0 && !over && after <= 0.005;
   const poRef = o.billing?.po?.number ?? o.id;
-  const ref = reference.trim();
-  const refMatches = !!ref && quotesPo(ref, poRef);
   const dueAt = inv?.dueAt ?? (inv?.postedAt ? invoiceDueAt(inv.postedAt) : undefined);
   const overdueDays = dueAt ? Math.floor((now - Date.parse(dueAt)) / DAY) : 0;
   const status: InvoiceStatus = paidBefore > 0 ? { label: "Part paid", tone: "warning" } : { label: "Awaiting payment", tone: "warning" };
-  const pct = (v: number) => (total > 0 ? Math.min(100, (v / total) * 100) : 0);
-  const chips = [
-    { label: "Full balance", value: balance },
-    ...(balance >= 2 ? [{ label: "Half", value: Math.round((balance / 2) * 100) / 100 }] : []),
-  ];
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -146,33 +143,46 @@ export function PaymentReview({
               <span className="text-[12px] font-semibold text-ink-400">NZD</span>
             </div>
           </Field>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {chips.map((c) => (
-              <button
-                key={c.label}
-                type="button"
-                onClick={() => onAmount(String(c.value))}
-                className={cn(
-                  "rounded-full px-3 py-1 text-[12px] font-semibold ring-1 transition-colors ring-inset",
-                  Math.abs(n - c.value) < 0.005 ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-ink-700 ring-slate-200 hover:bg-slate-50",
-                )}
-              >
-                {c.label} · {moneyExact(c.value)}
-              </button>
-            ))}
+          <div className="mt-5">
+            <Field label="Payment reference" required>
+              <Input leftIcon={<Hash />} value={reference} onChange={(e) => onReference(e.target.value)} placeholder="e.g. TT-554210" />
+            </Field>
           </div>
 
-          <div className="mt-5">
-            <Field label="Payment reference" required hint={refMatches ? undefined : `Bank or remittance reference — usually quotes ${poRef}.`}>
-              <Input leftIcon={<Hash />} value={reference} onChange={(e) => onReference(e.target.value)} placeholder={`e.g. TT-554210 ${poRef}`} />
-            </Field>
-            {ref && (
-              <p className={cn("mt-1.5 flex items-center gap-1.5 text-[12px] font-medium", refMatches ? "text-sage-700" : "text-amber-700")}>
-                {refMatches ? <CircleCheck className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
-                {refMatches ? `Matches ${poRef}` : `Doesn't quote ${poRef} — check the remittance before recording`}
-              </p>
-            )}
-          </div>
+          {onAttachments && (
+            <div className="mt-5">
+              <Field label="Attachments (optional)" hint="Remittance advice, bank slip or screenshot — PDF, image, Word or Excel.">
+                <div className="space-y-2">
+                  {attachments.length > 0 && (
+                    <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+                      {attachments.map((f, i) => (
+                        <li key={`${f.fileName}-${i}`} className="flex items-center gap-2.5 px-3 py-2">
+                          <Paperclip className="size-4 shrink-0 text-ink-400" />
+                          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-800">{f.fileName}</span>
+                          <span className="shrink-0 text-[11.5px] text-ink-400 tabular-nums">{f.sizeKb >= 1024 ? `${(f.sizeKb / 1024).toFixed(1)} MB` : `${f.sizeKb} KB`}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${f.fileName}`}
+                            onClick={() => onAttachments(attachments.filter((_, j) => j !== i))}
+                            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <FilePickButton
+                    onPick={(file) => onAttachments([...attachments, { fileName: file.name, sizeKb: Math.max(1, Math.round(file.size / 1024)), mime: file.type || undefined }])}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-3 text-[13px] font-semibold text-ink-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                  >
+                    <Upload className="size-4" />
+                    {attachments.length ? "Attach another file" : "Attach a file"}
+                  </FilePickButton>
+                </div>
+              </Field>
+            </div>
+          )}
 
           {onNote && (
             <div className="mt-5">
@@ -181,41 +191,6 @@ export function PaymentReview({
               </Field>
             </div>
           )}
-        </div>
-
-        {/* Live outcome */}
-        <div className={cn("rounded-2xl border p-5", full ? "border-sage-200 bg-sage-50" : "border-slate-200 bg-slate-50")}>
-          <div className="flex items-center justify-between text-[12px] font-semibold">
-            <span className="text-ink-500">Paid after this payment</span>
-            <span className="text-ink-800 tabular-nums">
-              {moneyExact(Math.min(total, paidBefore + (over ? 0 : n)))} / {moneyExact(total)}
-            </span>
-          </div>
-          <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-slate-200/70">
-            <span className="bg-sage-500" style={{ width: `${pct(paidBefore)}%` }} />
-            <span className={cn("transition-[width] duration-300", full ? "bg-sage-400" : "bg-brand-500")} style={{ width: `${over ? 0 : pct(n)}%` }} />
-          </div>
-          <div className="mt-4 flex items-start gap-3">
-            <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset", full ? "bg-sage-100 text-sage-700 ring-sage-200" : "bg-white text-ink-600 ring-slate-200")}>
-              {full ? <BadgeCheck className="size-[18px]" /> : <Landmark className="size-[18px]" />}
-            </span>
-            <div className="min-w-0 text-[13px]">
-              <p className="font-bold text-ink-900">{full ? "Paid in full" : n > 0 && !over ? "Part payment" : "Enter the amount received"}</p>
-              <p className="text-ink-500">
-                {full ? (
-                  <>
-                    Moves to <span className="font-semibold text-ink-700">Clear payment</span> <ArrowRight className="inline size-3" /> you verify it, then the order moves on by itself{o.highRisk ? " to the Checker (highest risk)" : " — ready for release"}.
-                  </>
-                ) : n > 0 && !over ? (
-                  <>
-                    {moneyExact(after)} stays outstanding on {inv?.invoiceNo ?? poRef}. The order stays in Awaiting payment.
-                  </>
-                ) : (
-                  <>A smaller amount than {moneyExact(balance)} is recorded as a part payment.</>
-                )}
-              </p>
-            </div>
-          </div>
         </div>
       </section>
     </div>

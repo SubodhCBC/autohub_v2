@@ -17,8 +17,9 @@ import { can } from "@/domain/permissions";
 import { canRun, invoiceNoFor } from "@/domain/workflow";
 import { chargesOnlyBreakdown, DEFAULT_TERMS, invoiceDueAt } from "@/domain/pricing";
 import { vehicleName } from "@/domain/selectors";
-import type { Order, PriceBreakdown } from "@/types/domain";
+import type { Database, Order, PriceBreakdown } from "@/types/domain";
 import { date, moneyExact } from "@/lib/format";
+import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
 /**
  * Finance › Generate invoice on its own page (it's too big for a modal): the
@@ -104,12 +105,13 @@ export function GenerateInvoicePage() {
     );
   }
 
-  return <InvoiceForm key={o.id} order={o} breakdown={breakdown} invoiceNo={invoiceNo} onCancel={() => router.push(backHref)} onSent={setSent} run={run} backHref={backHref} />;
+  return <InvoiceForm key={o.id} db={db} order={o} breakdown={breakdown} invoiceNo={invoiceNo} onCancel={() => router.push(backHref)} onSent={setSent} run={run} backHref={backHref} />;
 }
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 
 function InvoiceForm({
+  db,
   order: o,
   breakdown,
   invoiceNo,
@@ -117,6 +119,7 @@ function InvoiceForm({
   onSent,
   run,
 }: {
+  db: Database;
   order: Order;
   breakdown: PriceBreakdown;
   invoiceNo: string;
@@ -150,6 +153,7 @@ function InvoiceForm({
             <p className="mt-0.5 truncate text-[13.5px] text-ink-500">
               <span className="font-medium text-ink-700">{o.id}</span> · {vehicleName(o)} · {o.customer.name} · from {o.billing?.po?.number ?? "the PO"}
             </p>
+            <CreatedMeta db={db} order={o} className="mt-1.5" />
           </div>
         </div>
       </div>

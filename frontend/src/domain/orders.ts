@@ -168,7 +168,7 @@ export type AvailableAction = { id: ActionId; label: string; blocked: string | n
 
 /** Actions this user's role could take on the order now (with the reason when blocked). */
 /** Actions offered elsewhere on the page (exceptions, charges, pending change) — not as header buttons. */
-const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "raise_exception", "edit_charges", "save_shipping", "approve_change", "reject_change"];
+const INLINE_ACTIONS: ActionId[] = ["resolve_exception", "raise_exception", "edit_charges", "save_shipping", "approve_change", "reject_change", "mark_high_risk"];
 
 export function actionsFor(db: Database, actor: Actor, order: Order): AvailableAction[] {
   return (Object.keys(ACTIONS) as ActionId[])

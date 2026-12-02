@@ -2,14 +2,15 @@
 
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, PencilLine, Ship, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, PencilLine, Ship, ShieldAlert, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
+import { Button, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
+import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { NoAccess } from "./NoAccess";
 import { BulkUpload } from "./ImportOrdersPage";
@@ -67,7 +68,7 @@ const groupsOf = (sec: OrderFieldSection) => groupFields(sec, CREATE_FIELDS.filt
 const FULL = new Set(["notes", "buyer_address", "consignee_address", "vehicle_condition"]);
 const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
-const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), currency: "¥", origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND" };
+const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND" };
 
 type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string; highRisk?: boolean };
 
@@ -136,6 +137,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const [saving, setSaving] = useState(false);
   /** Review › "Mark highest risk": the Checker inspects the order (maker-checker) before Generate PO. */
   const [highRisk, setHighRisk] = useState(false);
+  /** Review › Mark highest risk: the confirmation window. */
+  const [confirmRisk, setConfirmRisk] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
   /** Current step: Buyer, Vehicle, Shipping, then Review. Pricing and the PO happen in Price & PO. */
   const [step, setStep] = useState(0);
@@ -204,6 +207,14 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     const actor = { id: user.id, role: user.role };
     // The order goes to Price & PO, where the price breakdown is set and the PO generated.
     const r = captureOrderToPoQueue(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk });
+    // Marked highest risk: straight to My work queue › Awaiting Checker, where it waits for the risk check.
+    // (Stopped by a blocking exception, it stays on the confirmation so the exception is seen first.)
+    if (highRisk && !r.stopped) {
+      toast.success(`${r.id} created · Awaiting Checker`, "The risk check (inspection) is with the Checker — Generate PO waits for it.");
+      startNew();
+      router.push("/queue?group=checker");
+      return;
+    }
     // Stay here and confirm, instead of jumping to the order page.
     setCreated({
       id: r.id,
@@ -440,16 +451,21 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
               ))}
             </div>
 
-            {/* Highest risk: sends a risk check (inspection) to the Checker (maker-checker) before Generate PO. */}
-            <div className={cn("rounded-xl border px-4 py-3.5 transition-colors", highRisk ? "border-amber-300 bg-amber-50/70" : "border-slate-200 bg-slate-50/60")}>
-              <Checkbox
-                id="high-risk"
-                checked={highRisk}
-                onChange={(e) => setHighRisk(e.target.checked)}
-                label="Mark highest risk"
-                description="Sends a risk check (inspection) to the Checker (maker-checker). You can set the price breakdown meanwhile; Generate PO unlocks once the Checker verifies it."
-              />
-            </div>
+            {/* Marked highest risk (from the footer button): a risk check goes to the Checker before Generate PO. */}
+            {highRisk && (
+              <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                  <ShieldAlert className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13.5px] font-semibold text-amber-900">Marked highest risk</p>
+                  <p className="text-[12.5px] text-amber-800">A risk check (inspection) goes to the Checker when you create the order. Generate PO unlocks once the Checker verifies it.</p>
+                </div>
+                <button type="button" onClick={() => setHighRisk(false)} className="shrink-0 text-[12.5px] font-semibold text-amber-800 underline-offset-2 hover:underline">
+                  Undo
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -462,6 +478,12 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             {step === REVIEW && (
               <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
                 Raise exception
+              </Button>
+            )}
+            {/* Review only: send a risk check to the Checker (asks to confirm first). */}
+            {step === REVIEW && !highRisk && (
+              <Button variant="secondary" leftIcon={<ShieldAlert />} onClick={() => setConfirmRisk(true)} className="text-amber-700 hover:text-amber-800">
+                Mark highest risk
               </Button>
             )}
             {step < REVIEW && <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>}
@@ -477,6 +499,44 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
           </div>
         </footer>
       </motion.section>
+
+      <Modal
+        open={confirmRisk}
+        onClose={() => setConfirmRisk(false)}
+        title="Mark highest risk?"
+        description={`${v("year")} ${v("make")} ${v("model")}`.trim() + (v("vin") ? ` · ${v("vin").toUpperCase()}` : "")}
+        icon={<ShieldAlert />}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmRisk(false)}>
+              Cancel
+            </Button>
+            <Button
+              leftIcon={<ShieldAlert />}
+              onClick={() => {
+                setHighRisk(true);
+                setConfirmRisk(false);
+                toast.success("Marked highest risk", "The risk check goes to the Checker when you create the order.");
+              }}
+            >
+              Mark highest risk
+            </Button>
+          </>
+        }
+      >
+        <ul className="space-y-2.5 text-[13.5px] text-ink-700">
+          {[
+            "A risk check (inspection) is sent to the Checker when the order is created — maker-checker.",
+            "The order goes straight to My work queue › Awaiting Checker — you can still set the price breakdown there.",
+            "Generate PO stays locked until the Checker passes the inspection. If it fails, a blocking exception comes back to you.",
+          ].map((t) => (
+            <li key={t} className="flex items-start gap-2.5">
+              <CircleCheck className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              {t}
+            </li>
+          ))}
+        </ul>
+      </Modal>
 
       <RaiseExceptionModal
         db={db}

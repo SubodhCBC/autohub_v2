@@ -69,9 +69,14 @@ export type Payment = {
   reference: string;
   /** Optional note from Finance (e.g. "Paid by the dealer's parent company"). */
   note?: string;
+  /** Files attached as proof (remittance advice, bank slip…). The prototype keeps file details only. */
+  attachments?: PaymentAttachment[];
   at: ISODate;
   by: ID;
 };
+
+/** A file attached to a payment: its details (the prototype doesn't store the file itself). */
+export type PaymentAttachment = { fileName: string; sizeKb: number; mime?: string };
 
 /** One line of a customer price: the vehicle, a charge, or an adjustment (negative = discount). */
 export type PriceLine = { kind: "vehicle" | "charge" | "adjustment"; code: string; label: string; amount: number };

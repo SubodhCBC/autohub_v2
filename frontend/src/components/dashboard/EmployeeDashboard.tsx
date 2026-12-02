@@ -2,7 +2,7 @@
 
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { motion } from "framer-motion";
-import { Activity, ArrowRight, BadgeCheck, Check, CircleDollarSign, ClipboardList, Clock, Clock3, FilePlus2, Hourglass, Inbox, PackageCheck, ShieldCheck, Sparkles, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
+import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Inbox, PackageCheck, Sparkles, TriangleAlert, Truck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
@@ -10,7 +10,6 @@ import { Avatar } from "@/components/ui/Avatar";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { StatCard } from "./StatCard";
 import { FirstRunState } from "@/components/ui/FirstRunState";
-import { StatusBadge } from "@/components/domain/badges";
 import { queueCount, queueFor } from "@/domain/queue";
 import { actionLabel } from "@/domain/workflow";
 import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
@@ -18,9 +17,10 @@ import { useRecentlyChanged } from "@/store/live";
 import { useNow } from "@/hooks/useWorkspace";
 import { greeting, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
-import type { Database } from "@/types/domain";
+import type { Database, Order, OrderException } from "@/types/domain";
 
-const STAGE_ICON: Record<string, LucideIcon> = { po: FilePlus2, payment: Clock3, confirm: CircleDollarSign, checker: Hourglass, ready: PackageCheck, clearance: ShieldCheck };
+/** A row in Needs your action: an order ready for release, or an open exception you own. */
+type Alert = { kind: "ready"; id: string; at: string; o: Order } | { kind: "exception"; id: string; at: string; e: OrderException; o?: Order };
 
 /**
  * Employee dashboard: the whole order flow at a glance (a live pipeline of the
@@ -41,12 +41,14 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
   const firstRun = db.orders.length === 0;
   const today = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
 
-  // One row per order whose turn is yours, in flow order, oldest first.
-  const seen = new Set<string>();
-  const focus = groups
-    .flatMap((g) => [...g.actionable].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).map((o) => ({ o, g })))
-    .filter(({ o }) => !seen.has(o.id) && !!seen.add(o.id))
-    .slice(0, 7);
+  // Needs your action: only orders ready for release and the open exceptions you own — oldest first.
+  const ready = groups.find((g) => g.id === "ready");
+  const alerts: Alert[] = [
+    ...(ready?.actionable ?? []).map((o): Alert => ({ kind: "ready", id: o.id, at: o.updatedAt, o })),
+    ...exceptions.map((e): Alert => ({ kind: "exception", id: e.id, at: e.createdAt, e, o: db.orders.find((x) => x.id === e.orderId) })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  const focus = alerts.slice(0, 7);
+  const alertCount = alerts.length;
   const team = db.audit.slice(0, 6);
 
   return (
@@ -100,9 +102,9 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="text-[15px] font-semibold text-ink-900">Needs your action</h3>
-              <p className="text-caption">Oldest first · straight to the step</p>
+              <p className="text-caption">Ready for release and exceptions · oldest first</p>
             </div>
-            <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-[12px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">{waiting}</span>
+            <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-[12px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">{alertCount}</span>
           </header>
           {focus.length === 0 && firstRun ? (
             <FirstRunState
@@ -120,36 +122,46 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
                 <Check className="size-5" />
               </span>
               <p className="text-[14px] font-semibold text-ink-900">You&apos;re all caught up</p>
-              <p className="text-caption mt-1">New work shows up here the moment it reaches you.</p>
+              <p className="text-caption mt-1">Orders ready for release and exceptions show up here the moment they reach you.</p>
             </div>
           ) : (
             <ul className="divide-y divide-line">
-              {focus.map(({ o, g }) => {
-                const old = now - Date.parse(o.updatedAt) > 86_400_000;
+              {focus.map((a) => {
+                const old = now - Date.parse(a.at) > 86_400_000;
+                const isEx = a.kind === "exception";
                 return (
-                  <li key={o.id}>
+                  <li key={`${a.kind}-${a.id}`}>
                     <Link
-                      href={`/queue/${o.id}`}
-                      className={cn("group flex items-center gap-3 px-5 py-3 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70", live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]")}
+                      href={isEx ? "/exceptions" : `/queue/${a.id}`}
+                      className={cn("group flex items-center gap-3 px-5 py-3 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70", a.o && live.has(a.o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]")}
                     >
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                        {(() => {
-                          const Icon = STAGE_ICON[g.id] ?? Inbox;
-                          return <Icon className="size-[18px]" />;
-                        })()}
+                      <span
+                        className={cn(
+                          "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+                          isEx ? (a.e.blocking ? "bg-red-50 text-red-600 ring-red-100" : "bg-amber-50 text-amber-600 ring-amber-100") : "bg-brand-50 text-brand-600 ring-brand-100",
+                        )}
+                      >
+                        {isEx ? <TriangleAlert className="size-[18px]" /> : <PackageCheck className="size-[18px]" />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">{vehicleName(o)}</span>
+                        <span className="block truncate text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">{isEx ? a.e.reason : vehicleName(a.o)}</span>
                         <span className="block truncate text-[12px] text-ink-500">
-                          {o.id} · {o.customer.name} · {g.label}
+                          {isEx
+                            ? `${a.e.orderId}${a.o ? ` · ${vehicleName(a.o)}` : ""} · Exception${a.e.blocking ? " · blocking" : ""}`
+                            : `${a.o.id} · ${a.o.customer.name} · Ready for release`}
                         </span>
                       </span>
-                      <span className="hidden sm:inline-flex">
-                        <StatusBadge order={o} />
+                      <span
+                        className={cn(
+                          "hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset sm:inline-flex",
+                          isEx ? (a.e.blocking ? "bg-red-50 text-red-700 ring-red-100" : "bg-amber-50 text-amber-700 ring-amber-200") : "bg-brand-50 text-brand-700 ring-brand-100",
+                        )}
+                      >
+                        {isEx ? (a.e.blocking ? "Blocking" : "Exception") : "Release"}
                       </span>
                       <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset", old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200")}>
                         <Clock className="size-3" />
-                        {relative(o.updatedAt).replace(" ago", "")}
+                        {relative(a.at).replace(" ago", "")}
                       </span>
                       <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
                     </Link>
@@ -158,11 +170,15 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
               })}
             </ul>
           )}
-          {waiting > focus.length && (
+          {alertCount > focus.length && (
             <div className="mt-auto border-t border-line px-5 py-3 text-[12.5px] text-ink-500">
-              Showing {focus.length} of {waiting} ·{" "}
-              <Link href="/queue" className="font-semibold text-ink-700 hover:text-brand-600">
-                open my work queue
+              Showing {focus.length} of {alertCount} ·{" "}
+              <Link href="/queue?group=ready" className="font-semibold text-ink-700 hover:text-brand-600">
+                Ready for release
+              </Link>{" "}
+              ·{" "}
+              <Link href="/exceptions" className="font-semibold text-ink-700 hover:text-brand-600">
+                Exceptions
               </Link>
             </div>
           )}

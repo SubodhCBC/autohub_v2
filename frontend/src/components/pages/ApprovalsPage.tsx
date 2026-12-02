@@ -19,10 +19,10 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ApprovalKindBadge, PaymentBadge } from "@/components/domain/badges";
+import { ApprovalKindBadge, PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { blockingExceptions } from "@/domain/workflow";
-import { approvalGroups, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
-import { userName, vehicleName } from "@/domain/selectors";
+import { approvalGroups, checkerApprovalGroups, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
+import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
 import { age, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Approval, Database } from "@/types/domain";
@@ -43,10 +43,12 @@ export function ApprovalsPage() {
  */
 function ApprovalsView({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
-  const groups = useMemo(() => approvalGroups(db), [db]);
+  // The Checker has Pending approvals and Approved; Admin's overview keeps All too.
+  const isChecker = can(user.role, "approvals.decide");
+  const groups = useMemo(() => (isChecker ? checkerApprovalGroups(db) : approvalGroups(db)), [db, isChecker]);
   const groupId = useSearchParams().get("group");
   const group = groups.find((g) => g.id === groupId);
-  const fallback: ApprovalGroupId = groups.find((g) => g.id === "pending")?.pending ? "pending" : "all";
+  const fallback: ApprovalGroupId = isChecker || groups.find((g) => g.id === "pending")?.pending ? "pending" : "all";
   useEffect(() => {
     if (!group) router.replace(`/approvals?group=${fallback}`);
   }, [group, fallback, router]);
@@ -74,6 +76,10 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
     });
   }, [db, g, q]);
   const paged = usePaged(rows);
+  // Pending: the order's stage and who asked, instead of the checks and the request status.
+  const stageView = g.id === "pending";
+  // Approved: no Checks column (the decision and who made it are what matter there).
+  const showChecks = !stageView && g.id !== "approved";
 
   const decidedLabel = (a: Approval) =>
     a.kind === "stock_check"
@@ -151,9 +157,10 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
               <tr>
                 <TH>Request</TH>
                 <TH>Order</TH>
+                {stageView && <TH>Stage</TH>}
                 <TH>Requested by</TH>
-                <TH>Checks</TH>
-                <TH>Status</TH>
+                {showChecks && <TH>Checks</TH>}
+                {!stageView && <TH>Status</TH>}
                 <TH align="right" />
               </tr>
             </THead>
@@ -175,12 +182,30 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                       <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
                       <p className="text-caption">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
                     </TD>
+                    {stageView && (
+                      <TD>
+                        {o ? (
+                          <div className="space-y-1">
+                            <StatusBadge order={o} />
+                            <p className={cn("text-[11.5px]", blockers > 0 ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
+                              {blockers > 0 ? `${blockers} blocking exception${blockers === 1 ? "" : "s"}` : yours ? "Your decision" : "With the Checker"}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-ink-300">—</span>
+                        )}
+                      </TD>
+                    )}
                     <TD>
                       <div className="flex items-center gap-2.5 whitespace-nowrap">
                         <Avatar name={userName(db, a.requestedBy)} size="sm" />
-                        <span className="text-ink-700">{userName(db, a.requestedBy)}</span>
+                        <div>
+                          <p className="font-medium text-ink-800">{userName(db, a.requestedBy)}</p>
+                          <p className="font-mono text-[11px] tracking-tight text-ink-400">{employeeIdOf(db, a.requestedBy) || "—"}</p>
+                        </div>
                       </div>
                     </TD>
+                    {showChecks && (
                     <TD>
                       {a.kind === "release" && o ? (
                         <div className="max-w-[300px]">
@@ -210,6 +235,8 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                         </ul>
                       )}
                     </TD>
+                    )}
+                    {!stageView && (
                     <TD>
                       {waiting ? (
                         <div>
@@ -230,6 +257,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                         </div>
                       )}
                     </TD>
+                    )}
                     <TD align="right">
                       <Link
                         href={hrefOf(a)}

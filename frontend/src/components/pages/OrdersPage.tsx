@@ -143,7 +143,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           <>
             <StatCard label="Generate invoice" value={count("invoice")} icon={<ClipboardList />} tone="brand" />
             <StatCard label="Awaiting payment" value={count("payment")} icon={<Clock3 />} tone="neutral" />
-            <StatCard label="Clear payment" value={count("clear")} icon={<CircleDollarSign />} tone="neutral" />
+            <StatCard label="Payment Completed" value={count("clear")} icon={<CircleDollarSign />} tone="neutral" />
             <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
           </>
         ) : employeeView ? (

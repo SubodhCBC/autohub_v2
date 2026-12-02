@@ -14,7 +14,7 @@ import type { SessionUser } from "@/types/auth";
 import { Logo } from "./Logo";
 import { useSidebar } from "./SidebarContext";
 import { UserMenu } from "./UserMenu";
-import { approvalGroupOf, approvalGroups, queueCount, queueFor, type ApprovalGroupId } from "@/domain/queue";
+import { approvalGroupOf, checkerApprovalGroups, queueCount, queueFor, type ApprovalGroupId } from "@/domain/queue";
 import { myOpenExceptions } from "@/domain/selectors";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 
@@ -314,7 +314,7 @@ const APPROVAL_ICON: Record<ApprovalGroupId, LucideIcon> = { all: ListChecks, pe
 function ApprovalsNavSection({ db, label, onNavigate }: { db: Database; label: string; onNavigate?: () => void }) {
   const pathname = stripPortal(usePathname());
   const current = useSearchParams().get("group");
-  const groups = approvalGroups(db);
+  const groups = checkerApprovalGroups(db);
   const pending = groups.find((g) => g.id === "pending")?.pending ?? 0;
   const holdsCurrent = pathname === "/approvals" || pathname.startsWith("/approvals/");
   // On a request opened from Approvals (/approvals/AH-…), the group holding it now stays lit.
@@ -331,7 +331,7 @@ function ApprovalsNavSection({ db, label, onNavigate }: { db: Database; label: s
           icon={APPROVAL_ICON[g.id]}
           active={pathname === "/approvals" ? current === g.id : holding === g.id}
           count={g.approvals.length}
-          hot={g.id !== "all" && g.pending > 0}
+          hot={g.pending > 0}
           countTitle={g.pending > 0 ? `${g.pending} waiting for your decision` : undefined}
           onNavigate={onNavigate}
         />

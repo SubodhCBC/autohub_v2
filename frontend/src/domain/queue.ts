@@ -10,7 +10,7 @@
  */
 import type { Role } from "@/types/auth";
 import type { Approval, Database, Order } from "@/types/domain";
-import { blockingExceptions, STATUS, statusOf, type StatusKey } from "./workflow";
+import { blockingExceptions, pendingApproval, STATUS, statusOf, type StatusKey } from "./workflow";
 
 export type QueueGroup = {
   id: string;
@@ -60,7 +60,7 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
     {
       id: "checker",
       label: "Awaiting Checker",
-      hint: "Highest-risk orders go to the Checker for release clearance by themselves once the payment clears. Anything put on hold comes back here for you to fix and resubmit",
+      hint: "Highest-risk orders wait here for the Checker: the risk check before the PO, and release clearance once the payment clears. Anything put on hold comes back here for you to fix and resubmit",
       statuses: EMPLOYEE_STATUSES.checker,
     },
     { id: "ready", label: "Ready for release", hint: "Payment cleared (and, for highest-risk orders, cleared by the Checker) — release the vehicle", statuses: EMPLOYEE_STATUSES.ready },
@@ -68,7 +68,7 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
   finance: [
     { id: "invoice", label: "Generate invoice", hint: "PO received from the employee — generate the invoice and send it to the customer", statuses: ["invoice_pending"] },
     { id: "payment", label: "Awaiting payment", hint: "Invoice sent — check and record the customer's payment. Resume anything on hold once it's sorted out", statuses: ["awaiting_payment", "payment_hold"] },
-    { id: "clear", label: "Clear payment", hint: "Paid in full — verify the payment and clear it. The ledger is updated and the employee requests the release", statuses: ["payment_received"] },
+    { id: "clear", label: "Payment Completed", hint: "Paid in full — verify the payment and clear it. The ledger is updated and the employee requests the release", statuses: ["payment_received"] },
   ],
   checker: [{ id: "clearance", label: "Release clearance", hint: "Verify the vehicle details — approve, put on hold with a reason, or raise an exception", statuses: ["under_clearance"] }],
 };
@@ -124,9 +124,19 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
     const k = statusOf(o).key;
     byStatus.set(k, [...(byStatus.get(k) ?? []), o]);
   }
+  // Employee: an order marked highest risk waits in Awaiting Checker while the Checker's risk check
+  // is open — not in Price & PO — and comes back to Price & PO once the Checker passes it.
+  const riskCheck = (o: Order) => role === "employee" && !!pendingApproval(db, o.id, "inspection");
   return (GROUPS[role] ?? []).map((g) => {
-    const orders = g.statuses.flatMap((s) => byStatus.get(s) ?? []).filter((o) => !g.cleanOnly || blockingExceptions(db, o.id).length === 0);
-    return { ...g, orders, actionable: orders.filter((o) => STATUS[statusOf(o).key].owner === role) };
+    const base = g.statuses.flatMap((s) => byStatus.get(s) ?? []).filter((o) => !g.cleanOnly || blockingExceptions(db, o.id).length === 0);
+    const orders =
+      g.id === "po" && role === "employee"
+        ? base.filter((o) => !riskCheck(o))
+        : g.id === "checker" && role === "employee"
+          ? [...db.orders.filter((o) => riskCheck(o) && blockingExceptions(db, o.id).length === 0), ...base]
+          : base;
+    // Waiting for the Checker's risk check isn't the employee's turn.
+    return { ...g, orders, actionable: orders.filter((o) => STATUS[statusOf(o).key].owner === role && !riskCheck(o)) };
   });
 }
 
@@ -160,7 +170,7 @@ export type ApprovalGroup = {
 
 const APPROVAL_GROUPS: { id: ApprovalGroupId; label: string; title: string; hint: string; match: (a: Approval) => boolean }[] = [
   { id: "all", label: "All", title: "All approvals", hint: "Every request — release clearance, order changes, stock checks and highest-risk risk checks", match: () => true },
-  { id: "pending", label: "Pending", title: "Pending approvals", hint: "Waiting for your decision — open a request to approve it, put it on hold with a reason, or raise an exception", match: (a) => a.status === "pending" },
+  { id: "pending", label: "Pending approvals", title: "Pending approvals", hint: "Waiting for your decision — open a request to approve it, put it on hold with a reason, or raise an exception", match: (a) => a.status === "pending" },
   { id: "approved", label: "Approved", title: "Approved", hint: "Signed off — cleared vehicles go back to the employee for release", match: (a) => a.status === "approved" },
 ];
 
@@ -184,5 +194,9 @@ export function approvalGroupOf(db: Database, orderId: string): ApprovalGroup | 
   if (!mine.length) return undefined;
   if (mine.some((a) => a.status === "pending")) return groups.find((g) => g.id === "pending");
   const latest = [...mine].sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
-  return groups.find((g) => g.id === (latest.status === "approved" ? "approved" : "all"));
+  // Returned / on hold / failed: in no Checker group (the Checker sees Pending approvals and Approved only).
+  return latest.status === "approved" ? groups.find((g) => g.id === "approved") : undefined;
 }
+
+/** The Checker's Approvals menu: Pending approvals and Approved (no "All" — that's Admin's overview). */
+export const checkerApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id !== "all");

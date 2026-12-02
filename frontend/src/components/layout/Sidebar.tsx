@@ -134,6 +134,7 @@ const GROUP_ICON: Record<string, LucideIcon> = {
   po: FilePlus2,
   invoice: ReceiptText,
   payment: Clock3,
+  paid: CircleDollarSign,
   clear: BadgeCheck,
   confirm: CircleDollarSign,
   checker: Hourglass,

@@ -22,7 +22,7 @@ import { queueFor, type QueueGroup } from "@/domain/queue";
 import { blockingExceptions, STATUS, statusOf } from "@/domain/workflow";
 import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
 import { Avatar } from "@/components/ui/Avatar";
-import { money, relative } from "@/lib/format";
+import { dateTime, money, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
@@ -72,7 +72,12 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
   // Price & PO: everything is the employee's own draft/pricing work, so instead of
   // Status and Value (not priced yet) it shows who created the order.
   const isPoQueue = g.id === "po";
-  const showValue = !isPoQueue;
+  // Employee › Awaiting payment / Awaiting Checker / Ready for release: shows which
+  // stage it is at, who created it and when — instead of Status and Value.
+  const isStageQueue = user.role === "employee" && ["payment", "checker", "ready"].includes(g.id);
+  const showCreatedBy = isPoQueue || isStageQueue;
+  const showStatus = !isPoQueue && !isStageQueue;
+  const showValue = !isPoQueue && !isStageQueue;
 
   return (
     <>
@@ -120,7 +125,10 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                 <TH>Order</TH>
                 <TH>Vehicle</TH>
                 <TH>Customer</TH>
-                {isPoQueue ? <TH>Created by</TH> : <TH>Status</TH>}
+                {isStageQueue && <TH>Stage</TH>}
+                {showCreatedBy && <TH>Created by</TH>}
+                {isStageQueue && <TH>Created at</TH>}
+                {showStatus && <TH>Status</TH>}
                 {showValue && <TH align="right">Value</TH>}
                 <TH align="right" />
               </tr>
@@ -133,7 +141,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                 return (
                   <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className={cn("group", !yours && "opacity-75")}>
                     <TD className="whitespace-nowrap">
-                      <p className="font-medium tracking-[-0.005em] whitespace-nowrap text-ink-800 group-hover:text-brand-700">{o.id}</p>
+                      <p className="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap text-ink-900 group-hover:text-brand-700">{o.id}</p>
                       <p className="text-caption">waiting {relative(o.updatedAt).replace(" ago", "")}</p>
                     </TD>
                     <TD>
@@ -151,7 +159,17 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                       <p className="truncate text-ink-700">{o.customer.name}</p>
                       <p className="text-caption truncate">{o.customer.region}</p>
                     </TD>
-                    {isPoQueue ? (
+                    {isStageQueue && (
+                      <TD>
+                        <div className="space-y-1">
+                          <StatusBadge order={o} />
+                          <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
+                            {blocked ? "Blocked by an exception" : yours ? "Your step" : ownerText(o)}
+                          </p>
+                        </div>
+                      </TD>
+                    )}
+                    {showCreatedBy && (
                       <TD>
                         <div className="flex items-center gap-2.5 whitespace-nowrap">
                           <Avatar name={userName(db, o.ownerId)} size="sm" />
@@ -161,7 +179,14 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                           </div>
                         </div>
                       </TD>
-                    ) : (
+                    )}
+                    {isStageQueue && (
+                      <TD className="whitespace-nowrap">
+                        <p className="text-ink-700">{dateTime(o.createdAt)}</p>
+                        <p className="text-caption">{relative(o.createdAt)}</p>
+                      </TD>
+                    )}
+                    {showStatus && (
                     <TD>
                       <div className="space-y-1.5">
                         <StatusBadge order={o} />

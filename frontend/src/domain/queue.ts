@@ -34,7 +34,8 @@ type GroupDef = {
 
 /** The employee's order statuses after the PO, by group — shared by My work queue and the Orders page tabs. */
 const EMPLOYEE_STATUSES = {
-  payment: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"],
+  payment: ["invoice_pending", "awaiting_payment", "payment_hold"],
+  paid: ["payment_received"],
   checker: ["under_clearance", "clearance_hold"],
   ready: ["cleared"],
 } satisfies Record<string, StatusKey[]>;
@@ -44,7 +45,7 @@ const EMPLOYEE_STATUSES = {
  * (released orders sit with Ready for release).
  */
 export const EMPLOYEE_ORDER_TABS: OrdersPageTab[] = [
-  { id: "payment", label: "Awaiting Payment", statuses: EMPLOYEE_STATUSES.payment },
+  { id: "payment", label: "Awaiting Payment", statuses: [...EMPLOYEE_STATUSES.payment, ...EMPLOYEE_STATUSES.paid] },
   { id: "checker", label: "Awaiting Checker", statuses: EMPLOYEE_STATUSES.checker },
   { id: "ready", label: "Ready for Release/Released", statuses: [...EMPLOYEE_STATUSES.ready, "released"] },
 ];
@@ -55,6 +56,7 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
     // (bulk-imported orders to price, or orders stopped by a blocking exception).
     { id: "po", label: "Price & PO", hint: "Set the price breakdown and generate the PO. Highest-risk orders wait for the Checker's risk check before the PO", statuses: ["draft", "pricing"], cleanOnly: true },
     { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice and payment", statuses: EMPLOYEE_STATUSES.payment },
+    { id: "paid", label: "Payment Completed", hint: "Customer has paid in full — Finance is verifying and clearing the payment", statuses: EMPLOYEE_STATUSES.paid },
     {
       id: "checker",
       label: "Awaiting Checker",

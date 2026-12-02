@@ -15,6 +15,7 @@ import { NoAccess } from "./NoAccess";
 import { BulkUpload } from "./ImportOrdersPage";
 import { can } from "@/domain/permissions";
 import { findDuplicate, isValidChassis } from "@/domain/orders";
+import { groupFields } from "@/domain/orderFields";
 import { buildOrderInput, CREATE_FIELDS, fieldErrors, isRequired, matchCustomer, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
 import { captureOrderToPoQueue, captureOrderWithException } from "@/store/db";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
@@ -60,6 +61,8 @@ const SECTION_ICON: Partial<Record<OrderFieldSection, ReactNode>> = {
   freight: <Ship />,
 };
 const CREATE_KEYS = new Set(CREATE_FIELDS.map((f) => f.key));
+/** A step's fields in their headed groups (shared with Edit order). */
+const groupsOf = (sec: OrderFieldSection) => groupFields(sec, CREATE_FIELDS.filter((f) => f.section === sec), (f) => f.key);
 /** Fields that take the full row. */
 const FULL = new Set(["notes", "buyer_address", "consignee_address", "vehicle_condition"]);
 const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
@@ -268,8 +271,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     );
   }
 
-  const fieldsOf = (sec: OrderFieldSection) =>
-    CREATE_FIELDS.filter((f) => f.section === sec).map((f) => (
+  const fieldsOf = (fields: CsvColumn[]) =>
+    fields.map((f) => (
       <Fragment key={f.key}>
         {renderField(f)}
         {f.key === "customer_name" && existing && (
@@ -388,7 +391,15 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         </header>
 
         {step < REVIEW ? (
-          <div className="grid grid-cols-1 gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7 xl:grid-cols-3">{fieldsOf(SECTIONS[step])}</div>
+          <div className="divide-y divide-slate-100">
+            {groupsOf(SECTIONS[step]).map((g) => (
+              <fieldset key={g.title} className="px-5 py-6 sm:px-7">
+                <legend className="sr-only">{g.title}</legend>
+                <p aria-hidden className="mb-4 text-[11.5px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</p>
+                <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">{fieldsOf(g.fields)}</div>
+              </fieldset>
+            ))}
+          </div>
         ) : (
           <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
             {willRaise.length > 0 && (
@@ -413,7 +424,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                     </button>
                   </div>
                   <dl className="space-y-1.5">
-                    {CREATE_FIELDS.filter((f) => f.section === sec).map((f) => {
+                    {groupsOf(sec).flatMap((g) => g.fields).map((f) => {
                       const value = f.options ? f.options.find((o) => o.value === v(f.key))?.label ?? v(f.key) : v(f.key);
                       return (
                         <div key={f.key} className="flex items-baseline justify-between gap-3 text-[13px]">
@@ -447,10 +458,12 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             Back
           </Button>
           <div className="flex items-center gap-3">
-            {/* Found an error or something missing? Save the order with an exception instead. */}
-            <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
-              Raise exception
-            </Button>
+            {/* Review only: found an error or something missing? Save the order with an exception instead. */}
+            {step === REVIEW && (
+              <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
+                Raise exception
+              </Button>
+            )}
             {step < REVIEW && <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>}
             {step < REVIEW ? (
               <Button size="lg" rightIcon={<ArrowRight />} onClick={next}>

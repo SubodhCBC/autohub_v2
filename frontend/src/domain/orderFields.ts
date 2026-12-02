@@ -84,20 +84,20 @@ export const ORDER_FIELDS: CsvColumn[] = [
     ],
   },
 
+  { key: "agent_name", column: "AGENT NAME", label: "Agent", section: "customer", example: "Kansai Export Co.", suggestions: ["Kansai Export Co.", "Chubu Auto Export", "Kanto Vehicle Trading"] },
   { key: "customer_name", column: "BUYER NAME", label: "Buyer name", section: "customer", required: true, example: "Harbour Motors Ltd", hint: "Matches an existing buyer by name, otherwise creates one" },
   { key: "buyer_address", column: "BUYER ADDRESS", label: "Buyer address", section: "customer", required: true, example: "12 Quay Street, Auckland 1010" },
   { key: "phone", column: "BUYER PHONE NUMBER", label: "Buyer phone number", section: "customer", example: "09 555 0140" },
   { key: "email", column: "BUYER EMAIL", label: "Buyer email", section: "customer", required: true, type: "email", example: "orders@harbourmotors.test" },
-  { key: "consignee_cd", later: "finance", column: "DOCUMENT CONSIGNEE CD", label: "Document consignee code", section: "customer", example: "76314" },
-  { key: "consignee_branch", later: "finance", column: "DOCUMENT CONSIGNEE BRANCH NO", label: "Document consignee branch no.", section: "customer", example: "0" },
-  { key: "consignee_name", column: "DOCUMENT CONSIGNEE NAME", label: "Document consignee name", section: "customer", example: "Harbour Motors Ltd", hint: "Leave blank when it's the buyer" },
-  { key: "consignee_address", column: "DOCUMENT CONSIGNEE ADDRESS", label: "Document consignee address", section: "customer", example: "12 Quay Street, Auckland 1010" },
-  { key: "consignee_phone", column: "DOCUMENT CONSIGNEE PHONE NUMBER", label: "Document consignee phone", section: "customer", example: "09 555 0140" },
-  { key: "consignee_email", column: "DOCUMENT CONSIGNEE EMAIL", label: "Document consignee email", section: "customer", type: "email", example: "orders@harbourmotors.test" },
-  { key: "shipper_cd", later: "finance", column: "DOCUMENT SHIPPER CD", label: "Document shipper code", section: "customer", example: "9813" },
-  { key: "shipper_branch", later: "finance", column: "DOCUMENT SHIPPER BRANCH NO", label: "Document shipper branch no.", section: "customer", example: "0" },
-  { key: "shipper_name", column: "DOCUMENT SHIPPER NAME", label: "Document shipper name", section: "customer", example: "Kansai Export Co., Ltd." },
-  { key: "agent_name", column: "AGENT NAME", label: "Agent", section: "customer", example: "Kansai Export Co.", suggestions: ["Kansai Export Co.", "Chubu Auto Export", "Kanto Vehicle Trading"] },
+  { key: "consignee_cd", later: "finance", column: "DOCUMENT CONSIGNEE CD", label: "Document consignee code", section: "freight", example: "76314" },
+  { key: "consignee_branch", later: "finance", column: "DOCUMENT CONSIGNEE BRANCH NO", label: "Document consignee branch no.", section: "freight", example: "0" },
+  { key: "consignee_name", column: "DOCUMENT CONSIGNEE NAME", label: "Document consignee name", section: "freight", example: "Harbour Motors Ltd", hint: "Leave blank when it's the buyer" },
+  { key: "consignee_address", column: "DOCUMENT CONSIGNEE ADDRESS", label: "Document consignee address", section: "freight", example: "12 Quay Street, Auckland 1010" },
+  { key: "consignee_phone", column: "DOCUMENT CONSIGNEE PHONE NUMBER", label: "Document consignee phone", section: "freight", example: "09 555 0140" },
+  { key: "consignee_email", column: "DOCUMENT CONSIGNEE EMAIL", label: "Document consignee email", section: "freight", type: "email", example: "orders@harbourmotors.test" },
+  { key: "shipper_cd", later: "finance", column: "DOCUMENT SHIPPER CD", label: "Document shipper code", section: "freight", example: "9813" },
+  { key: "shipper_branch", later: "finance", column: "DOCUMENT SHIPPER BRANCH NO", label: "Document shipper branch no.", section: "freight", example: "0" },
+  { key: "shipper_name", column: "DOCUMENT SHIPPER NAME", label: "Document shipper name", section: "freight", example: "Kansai Export Co., Ltd." },
 
   { key: "vin", column: "CHASSIS NO", label: "Chassis no.", section: "vehicle", required: true, example: "ZVW30-1234567", hint: "Japanese chassis (NHP10-1234567) or a 17-character VIN" },
   { key: "make", column: "MAKE", label: "Make", section: "vehicle", required: true, example: "Toyota", suggestions: ["Toyota", "Mazda", "Nissan", "Honda", "Subaru", "Suzuki", "Mitsubishi", "BMW", "Land Rover", "MINI"] },
@@ -161,6 +161,60 @@ export const ORDER_FIELDS: CsvColumn[] = [
  * `later` or `skipOnCreate`. Request stock check isn't offered on Create order; the CSV upload still carries it.
  */
 export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later && !f.skipOnCreate && f.key !== "stock_check");
+
+/**
+ * Create order and Edit order steps, in small headed groups so each step reads in order
+ * (source-record order within a group). Keys are Create order field keys.
+ * Shipping › Documents: the document consignee and shipper (Finance can still change them on Generate invoice).
+ */
+export const STEP_GROUPS: Partial<Record<OrderFieldSection, { title: string; keys: string[] }[]>> = {
+  customer: [
+    { title: "Agent", keys: ["agent_name"] },
+    { title: "Buyer", keys: ["customer_name", "phone", "email", "buyer_address"] },
+  ],
+  vehicle: [
+    { title: "Identification", keys: ["vin", "make", "model", "model_code", "model_variant", "grade", "year", "colour"] },
+    { title: "Specifications", keys: ["odometer_km", "engine_cc", "fuel", "seats", "shape"] },
+    { title: "Price", keys: ["currency", "price"] },
+  ],
+  freight: [
+    { title: "Carrier", keys: ["shipping_company", "vessel", "voyage_no", "booking_no"] },
+    { title: "Route & dates", keys: ["origin_port", "destination_port", "destination", "etd", "eta"] },
+    { title: "Documents", keys: ["consignee_name", "consignee_phone", "consignee_email", "shipper_name", "consignee_address"] },
+    { title: "Note", keys: ["notes"] },
+  ],
+};
+
+/** A step's items in their groups; anything not listed lands in a last "Other" group so nothing is lost. */
+export function groupFields<T>(sec: OrderFieldSection, items: T[], keyOf: (t: T) => string): { title: string; fields: T[] }[] {
+  const defs = STEP_GROUPS[sec] ?? [];
+  const listed = new Set(defs.flatMap((g) => g.keys));
+  const groups = defs.map((g) => ({ title: g.title, fields: g.keys.flatMap((k) => items.filter((t) => keyOf(t) === k)) }));
+  const rest = items.filter((t) => !listed.has(keyOf(t)));
+  if (rest.length) groups.push({ title: "Other", fields: rest });
+  return groups.filter((g) => g.fields.length);
+}
+
+/**
+ * CSV upload columns, in the same steps and groups as Create order (Buyer · Vehicle · Shipping),
+ * then the columns filled after creation (system refs, logistics, finance, inspection).
+ * Every order field appears exactly once.
+ */
+export const CSV_GROUPS: { title: string; fields: CsvColumn[] }[] = (() => {
+  const steps: OrderFieldSection[] = ["customer", "vehicle", "freight"];
+  const created = steps.flatMap((sec) =>
+    groupFields(sec, CREATE_FIELDS.filter((f) => f.section === sec), (f) => f.key).map((g) => ({ title: `${SECTION_LABEL[sec]} · ${g.title}`, fields: g.fields })),
+  );
+  const used = new Set(created.flatMap((g) => g.fields.map((f) => f.key)));
+  const later = (["order", ...steps, "inspection"] as OrderFieldSection[]).map((sec) => ({
+    title: sec === "order" ? `${SECTION_LABEL.order} · Filled after creation` : sec === "inspection" ? SECTION_LABEL.inspection : `${SECTION_LABEL[sec]} · Filled after creation`,
+    fields: ORDER_FIELDS.filter((f) => f.section === sec && !used.has(f.key)),
+  }));
+  return [...created, ...later].filter((g) => g.fields.length);
+})();
+
+/** The CSV template's column order (see CSV_GROUPS). */
+export const CSV_ORDER: CsvColumn[] = CSV_GROUPS.flatMap((g) => g.fields);
 
 /** The inspection fields — what the Checker records on a highest-risk order's Inspection request. */
 export const INSPECTION_FIELDS = ORDER_FIELDS.filter((f) => f.section === "inspection");

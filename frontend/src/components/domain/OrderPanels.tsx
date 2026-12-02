@@ -364,6 +364,7 @@ export function OrderActions({
   done,
   hideHint,
   extraMenu = [],
+  hideMenu,
 }: {
   actions: AvailableAction[];
   nextRole: Role;
@@ -378,6 +379,8 @@ export function OrderActions({
   hideHint?: boolean;
   /** Extra items for the ⋯ menu (e.g. Raise exception). */
   extraMenu?: MenuItem[];
+  /** Leave out the ⋯ menu entirely (only the main step buttons). */
+  hideMenu?: boolean;
 }) {
   const primary = actions.find((a) => !a.blocked && !SECONDARY_ONLY.includes(a.id));
   const blocked = !primary ? actions.find((a) => a.blocked && !SECONDARY_ONLY.includes(a.id)) : undefined;
@@ -398,7 +401,7 @@ export function OrderActions({
     return (
       <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
         <div className="flex items-center gap-2 sm:justify-end">
-          {menu.length > 0 && <MoreMenu items={menu} />}
+          {!hideMenu && menu.length > 0 && <MoreMenu items={menu} />}
           {pair && (
             <Button variant="secondary" onClick={() => onStart(pair)}>
               {NO_LABEL[pair.id] ?? pair.label}
@@ -434,7 +437,7 @@ export function OrderActions({
           <p className="mt-1 text-[12.5px] leading-snug text-ink-600">{nextText}</p>
         </div>
       ))}
-      {menu.length > 0 && <MoreMenu items={menu} />}
+      {!hideMenu && menu.length > 0 && <MoreMenu items={menu} />}
     </div>
   );
 }

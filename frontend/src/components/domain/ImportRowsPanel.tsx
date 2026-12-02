@@ -12,7 +12,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { toast } from "@/components/ui/Toast";
 import { usePaged } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { CSV_COLUMNS, isRequired } from "@/domain/imports";
+import { CSV_GROUPS, isRequired } from "@/domain/imports";
 import { can, PermissionError } from "@/domain/permissions";
 import { userName } from "@/domain/selectors";
 import { WorkflowError } from "@/domain/workflow";
@@ -196,17 +196,25 @@ export function ImportRowsPanel({
                 ))}
               </ul>
             )}
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
-              {CSV_COLUMNS.map((c) => (
-                <Field key={c.key} label={c.label} required={isRequired(db, c)} htmlFor={`imp-${c.key}`}>
-                  <Input
-                    id={`imp-${c.key}`}
-                    value={data[c.key] ?? ""}
-                    placeholder={c.example}
-                    className={cn(c.key === "vin" && "font-mono uppercase")}
-                    onChange={(e) => setData({ ...data, [c.key]: e.target.value })}
-                  />
-                </Field>
+            {/* The same groups as Create order, then the columns filled after creation. */}
+            <div className="space-y-5">
+              {CSV_GROUPS.map((g) => (
+                <fieldset key={g.title}>
+                  <legend className="mb-2.5 text-[11px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</legend>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
+                    {g.fields.map((c) => (
+                      <Field key={c.key} label={c.label} required={isRequired(db, c)} htmlFor={`imp-${c.key}`}>
+                        <Input
+                          id={`imp-${c.key}`}
+                          value={data[c.key] ?? ""}
+                          placeholder={c.example}
+                          className={cn(c.key === "vin" && "font-mono uppercase")}
+                          onChange={(e) => setData({ ...data, [c.key]: e.target.value })}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </fieldset>
               ))}
             </div>
           </>

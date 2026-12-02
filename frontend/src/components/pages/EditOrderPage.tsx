@@ -17,7 +17,7 @@ import { NoAccess } from "./NoAccess";
 import { can, PermissionError } from "@/domain/permissions";
 import { EDIT_STEPS, isValidChassis, validateEdits, type EditStepField } from "@/domain/orders";
 import { pendingApproval, WorkflowError } from "@/domain/workflow";
-import { SECTION_LABEL, valueNzdOf, type OrderFieldSection } from "@/domain/orderFields";
+import { groupFields, SECTION_LABEL, valueNzdOf, type OrderFieldSection } from "@/domain/orderFields";
 import { vehicleName } from "@/domain/selectors";
 import { saveOrderEdits } from "@/store/db";
 import { money } from "@/lib/format";
@@ -302,9 +302,18 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           </header>
 
           {step < REVIEW ? (
-            <div className="grid grid-cols-1 gap-x-5 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-7 sm:py-7 xl:grid-cols-3">
-              {EDIT_STEPS[step].fields.map((f) => (
-                <Fragment key={f.key}>{renderField(f, step)}</Fragment>
+            // The same headed groups as Create order (Agent, Buyer · Identification, Specifications, Price · Carrier, Route & dates, Documents, Note).
+            <div className="divide-y divide-slate-100">
+              {groupFields(EDIT_STEPS[step].section, EDIT_STEPS[step].fields, (f) => f.column.key).map((g) => (
+                <fieldset key={g.title} className="px-5 py-6 sm:px-7">
+                  <legend className="sr-only">{g.title}</legend>
+                  <p aria-hidden className="mb-4 text-[11.5px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</p>
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+                    {g.fields.map((f) => (
+                      <Fragment key={f.key}>{renderField(f, step)}</Fragment>
+                    ))}
+                  </div>
+                </fieldset>
               ))}
             </div>
           ) : (
@@ -328,7 +337,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               ) : (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {EDIT_STEPS.map((s, i) => {
-                    const list = s.fields.filter(isChanged);
+                    const list = groupFields(s.section, s.fields, (f) => f.column.key).flatMap((g) => g.fields).filter(isChanged);
                     if (!list.length) return null;
                     return (
                       <div key={s.section} className={cn("rounded-xl border bg-slate-50/50 p-4", stepErrors(i) ? "border-red-200" : "border-slate-200")}>

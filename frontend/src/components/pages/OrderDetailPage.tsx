@@ -5,7 +5,6 @@ import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
 import { chargesOnlyBreakdown } from "@/domain/pricing";
-import { PaymentReview } from "@/components/domain/PaymentReview";
 import { useState, type ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -15,13 +14,13 @@ import {
   ArrowRight,
   ClipboardList,
   ShieldCheck,
+  BadgeCheck,
+  CircleDollarSign,
+  FilePlus2,
   Building2,
   CarFront,
   CircleCheck,
   FileText,
-  Mail,
-  MapPin,
-  Phone,
   ReceiptText,
   ScrollText,
   Ship,
@@ -30,7 +29,6 @@ import {
   Info,
   PencilLine,
   Truck,
-  UserRound,
   Workflow,
   Plus,
   X,
@@ -48,13 +46,13 @@ import { EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/
 import { OrderProgress, OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
 import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, tabStep, type QueueGroup } from "@/domain/queue";
-import { actionsFor, nextStep, provenanceOf, type AvailableAction } from "@/domain/orders";
+import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, type EditStepField } from "@/domain/orders";
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
 import { ACTIONS, actionLabel, blockingExceptions, catalogueCharges, isOverride, statusOf, type ActionId } from "@/domain/workflow";
-import { columnOf, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
-import { INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
+import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
+import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
 import { userName, vehicleName } from "@/domain/selectors";
 import { date, dateTime, money, moneyExact, relative } from "@/lib/format";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
@@ -387,18 +385,71 @@ function Spec({ label, value, mono, prov, db, createdAt, dense }: { label: strin
 
 const RECORD_SECTIONS: OrderFieldSection[] = ["order", "customer", "vehicle", "freight", "inspection"];
 
-/** The order's other source-record fields, grouped like the Create order form. Hidden when there are none. */
+const CREATE_KEYS = new Set(CREATE_FIELDS.map((f) => f.key));
+const STEP_CARD_ICON: Partial<Record<OrderFieldSection, ReactNode>> = { customer: <Building2 />, vehicle: <CarFront />, freight: <Ship /> };
+
+/**
+ * Order tab: the Create order fields as three cards — Buyer · Vehicle · Shipping — with the same
+ * groups, labels and order as Create order and Edit order (one list: EDIT_STEPS + STEP_GROUPS).
+ */
+function OrderFieldsCards({ db, order: o }: { db: Database; order: Order }) {
+  const show = (f: EditStepField) => {
+    const raw = f.get(o).trim();
+    if (!raw) return <span className="text-ink-300">—</span>;
+    if (f.options) return f.options.find((x) => x.value === raw)?.label ?? raw;
+    if (f.type === "date" && !Number.isNaN(Date.parse(raw))) return date(raw);
+    if (f.type === "number" && f.column.key !== "year" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString("en-NZ");
+    return raw;
+  };
+  const action: Partial<Record<OrderFieldSection, ReactNode>> = {
+    customer: <Badge variant="neutral">{o.customer.type === "dealer" ? "Dealer" : "Private buyer"}</Badge>,
+    freight: o.voyage.arrivedAt ? <Badge variant="success">Landed</Badge> : <Badge variant="violet">At sea</Badge>,
+  };
+  return (
+    <>
+      {EDIT_STEPS.map((step) => (
+        <InfoCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]} action={action[step.section]}>
+          <div className="space-y-4">
+            {groupFields(step.section, step.fields, (f) => f.column.key).map((g) => (
+              <SpecGroup key={g.title} title={g.title}>
+                {g.fields.map((f) => (
+                  <Spec
+                    dense
+                    key={f.key}
+                    label={f.label}
+                    value={show(f)}
+                    mono={f.column.key === "vin" || f.column.key === "voyage_no" || f.column.key === "booking_no"}
+                    prov={f.key.startsWith("record.") ? undefined : provenanceOf(o, f.key)}
+                    db={db}
+                    createdAt={o.createdAt}
+                  />
+                ))}
+                {/* Worked out from the price — not entered, so shown under it. */}
+                {g.title === "Price" && <Spec dense label="Customs value (NZD)" value={<span className="font-semibold">{money(o.vehicle.valueNzd)}</span>} prov={provenanceOf(o, "vehicle.valueNzd")} db={db} createdAt={o.createdAt} />}
+                {g.title === "Route & dates" && <Spec dense label="Arrival" value={o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span>} prov={provenanceOf(o, "voyage.arrivedAt")} db={db} createdAt={o.createdAt} />}
+              </SpecGroup>
+            ))}
+            {step.section === "freight" && db.settings.integrations.hubnet !== "disabled" && <p className="text-[12px] font-medium text-sage-700">Hubnet: vessel, voyage and chassis match</p>}
+          </div>
+        </InfoCard>
+      ))}
+    </>
+  );
+}
+
+/** Source-record fields filled after creation (system refs, logistics, inspection…). Hidden when there are none. */
 function RecordCard({ record }: { record?: Record<string, string> }) {
   if (!record || !Object.keys(record).length) return null;
   const groups = RECORD_SECTIONS.map((sec) => ({
     sec,
-    fields: ORDER_FIELDS.filter((f) => f.section === sec && record[columnOf(f)]).map((f) => ({
+    fields: ORDER_FIELDS.filter((f) => f.section === sec && !CREATE_KEYS.has(f.key) && record[columnOf(f)]).map((f) => ({
       label: f.label,
       value: f.options?.find((o) => o.value === record[columnOf(f)])?.label ?? record[columnOf(f)],
     })),
   })).filter((g) => g.fields.length);
+  if (!groups.length) return null;
   return (
-    <InfoCard className="lg:col-span-3" icon={<ClipboardList />} title="Order record">
+    <InfoCard className="lg:col-span-3" icon={<ClipboardList />} title="Added after creation">
       <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
         {groups.map((g) => (
           <SpecGroup key={g.sec} title={SECTION_LABEL[g.sec]}>
@@ -531,7 +582,7 @@ function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<
     { label: "Customer", value: o.customer.name, sub: o.customer.region },
   ];
   return (
-    <section aria-label={group.label} className={cn(cardSurface, "hover:translate-y-0 lg:sticky lg:top-24", mine && !blocked && "border-brand-200")}>
+    <section aria-label={group.label} className={cn(cardSurface, "hover:translate-y-0", mine && !blocked && "border-brand-200")}>
       <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{group.label}</h2>
@@ -560,6 +611,125 @@ function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<
   );
 }
 
+/** One finished step in the order's story. */
+type StoryEntry = { key: string; icon: ReactNode; title: string; text: ReactNode; by?: string; at: string; value?: ReactNode };
+
+/** The earlier steps of an order, oldest first — what happened, who did it, when, and its key figure. */
+function storyOf(db: Database, o: Order): StoryEntry[] {
+  const lastBy = (label: string) => db.audit.find((e) => e.orderId === o.id && e.action === label);
+  const out: StoryEntry[] = [
+    {
+      key: "created",
+      icon: <ClipboardList />,
+      title: "Order created",
+      text: (
+        <>
+          {vehicleName(o)} for <span className="font-medium text-ink-700">{o.customer.name}</span>
+        </>
+      ),
+      by: userName(db, o.ownerId),
+      at: o.createdAt,
+    },
+  ];
+  const ri = o.riskInspection;
+  if (ri?.status === "passed" && ri.checkedAt)
+    out.push({ key: "risk", icon: <ShieldCheck />, title: "Risk check passed", text: "Highest-risk vehicle inspected by the Checker", by: ri.checkedBy && userName(db, ri.checkedBy), at: ri.checkedAt });
+  const po = o.billing?.po;
+  if (po)
+    out.push({
+      key: "po",
+      icon: <FilePlus2 />,
+      title: "PO generated",
+      text: <span className="font-mono text-[11.5px] tracking-tight">{po.number}</span>,
+      by: userName(db, po.generatedBy),
+      at: po.generatedAt,
+      value: moneyExact(po.amount),
+    });
+  const inv = o.invoice;
+  if (inv?.invoiceNo && inv.postedAt)
+    out.push({
+      key: "invoice",
+      icon: <ReceiptText />,
+      title: "Invoice sent",
+      text: <span className="font-mono text-[11.5px] tracking-tight">{inv.invoiceNo}</span>,
+      by: inv.postedBy && userName(db, inv.postedBy),
+      at: inv.postedAt,
+      value: moneyExact(inv.total),
+    });
+  const pays = inv?.payments ?? [];
+  if (inv && pays.length) {
+    const paid = pays.reduce((n, x) => n + x.amount, 0);
+    const last = pays[pays.length - 1];
+    out.push({
+      key: "paid",
+      icon: <CircleDollarSign />,
+      title: inv.balance > 0.005 ? "Part payment received" : "Payment received",
+      text: inv.balance > 0.005 ? `${moneyExact(inv.balance)} still due` : "Paid in full",
+      by: userName(db, last.by),
+      at: last.at,
+      value: moneyExact(paid),
+    });
+  }
+  if (o.paymentStatus === "cleared") {
+    const ev = lastBy(ACTIONS.clear_payment.label);
+    out.push({ key: "cleared", icon: <BadgeCheck />, title: "Payment cleared", text: "Verified by Finance · ledger updated", by: ev && userName(db, ev.actorId), at: ev?.at ?? o.updatedAt });
+  }
+  const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release" && a.status === "approved").sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))[0];
+  if (rel?.decidedAt) out.push({ key: "clearance", icon: <ShieldCheck />, title: "Cleared for release", text: "Vehicle details verified by the Checker", by: rel.decidedBy && userName(db, rel.decidedBy), at: rel.decidedAt });
+  if (o.releasedAt) out.push({ key: "released", icon: <Truck />, title: "Vehicle released", text: o.delivery ? o.delivery.transporter : "Handed over", at: o.releasedAt });
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** "Story so far": the steps behind this order, then where it is now. */
+function OrderStory({ db, order: o, now, mine }: { db: Database; order: Order; now: string; mine: boolean }) {
+  const entries = storyOf(db, o);
+  const st = statusOf(o);
+  return (
+    <section aria-label="Story so far" className={cn(cardSurface, "hover:translate-y-0")}>
+      <header className="flex items-center justify-between border-b border-line px-5 py-3.5">
+        <h3 className="text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">Story so far</h3>
+        <span className="text-[11px] font-medium text-ink-400 tabular-nums">
+          {entries.length} step{entries.length === 1 ? "" : "s"}
+        </span>
+      </header>
+      <ol className="px-5 py-4">
+        {entries.map((e) => (
+          <li key={e.key} className="relative flex gap-3 pb-4 before:absolute before:top-8 before:bottom-0.5 before:left-[13px] before:w-px before:bg-slate-200">
+            <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-sage-50 text-sage-700 ring-1 ring-sage-200/80 ring-inset [&_svg]:size-3.5">
+              {e.icon}
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="truncate text-[13px] font-semibold text-ink-900">{e.title}</p>
+                {e.value && <p className="shrink-0 text-[12.5px] font-semibold text-ink-800 tabular-nums">{e.value}</p>}
+              </div>
+              <p className="truncate text-[12.5px] text-ink-500">{e.text}</p>
+              <p className="mt-0.5 truncate text-[11.5px] text-ink-400" title={dateTime(e.at)}>
+                {e.by ? `${e.by} · ` : ""}
+                {relative(e.at)}
+              </p>
+            </div>
+          </li>
+        ))}
+        {o.stage !== "released" && (
+          <li className="relative flex gap-3">
+            <span className="relative flex size-7 shrink-0 items-center justify-center">
+              <span className={cn("absolute inset-0 animate-ping rounded-full opacity-30", mine ? "bg-brand-400" : "bg-slate-300")} />
+              <span className={cn("relative size-3 rounded-full ring-4", mine ? "bg-brand-600 ring-brand-100" : "bg-slate-400 ring-slate-100")} />
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <p className="text-[13px] font-semibold text-ink-900">
+                Now · <span className={mine ? "text-brand-700" : "text-ink-600"}>{now}</span>
+              </p>
+              <p className="text-[12.5px] leading-snug text-ink-500">{st.todo}</p>
+            </div>
+          </li>
+        )}
+      </ol>
+    </section>
+  );
+}
+
 function OrderView({ db, user, order: o, run, work }: { db: Database; user: SessionUser; order: Order; run: Run; work: boolean }) {
   const [pending, setPending] = useState<AvailableAction | null>(null);
   const [input, setInput] = useState("");
@@ -578,10 +748,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const router = usePortalRouter();
   const [raising, setRaising] = useState(false);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
-  const [payAmount, setPayAmount] = useState("");
-  const [payRef, setPayRef] = useState("");
   const canEditDetails = work && can(user.role, "orders.edit") && o.stage !== "released";
-  const p = (field: string) => ({ prov: provenanceOf(o, field), db, createdAt: o.createdAt });
   const threshold = db.settings.overrideThresholdPct;
   const canEditCharges = work && ACTIONS.edit_charges.roles.includes(user.role) && !!ACTIONS.edit_charges.from?.includes(o.stage);
 
@@ -665,9 +832,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       toast.error("Not available", a.blocked);
       return;
     }
-    // Generate invoice and Clear payment have their own pages (too big for a modal).
-    if (a.id === "generate_invoice" || a.id === "clear_payment") {
-      router.push(`/queue/${o.id}/${a.id === "generate_invoice" ? "invoice" : "clear"}`);
+    // Generate invoice, Record payment and Clear payment have their own pages (too big for a modal).
+    const PAGE: Partial<Record<ActionId, string>> = { generate_invoice: "invoice", record_payment: "payment", clear_payment: "clear" };
+    if (PAGE[a.id]) {
+      router.push(`/queue/${o.id}/${PAGE[a.id]}`);
       return;
     }
     // Generate PO is one click: save the breakdown, send the PO to Finance, then show "PO sent to Finance".
@@ -677,12 +845,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       if (run("generate_po", o.id)) setPoSent(words);
       return;
     }
-    if (NEEDS_INPUT[a.id] || CONFIRM_ONLY.includes(a.id) || a.id === "record_payment") {
+    if (NEEDS_INPUT[a.id] || CONFIRM_ONLY.includes(a.id)) {
       setInput("");
-      if (a.id === "record_payment") {
-        setPayAmount(String(o.invoice?.balance ?? ""));
-        setPayRef("");
-      }
       if (RECORD_STEPS.includes(a.id)) setRecordInput(laterValues(o, user.role, INSPECTION_STEPS.includes(a.id) ? INSPECTION_FIELDS : undefined));
       setPending(a);
       return;
@@ -713,9 +877,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
     if (!pending) return false;
     if (pending.id === "generate_po" && !savePriceDraft(true)) return false;
     const payload =
-      pending.id === "record_payment"
-        ? { amount: Number(payAmount), reference: payRef.trim(), reason: input.trim() || undefined }
-        : RECORD_STEPS.includes(pending.id)
+      RECORD_STEPS.includes(pending.id)
             ? { reason: input.trim() || undefined, record: recordInput }
             : input.trim()
               ? { reason: input.trim() }
@@ -725,7 +887,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
   /** Confirmation + success words for each step (shared with Invoices & payments and Approvals). */
   const flowCopy = (id: ActionId) =>
-    stepCopy(id, o, { total: draftBreakdown.total, lines: draftBreakdown.lines.length, amount: Number(payAmount) || 0, reference: payRef, reason: input });
+    stepCopy(id, o, { total: draftBreakdown.total, lines: draftBreakdown.lines.length, reason: input });
 
   function resolve() {
     if (resolving && run("resolve_exception", o.id, { exceptionId: resolving.id, reason: note.trim() }, "Exception resolved")) {
@@ -744,6 +906,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const queueHref = approvalGroup ? `/approvals?group=${approvalGroup.id}` : workGroup ? `/queue?group=${workGroup.id}` : "/queue";
   // A request waiting on the checker is their turn, whatever stage the order is at (order changes, stock checks).
   const decisionMine = approvalGroup?.id === "pending";
+  // Employee › Price & PO, Awaiting payment, Payment Completed, Awaiting Checker: only the step's
+  // own buttons — no ⋯ menu. Raise exception only on Ready for release.
+  const plainActions = user.role === "employee" && !!workGroup && ["po", "payment", "paid", "checker"].includes(workGroup.id);
+  const employeeCanRaise = user.role !== "employee" || workGroup?.id === "ready";
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
@@ -769,7 +935,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       {/* From the work queue: the queue card beside the step (one row). Elsewhere: the step tabs on top. */}
       <div className={cn(queueGroup && "grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start")}>
       {queueGroup ? (
-        <QueueOrderCard group={queueGroup} order={o} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
+        <div className="space-y-5 lg:sticky lg:top-24">
+          <QueueOrderCard group={queueGroup} order={o} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
+          {(user.role === "employee" || user.role === "finance") && <OrderStory db={db} order={o} now={blockers.length > 0 ? "Blocked by an exception" : turnChip} mine={st.owner === user.role && blockers.length === 0} />}
+        </div>
       ) : (
         <section aria-label="Order progress" className={cn(cardSurface, "p-2 hover:translate-y-0")}>
           <OrderStepper order={o} blocked={releaseGate || o.stage === "clearance_hold" || st.key === "payment_hold" || (o.stage === "draft" && blockers.length > 0)} tabs={tabs} current={curTab} selected={selTab} onSelect={pickStep} notes={tabNotes} />
@@ -865,50 +1034,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
             {sel === 0 && (
               <div className="grid grid-cols-1 gap-4 bg-slate-50/50 p-4 sm:p-6 lg:grid-cols-3">
-                {/* Vehicle */}
-                <InfoCard icon={<CarFront />} title="Vehicle">
-                  <p className="text-[16px] font-semibold tracking-[-0.015em] text-ink-900">{vehicleName(o)}</p>
-                  <p className="mt-1.5 inline-flex rounded-md bg-slate-50 px-2 py-0.5 font-mono text-[12px] tracking-tight text-ink-700 ring-1 ring-slate-200 ring-inset">
-                    {o.vehicle.vin}
-                  </p>
-                  <SpecGroup>
-                    <Spec dense label="Colour" value={o.vehicle.colour} {...p("vehicle.colour")} />
-                    <Spec dense label="Odometer" {...p("vehicle.odometerKm")} value={o.vehicle.odometerKm ? `${o.vehicle.odometerKm.toLocaleString("en-NZ")} km` : <span className="text-ink-400">Not recorded</span>} />
-                    <Spec dense label="Customs value" value={<span className="font-semibold">{money(o.vehicle.valueNzd)}</span>} {...p("vehicle.valueNzd")} />
-                  </SpecGroup>
-                </InfoCard>
+                {/* Buyer · Vehicle · Shipping: the Create order fields, in the same steps and groups. */}
+                <OrderFieldsCards db={db} order={o} />
 
-                {/* Voyage */}
-                <InfoCard
-                  icon={<Ship />}
-                  title="Voyage"
-                  action={o.voyage.arrivedAt ? <Badge variant="success">Landed</Badge> : <Badge variant="violet">At sea</Badge>}
-                >
-                  <p className="text-[16px] font-semibold tracking-[-0.015em] text-ink-900">
-                    {o.voyage.originPort} <span className="text-ink-300">→</span> {o.voyage.destinationPort}
-                  </p>
-                  <p className="mt-1 text-[12.5px] text-ink-500">{o.voyage.vessel}</p>
-                  <SpecGroup>
-                    <Spec dense label="Voyage" value={o.voyage.voyageNo} mono {...p("voyage.voyageNo")} />
-                    <Spec dense label="ETA" value={date(o.voyage.eta)} {...p("voyage.eta")} />
-                    <Spec dense label="Arrival" {...p("voyage.arrivedAt")} value={o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span>} />
-                  </SpecGroup>
-                  {db.settings.integrations.hubnet !== "disabled" && <p className="mt-2 text-[12px] font-medium text-sage-700">Hubnet: vessel, voyage and chassis match</p>}
-                </InfoCard>
-
-                {/* Customer */}
-                <InfoCard icon={<Building2 />} title="Customer" action={<Badge variant="neutral">{o.customer.type === "dealer" ? "Dealer" : "Private buyer"}</Badge>}>
-                  <p className="text-[16px] font-semibold tracking-[-0.015em] text-ink-900">{o.customer.name}</p>
-                  <p className="mt-1 text-[12.5px] text-ink-500">{o.customer.region}</p>
-                  <ul className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-[13px] text-ink-600 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-ink-400">
-                    <li className="flex items-center gap-2.5 truncate"><UserRound strokeWidth={1.75} />{o.customer.contact}</li>
-                    <li className="flex items-center gap-2.5 truncate"><Mail strokeWidth={1.75} />{o.customer.email}</li>
-                    {o.customer.phone && <li className="flex items-center gap-2.5 truncate"><Phone strokeWidth={1.75} />{o.customer.phone}</li>}
-                    {o.delivery && <li className="flex items-center gap-2.5 truncate"><MapPin strokeWidth={1.75} />{o.delivery.address}</li>}
-                  </ul>
-                </InfoCard>
-
-                {/* Source-record details (agent, B/L, inspection…) */}
+                {/* Everything filled in after creation (refs, logistics, inspection…). */}
                 <RecordCard record={o.record} />
 
                 {/* Activity */}
@@ -1038,7 +1167,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 {!paymentWatchOnly && (
                 <div className="flex shrink-0 flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-start">
                 {/* Not on Price & PO (only the price breakdown and the PO) and not on Payment, for any role. */}
-                {canRaise && !(sel === 1 && canEditCharges) && tabId !== "payment" && (
+                {canRaise && employeeCanRaise && !(sel === 1 && canEditCharges) && tabId !== "payment" && (
                   <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
                     Raise exception
                   </Button>
@@ -1051,6 +1180,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 )}
                 <OrderActions
                   hideHint
+                  hideMenu={plainActions}
                   actions={actions}
                   nextRole={next.role}
                   nextText={next.text}
@@ -1094,28 +1224,22 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         title={pending?.label ?? ""}
         description={`${o.id} · ${vehicleName(o)}`}
         icon={<Workflow />}
-        size={pending?.id === "generate_po" || pending?.id === "record_payment" || (pending && RECORD_STEPS.includes(pending.id)) ? "xl" : "md"}
+        size={pending?.id === "generate_po" || (pending && RECORD_STEPS.includes(pending.id)) ? "xl" : "md"}
         reviewLabel={pending?.label ?? "Continue"}
         reviewVariant={pending?.id.startsWith("reject") || pending?.id.startsWith("hold") || pending?.id === "confirm_stock_not_found" || pending?.id === "fail_inspection" ? "danger" : pending?.id.startsWith("approve") || pending?.id === "pass_inspection" ? "success" : "primary"}
-        reviewDisabled={
-          pending?.id === "record_payment"
-            ? !(Number(payAmount) > 0) || Number(payAmount) > (o.invoice?.balance ?? 0) + 0.005 || !payRef.trim()
-              : !!need?.required && !input.trim()
-        }
+        reviewDisabled={!!need?.required && !input.trim()}
         onReview={reviewOk}
         copy={pending ? flowCopy(pending.id) : null}
         onConfirm={confirm}
       >
         {/* The PO preview has its own "what happens next" panel. */}
-        {pending && pending.id !== "generate_po" && pending.id !== "record_payment" && CONFIRM_TEXT[pending.id] && (
+        {pending && pending.id !== "generate_po" && CONFIRM_TEXT[pending.id] && (
           <p className="mb-4 flex items-start gap-2.5 rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-3 text-[13px] leading-snug text-sky-900">
             <Info className="mt-px size-4 shrink-0 text-sky-600" />
             {CONFIRM_TEXT[pending.id]}
           </p>
         )}
-        {pending?.id === "record_payment" ? (
-          <PaymentReview db={db} order={o} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} note={input} onNote={setInput} />
-        ) : need ? (
+        {need ? (
           <div className="space-y-4">
           {pending && RECORD_STEPS.includes(pending.id) && (
             <LaterFieldsForm role={INSPECTION_STEPS.includes(pending.id) ? "checker" : "employee"} only={INSPECTION_STEPS.includes(pending.id) ? INSPECTION_FIELDS : undefined} values={recordInput} onChange={setRecordInput} />

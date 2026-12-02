@@ -1,6 +1,5 @@
 "use client";
 
-import { PaymentReview } from "@/components/domain/PaymentReview";
 import { ActionFlow } from "@/components/domain/ActionFlow";
 import { stepCopy } from "@/components/domain/stepCopy";
 import { NoAccess } from "./NoAccess";
@@ -11,6 +10,7 @@ import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { ArrowRight, CircleCheck, CircleDollarSign, CirclePause, Download, ReceiptText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
+import { usePortalRouter } from "@/hooks/usePortal";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
@@ -41,11 +41,8 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   const live = useRecentlyChanged();
   const [filter, setFilter] = useState<Filter>("awaiting");
   const [q, setQ] = useState("");
+  const router = usePortalRouter();
   const [holding, setHolding] = useState<Order | null>(null);
-  const [paying, setPaying] = useState<Order | null>(null);
-  const [payAmount, setPayAmount] = useState("");
-  const [payRef, setPayRef] = useState("");
-  const [payNote, setPayNote] = useState("");
   const [holdReason, setHoldReason] = useState("");
   const [resuming, setResuming] = useState<Order | null>(null);
 
@@ -75,15 +72,10 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   }, [db, filter, q]);
   const paged = usePaged(rows);
 
-  function openPay(o: Order) {
-    setPaying(o);
-    setPayAmount(String(o.invoice?.balance ?? ""));
-    setPayRef("");
-    setPayNote("");
-  }
+  // Record payment has its own page (like Generate invoice and Clear payment).
+  const openPay = (o: Order) => router.push(`/queue/${o.id}/payment`);
 
   // Each step runs review → confirm → done (ActionFlow); the success screen replaces the toast.
-  const confirmPay = () => !!paying && run("record_payment", paying.id, { amount: Number(payAmount), reference: payRef.trim(), reason: payNote.trim() || undefined });
   const confirmHold = () => !!holding && run("hold_payment", holding.id, { reason: holdReason.trim() });
   const confirmResume = () => !!resuming && run("resume_payment", resuming.id);
 
@@ -199,22 +191,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
           </Table>
         )}
       </TableCard>
-
-      <ActionFlow
-        open={!!paying}
-        onClose={() => setPaying(null)}
-        title="Record payment"
-        size="xl"
-        description={paying ? `${paying.billing?.po?.number ?? paying.id} · ${paying.customer.name}` : undefined}
-        icon={<ReceiptText />}
-        reviewLabel="Record payment"
-        reviewVariant="success"
-        reviewDisabled={!(Number(payAmount) > 0) || Number(payAmount) > (paying?.invoice?.balance ?? 0) + 0.005 || !payRef.trim()}
-        copy={paying ? stepCopy("record_payment", paying, { amount: Number(payAmount) || 0, reference: payRef }) : null}
-        onConfirm={confirmPay}
-      >
-        {paying && <PaymentReview db={db} order={paying} amount={payAmount} reference={payRef} onAmount={setPayAmount} onReference={setPayRef} note={payNote} onNote={setPayNote} />}
-      </ActionFlow>
 
       <ActionFlow
         open={!!resuming}

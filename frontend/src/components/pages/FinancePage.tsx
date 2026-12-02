@@ -112,7 +112,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
         }
       />
 
-      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mb-5 grid gap-4 grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
         <StatCard label="Awaiting payment" value={groups.awaiting.length} icon={<ReceiptText />} tone="neutral" />
         <StatCard label="Amount awaiting" value={moneyCompact(unpaidValue(db))} icon={<CircleDollarSign />} tone="amber" />
         <StatCard label="Paid · 30 days" value={moneyCompact(cleared30.reduce((s, o) => s + total(o), 0))} icon={<CircleCheck />} tone="sage" />
@@ -139,7 +139,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
             <TableSearch value={q} onChange={setQ} placeholder="Search PO, invoice, customer, order…" />
           </>
         }
-        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="POs" />}
+        footer={paged.total === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="POs" />}
       >
         {paged.items.length === 0 ? (
           <EmptyState icon={<ReceiptText />} title={db.orders.length === 0 ? "No POs yet" : "No POs found"} description={db.orders.length === 0 ? "POs show up here once employees send them to Finance, with their invoice and payment." : "No POs match this view or search."} action={db.orders.length === 0 ? <SampleDataButton size="md" /> : undefined} />

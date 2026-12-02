@@ -70,6 +70,7 @@ function heroFor(role: Role): Hero {
             <Link href="/users" className={buttonClasses("primary", "lg", "shadow-brand")}>
               <UserPlus /> Invite your team
             </Link>
+            <SampleDataButton />
             {audit}
           </>
         ),

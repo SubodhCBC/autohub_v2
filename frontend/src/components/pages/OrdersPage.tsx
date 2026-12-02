@@ -17,7 +17,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
-import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
+import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { ownerText } from "@/components/domain/OrderProgress";
@@ -155,7 +155,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       />
 
       {/* Finance, employee and procurement views have four cards; the overview (Admin) has three. */}
-      <div className={cn("mb-5 grid gap-4", user.role === "finance" || employeeView || procurementOnly ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")}>
+      <div className={cn("mb-5 grid gap-4", user.role === "finance" || employeeView || procurementOnly ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1")}>
         {user.role === "finance" ? (
           <>
             <StatCard label="Generate invoice" value={count("invoice")} icon={<ClipboardList />} tone="brand" />
@@ -277,13 +277,16 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     : "Orders your employees create or upload show up here, with their stage and payment."
             }
             action={
-              user.role === "employee" ? (
-                <CreateOrderButton />
-              ) : user.role === "admin" ? (
-                <Link href="/users" className={buttonClasses("primary", "md")}>
-                  <UserPlus /> Invite your team
-                </Link>
-              ) : undefined
+              <>
+                {user.role === "employee" ? (
+                  <CreateOrderButton />
+                ) : user.role === "admin" ? (
+                  <Link href="/users" className={buttonClasses("primary", "md")}>
+                    <UserPlus /> Invite your team
+                  </Link>
+                ) : null}
+                <SampleDataButton size="md" />
+              </>
             }
           />
         ) : paged.items.length === 0 ? (

@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { Download, Fingerprint, ScrollText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
-import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
+import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 
 import { Pagination } from "@/components/ui/Pagination";
@@ -134,10 +134,10 @@ function AuditView({ db }: { db: Database }) {
             <TableSearch value={q} onChange={setQ} placeholder="Search action, order, person…" />
           </div>
         }
-        footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="events" />}
+        footer={paged.total === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="events" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ScrollText />} title={db.audit.length === 0 ? "No activity yet" : "No events found"} description={db.audit.length === 0 ? "Every action on an order — created, priced, invoiced, cleared, released — is recorded here." : period === "all" ? "No events match your filter." : "Nothing in this period — try a longer one."} />
+          <EmptyState icon={<ScrollText />} title={db.audit.length === 0 ? "No activity yet" : "No events found"} description={db.audit.length === 0 ? "Every action on an order — created, priced, invoiced, cleared, released — is recorded here." : period === "all" ? "No events match your filter." : "Nothing in this period — try a longer one."} action={db.audit.length === 0 ? <SampleDataButton size="md" /> : undefined} />
         ) : (
           <Table>
             <THead>

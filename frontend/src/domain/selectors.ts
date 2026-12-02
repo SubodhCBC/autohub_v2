@@ -4,7 +4,7 @@
  */
 import type { Database, Order, OrderStage } from "@/types/domain";
 import type { Role } from "@/types/auth";
-import { STAGES, blockingExceptions } from "./workflow";
+import { STAGES, STATUS, blockingExceptions, statusOf } from "./workflow";
 import { invoiceDueAt } from "./pricing";
 
 const DAY = 86_400_000;
@@ -20,6 +20,30 @@ export const vehicleName = (o: Order) => `${o.vehicle.year} ${o.vehicle.make} ${
 const customerName = (s: string) => s.replace(/^(.+) \((\1)\)$/, "$1");
 export const userName = (db: Database, id: string) =>
   id === "system" ? "System" : id.startsWith("customer:") ? customerName(id.slice(9)) : (db.users.find((u) => u.id === id)?.name ?? "Unknown");
+
+/** Who did something and when — a table's "… by" / "… at" pair. */
+export type ByAt = { by: string; at: string };
+
+/** Created by / Created at: the employee who created the order. */
+export const createdOf = (o: Order): ByAt => ({ by: o.ownerId, at: o.createdAt });
+
+/** Updated by: whoever last acted on the order (falls back to its creator). */
+export function updatedOf(db: Database, o: Order): ByAt {
+  const ev = db.audit.find((e) => e.orderId === o.id);
+  return ev ? { by: ev.actorId, at: ev.at } : createdOf(o);
+}
+
+/**
+ * Requested by / Requested at: the action that sent the order to the role that has it now —
+ * the latest event by someone other than the current owner (e.g. the employee's PO for Finance,
+ * the release request for the Checker). Falls back to the order's creator.
+ */
+export function requestedOf(db: Database, o: Order): ByAt {
+  const owner = STATUS[statusOf(o).key].owner;
+  const holder = owner === "none" ? "employee" : owner;
+  const ev = db.audit.find((e) => e.orderId === o.id && e.actorRole !== "system" && e.actorRole !== holder);
+  return ev ? { by: ev.actorId, at: ev.at } : createdOf(o);
+}
 
 /** Staff number for a user ("EMP-1001"); "System" / customer actors have none. */
 export const employeeIdOf = (db: Database, id: string) => db.users.find((u) => u.id === id)?.employeeId ?? "";

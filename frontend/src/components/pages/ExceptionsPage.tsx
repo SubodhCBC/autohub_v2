@@ -20,12 +20,24 @@ import { Modal } from "@/components/ui/Modal";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
-import { employeeIdOf, vehicleName, myOpenExceptions, userName } from "@/domain/selectors";
-import { age, dateTime, relative } from "@/lib/format";
-import { ROLE_LABELS, type SessionUser } from "@/types/auth";
+import { createdOf, updatedOf, vehicleName, myOpenExceptions } from "@/domain/selectors";
+import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
+import { age } from "@/lib/format";
+import type { SessionUser } from "@/types/auth";
 import type { Database, ExceptionType, OrderException } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
+
+/** Created = the order; Requested = who raised the exception (System for checks at entry); Updated = the resolution, else the order's last change. */
+function exceptionPeople(db: Database, e: OrderException): PeopleColumns {
+  const o = db.orders.find((x) => x.id === e.orderId);
+  const requested = { by: e.raisedBy ?? "system", at: e.createdAt };
+  return {
+    created: o ? createdOf(o) : requested,
+    requested,
+    updated: e.resolvedBy && e.resolvedAt ? { by: e.resolvedBy, at: e.resolvedAt } : o ? updatedOf(db, o) : requested,
+  };
+}
 
 export function ExceptionsPage() {
   const { db, user, run } = useWorkspace();
@@ -43,10 +55,6 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   const [note, setNote] = useState("");
 
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
-  const raiserRole = (id: string) => {
-    const r = db.users.find((u) => u.id === id)?.role;
-    return r ? ROLE_LABELS[r] : "";
-  };
   const [raising, setRaising] = useState(false);
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const view = useSearchParams().get("view");
@@ -156,10 +164,9 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
               <tr>
                 <TH>Exception</TH>
                 <TH>Order</TH>
-                <TH>Requested by</TH>
                 <TH>Owner</TH>
                 <TH>Severity</TH>
-                <TH>Requested at</TH>
+                <PeopleHeads />
                 <TH align="right">Action</TH>
               </tr>
             </THead>
@@ -193,33 +200,13 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       </Link>
                       <p className="text-caption">{o ? vehicleName(o) : ""}</p>
                     </TD>
-                    <TD className="whitespace-nowrap">
-                      {e.raisedBy ? (
-                        <>
-                          <p className="font-medium text-ink-800">{userName(db, e.raisedBy)}</p>
-                          <p className="text-caption">{[raiserRole(e.raisedBy), employeeIdOf(db, e.raisedBy)].filter(Boolean).join(" · ")}</p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="font-medium text-ink-800">System check</p>
-                          <p className="text-caption">At order entry</p>
-                        </>
-                      )}
-                    </TD>
                     <TD>
                       <RoleBadge role={e.ownerRole} />
                     </TD>
                     <TD>
                       <SeverityBadge severity={e.severity} />
                     </TD>
-                    <TD className="whitespace-nowrap">
-                      <p className="text-ink-700">{dateTime(e.createdAt)}</p>
-                      {e.status === "resolved" ? (
-                        <p className="text-caption text-sage-700">Resolved {relative(e.resolvedAt!)}</p>
-                      ) : (
-                        <p className="text-caption">{relative(e.createdAt)}</p>
-                      )}
-                    </TD>
+                    <PeopleCells db={db} {...exceptionPeople(db, e)} />
                     <TD align="right">
                       {canResolve(e) ? (
                         <Button size="sm" variant="secondary" onClick={() => setResolving(e)}>

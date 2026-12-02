@@ -20,9 +20,9 @@ import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { NoAccess } from "./NoAccess";
 import { queueFor, type QueueGroup } from "@/domain/queue";
 import { blockingExceptions, STATUS, statusOf } from "@/domain/workflow";
-import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
-import { Avatar } from "@/components/ui/Avatar";
-import { dateTime, money, relative } from "@/lib/format";
+import { createdOf, requestedOf, updatedOf, vehicleName } from "@/domain/selectors";
+import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
+import { money } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
@@ -69,14 +69,12 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
   }, [g, q, user.role]);
   const paged = usePaged(rows);
   const firstRun = db.orders.length === 0;
-  // Price & PO: everything is the employee's own draft/pricing work, so instead of
-  // Status and Value (not priced yet) it shows who created the order.
+  // Price & PO: everything is the employee's own draft/pricing work, so it skips Status and Value (not priced yet).
   const isPoQueue = g.id === "po";
   // Employee › Awaiting payment / Awaiting Checker / Ready for release and Finance › Generate invoice,
-  // Awaiting payment, Payment Completed: shows which stage it is at, who created it and when — instead of Status and Value
-  // (both stay on the order page's card).
+  // Awaiting payment, Payment Completed: shows which stage it is at instead of Status and Value
+  // (both stay on the order page's card). Every group shows Created by · Requested by · Updated by · Created at · Requested at.
   const isStageQueue = (user.role === "employee" && ["payment", "checker", "ready"].includes(g.id)) || (user.role === "finance" && ["invoice", "payment", "clear"].includes(g.id));
-  const showCreatedBy = isPoQueue || isStageQueue;
   const showStatus = !isPoQueue && !isStageQueue;
   const showValue = !isPoQueue && !isStageQueue;
 
@@ -127,10 +125,9 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                 <TH>Vehicle</TH>
                 <TH>Customer</TH>
                 {isStageQueue && <TH>Stage</TH>}
-                {showCreatedBy && <TH>Created by</TH>}
-                {isStageQueue && <TH>Created at</TH>}
                 {showStatus && <TH>Status</TH>}
                 {showValue && <TH align="right">Value</TH>}
+                <PeopleHeads />
                 <TH align="right" />
               </tr>
             </THead>
@@ -143,7 +140,6 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                   <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className={cn("group", !yours && "opacity-75")}>
                     <TD className="whitespace-nowrap">
                       <p className="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap text-ink-900 group-hover:text-brand-700">{o.id}</p>
-                      <p className="text-caption">waiting {relative(o.updatedAt).replace(" ago", "")}</p>
                     </TD>
                     <TD>
                       <div className="flex items-center gap-3 whitespace-nowrap">
@@ -163,28 +159,11 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                     {isStageQueue && (
                       <TD>
                         <div className="space-y-1">
-                          <StatusBadge order={o} />
+                          <StatusBadge order={o} label={g.label} />
                           <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
                             {blocked ? "Blocked by an exception" : yours ? "Your step" : ownerText(o)}
                           </p>
                         </div>
-                      </TD>
-                    )}
-                    {showCreatedBy && (
-                      <TD>
-                        <div className="flex items-center gap-2.5 whitespace-nowrap">
-                          <Avatar name={userName(db, o.ownerId)} size="sm" />
-                          <div>
-                            <p className="font-medium text-ink-800">{userName(db, o.ownerId)}</p>
-                            <p className="font-mono text-[11px] tracking-tight text-ink-400">{employeeIdOf(db, o.ownerId) || "—"}</p>
-                          </div>
-                        </div>
-                      </TD>
-                    )}
-                    {isStageQueue && (
-                      <TD className="whitespace-nowrap">
-                        <p className="text-ink-700">{dateTime(o.createdAt)}</p>
-                        <p className="text-caption">{relative(o.createdAt)}</p>
                       </TD>
                     )}
                     {showStatus && (
@@ -206,6 +185,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                         )}
                       </TD>
                     )}
+                    <PeopleCells db={db} created={createdOf(o)} requested={requestedOf(db, o)} updated={updatedOf(db, o)} />
                     <TD align="right">
                       <Link
                         href={`/queue/${o.id}`}

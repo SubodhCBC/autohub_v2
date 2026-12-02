@@ -11,7 +11,7 @@ import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { StatCard } from "./StatCard";
 import { FirstRunState } from "@/components/ui/FirstRunState";
 import { queueCount, queueFor } from "@/domain/queue";
-import { actionLabel } from "@/domain/workflow";
+import { actionLabel, statusOf } from "@/domain/workflow";
 import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
 import { useRecentlyChanged } from "@/store/live";
 import { useNow } from "@/hooks/useWorkspace";
@@ -50,6 +50,20 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
   const focus = alerts.slice(0, 7);
   const alertCount = alerts.length;
   const team = db.audit.slice(0, 6);
+
+  // Orders by stage: the queue groups in flow order, then Released.
+  const stages = [
+    ...groups.map((g) => ({ id: g.id, label: g.label, count: g.orders.length, mine: g.actionable.length, href: `/queue?group=${g.id}` })),
+    { id: "released", label: "Released", count: db.orders.filter((o) => !!releasedAt(o)).length, mine: 0, href: "/orders" },
+  ];
+  const stageMax = Math.max(1, ...stages.map((s) => s.count));
+  /** The stage an order is at — the same names as Orders by stage. */
+  const stageOf = (o?: Order) => {
+    if (!o) return "—";
+    if (releasedAt(o)) return "Released";
+    const key = statusOf(o).key;
+    return (groups.find((g) => g.orders.some((x) => x.id === o.id)) ?? groups.find((g) => g.statuses.includes(key)))?.label ?? statusOf(o).label;
+  };
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="space-y-5">
@@ -102,7 +116,6 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="text-[15px] font-semibold text-ink-900">Needs your action</h3>
-              <p className="text-caption">Ready for release and exceptions · oldest first</p>
             </div>
             <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-[12px] font-semibold text-brand-700 tabular-nums ring-1 ring-brand-100 ring-inset">{alertCount}</span>
           </header>
@@ -148,7 +161,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
                         <span className="block truncate text-[12px] text-ink-500">
                           {isEx
                             ? `${a.e.orderId}${a.o ? ` · ${vehicleName(a.o)}` : ""} · Exception${a.e.blocking ? " · blocking" : ""}`
-                            : `${a.o.id} · ${a.o.customer.name} · Ready for release`}
+                            : `${a.o.id} · ${a.o.customer.name}`}
                         </span>
                       </span>
                       <span
@@ -157,7 +170,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
                           isEx ? (a.e.blocking ? "bg-red-50 text-red-700 ring-red-100" : "bg-amber-50 text-amber-700 ring-amber-200") : "bg-brand-50 text-brand-700 ring-brand-100",
                         )}
                       >
-                        {isEx ? (a.e.blocking ? "Blocking" : "Exception") : "Release"}
+                        {stageOf(a.o)}
                       </span>
                       <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset", old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200")}>
                         <Clock className="size-3" />
@@ -185,37 +198,33 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
         </section>
 
         <div className="flex flex-col gap-5">
-          {/* Exceptions you own */}
+          {/* Orders by stage — the work-queue groups in flow order, ending in Released */}
           <section className={cn(cardSurface, "hover:translate-y-0")}>
             <header className="flex items-center gap-3 border-b border-line px-5 py-4">
-              <span className={cn("flex size-9 items-center justify-center rounded-xl ring-1 ring-inset", exceptions.length ? "bg-red-50 text-red-600 ring-red-100" : "bg-sage-50 text-sage-600 ring-sage-100")}>
-                {exceptions.length ? <TriangleAlert className="size-[18px]" /> : <BadgeCheck className="size-[18px]" />}
+              <span className="flex size-9 items-center justify-center rounded-xl bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset">
+                <ClipboardList className="size-[18px]" />
               </span>
-              <h3 className="flex-1 text-[15px] font-semibold text-ink-900">Exceptions</h3>
-              <Link href="/exceptions" className="text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
-                View all · {exceptions.length}
+              <h3 className="flex-1 text-[15px] font-semibold text-ink-900">Orders by stage</h3>
+              <Link href="/queue" className="text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+                View queue
               </Link>
             </header>
-            {exceptions.length === 0 ? (
-              <p className="px-5 py-6 text-center text-[13px] text-ink-500">No open exceptions — nothing is blocked.</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {exceptions.slice(0, 3).map((e) => (
-                  <li key={e.id}>
-                    <Link href="/exceptions" className="flex items-start gap-3 px-5 py-3 hover:bg-slate-50/70">
-                      <span className={cn("mt-1 size-2 shrink-0 rounded-full", e.blocking ? "bg-red-500" : "bg-amber-400")} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-ink-800">{e.reason}</span>
-                        <span className="block text-caption">
-                          {e.orderId} · {relative(e.createdAt)}
-                          {e.blocking ? " · blocking" : ""}
-                        </span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className="divide-y divide-line">
+              {stages.map((s) => (
+                <li key={s.id}>
+                  <Link href={s.href} className="group flex items-center gap-3 px-5 py-2.5 hover:bg-slate-50/70">
+                    <span className="w-[132px] shrink-0 truncate text-[13px] font-medium text-ink-800 group-hover:text-brand-700">{s.label}</span>
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                      <span
+                        className={cn("block h-full rounded-full", s.id === "released" ? "bg-sage-500" : s.mine > 0 ? "bg-brand-500" : "bg-slate-300")}
+                        style={{ width: `${s.count ? Math.max(6, (s.count / stageMax) * 100) : 0}%` }}
+                      />
+                    </span>
+                    <span className="w-8 shrink-0 text-right text-[13px] font-semibold text-ink-900 tabular-nums">{s.count}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </section>
 
           {/* Team activity */}

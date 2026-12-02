@@ -19,9 +19,10 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Button, buttonClasses, Field, Textarea } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
-import { unpaidValue, vehicleName } from "@/domain/selectors";
+import { createdOf, requestedOf, unpaidValue, updatedOf, vehicleName } from "@/domain/selectors";
+import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { downloadCsv } from "@/lib/csv";
-import { money, moneyCompact, moneyExact, relative } from "@/lib/format";
+import { money, moneyCompact, moneyExact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
@@ -143,6 +144,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                 <TH align="right">Total</TH>
                 <TH align="right">Balance</TH>
                 <TH>Status</TH>
+                <PeopleHeads />
                 <TH align="right">{isFinance ? "Action" : ""}</TH>
               </tr>
             </THead>
@@ -168,6 +170,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                   </TD>
                   <TD align="right">{moneyExact(o.invoice?.balance ?? total(o))}</TD>
                   <TD><StatusBadge order={o} /></TD>
+                  <PeopleCells db={db} created={createdOf(o)} requested={requestedOf(db, o)} updated={updatedOf(db, o)} />
                   <TD align="right">
                     {isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
                       <Link href={`/queue/${o.id}/${statusOf(o).key === "invoice_pending" ? "invoice" : "clear"}`} className={buttonClasses("primary", "sm")}>
@@ -187,13 +190,10 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                         </Button>
                       </div>
                     ) : (
-                      // Admin (read-only oversight): open the order; when it last changed.
-                      <div className="flex flex-col items-end">
-                        <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
-                          View <ArrowRight className="size-3.5" />
-                        </Link>
-                        <span className="text-caption">Updated {relative(o.updatedAt)}</span>
-                      </div>
+                      // Admin (read-only oversight): open the order (Updated by shows when it last changed).
+                      <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
+                        View <ArrowRight className="size-3.5" />
+                      </Link>
                     )}
                   </TD>
                 </TR>

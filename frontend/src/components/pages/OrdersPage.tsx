@@ -15,7 +15,6 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
-import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
@@ -23,10 +22,11 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
 import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf, type StatusKey } from "@/domain/workflow";
-import { employeeIdOf, isActive, isProcurementOrder, unpaidValue, userName, vehicleName, releasedAt } from "@/domain/selectors";
-import { ORDER_TABS, ordersPageTabs } from "@/domain/queue";
+import { createdOf, isActive, isProcurementOrder, requestedOf, unpaidValue, updatedOf, vehicleName, releasedAt } from "@/domain/selectors";
+import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
+import { ORDER_TABS, ordersPageTabs, queueFor, queueStageLabel } from "@/domain/queue";
 import { downloadCsv } from "@/lib/csv";
-import { date, dateTime, moneyCompact, relative } from "@/lib/format";
+import { date, moneyCompact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order, OrderStage } from "@/types/domain";
 
@@ -72,6 +72,9 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     () => (pageTabs ? db.orders.filter((o) => pageTabs.some((t) => t.statuses.includes(statusOf(o).key))) : procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders),
     [db, procurementOnly, pageTabs],
   );
+
+  // Stage names follow the viewer's own work queue (e.g. Employee: "Awaiting payment").
+  const queueGroups = useMemo(() => queueFor(db, user.role), [db, user.role]);
 
   const blockedIds = useMemo(
     () => new Set(db.exceptions.filter((e) => e.status === "open" && e.blocking).map((e) => e.orderId)),
@@ -277,8 +280,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                 <TH className="hidden 2xl:table-cell">Voyage</TH>
                 <TH>Stage</TH>
                 <TH>Payment</TH>
-                <TH>Created by</TH>
-                <TH>Created at</TH>
+                <PeopleHeads />
               </tr>
             </THead>
             <TBody>
@@ -328,7 +330,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     </TD>
                     <TD>
                       <div className="space-y-1.5">
-                        <StatusBadge order={o} />
+                        <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
                         <OrderProgress order={o} blocked={blocked} />
                         <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : "text-ink-400")}>{blocked ? "Blocked by an exception" : ownerText(o)}</p>
                       </div>
@@ -337,19 +339,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       <PaymentBadge status={o.paymentStatus} />
                       {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Blocked</p>}
                     </TD>
-                    <TD>
-                      <div className="flex items-center gap-2.5 whitespace-nowrap">
-                        <Avatar name={userName(db, o.ownerId)} size="sm" />
-                        <div>
-                          <p className="font-medium text-ink-800">{userName(db, o.ownerId)}</p>
-                          <p className="font-mono text-[11px] tracking-tight text-ink-400">{employeeIdOf(db, o.ownerId) || "—"}</p>
-                        </div>
-                      </div>
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      <p className="text-ink-700">{dateTime(o.createdAt)}</p>
-                      <p className="text-caption">{relative(o.createdAt)}</p>
-                    </TD>
+                    <PeopleCells db={db} created={createdOf(o)} requested={requestedOf(db, o)} updated={updatedOf(db, o)} />
                   </motion.tr>
                 );
               })}

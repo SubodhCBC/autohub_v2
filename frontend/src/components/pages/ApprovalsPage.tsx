@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, BadgeCheck, CircleCheck, Clock, ListChecks, ShieldCheck, Timer } from "lucide-react";
+import { ArrowRight, BadgeCheck, CircleCheck, ListChecks, ShieldCheck, Timer } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -16,16 +16,27 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ApprovalKindBadge, PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { blockingExceptions } from "@/domain/workflow";
-import { adminApprovalGroups, checkerApprovalGroups, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
-import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
+import { adminApprovalGroups, checkerApprovalGroups, queueFor, queueStageLabel, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
+import { createdOf, updatedOf, userName, vehicleName } from "@/domain/selectors";
+import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Approval, Database } from "@/types/domain";
+
+/** Created = the order; Requested = this request; Updated = the decision, else the order's last change. */
+function approvalPeople(db: Database, a: Approval): PeopleColumns {
+  const o = db.orders.find((x) => x.id === a.orderId);
+  const requested = { by: a.requestedBy, at: a.requestedAt };
+  return {
+    created: o ? createdOf(o) : requested,
+    requested,
+    updated: a.decidedBy && a.decidedAt ? { by: a.decidedBy, at: a.decidedAt } : o ? updatedOf(db, o) : requested,
+  };
+}
 
 export function ApprovalsPage() {
   const { db, user } = useWorkspace();
@@ -66,6 +77,8 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
   // The checker works on the request's page; admin (read-only) opens the order.
   const hrefOf = (a: Approval) => (isChecker ? `/approvals/${a.orderId}` : `/orders/${a.orderId}`);
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
+  // Stage names follow the viewer's own work queue.
+  const queueGroups = useMemo(() => queueFor(db, user.role), [db, user.role]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -158,7 +171,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                 <TH>Request</TH>
                 <TH>Order</TH>
                 {stageView && <TH>Stage</TH>}
-                <TH>Requested by</TH>
+                <PeopleHeads />
                 {showChecks && <TH>Checks</TH>}
                 {!stageView && <TH>Status</TH>}
                 <TH align="right" />
@@ -174,9 +187,6 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                   <TR key={a.id} interactive highlight={live.has(a.orderId)} onClick={() => router.push(hrefOf(a))} className={cn("group", !waiting && "opacity-90")}>
                     <TD>
                       <ApprovalKindBadge kind={a.kind} />
-                      <p className="text-caption mt-1.5 flex items-center gap-1">
-                        <Clock className="size-3" /> {waiting ? `waiting ${relative(a.requestedAt).replace(" ago", "")}` : relative(a.requestedAt)}
-                      </p>
                     </TD>
                     <TD>
                       <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
@@ -186,7 +196,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                       <TD>
                         {o ? (
                           <div className="space-y-1">
-                            <StatusBadge order={o} />
+                            <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
                             <p className={cn("text-[11.5px]", blockers > 0 ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
                               {blockers > 0 ? `${blockers} blocking exception${blockers === 1 ? "" : "s"}` : yours ? "Your decision" : "With the Checker"}
                             </p>
@@ -196,15 +206,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                         )}
                       </TD>
                     )}
-                    <TD>
-                      <div className="flex items-center gap-2.5 whitespace-nowrap">
-                        <Avatar name={userName(db, a.requestedBy)} size="sm" />
-                        <div>
-                          <p className="font-medium text-ink-800">{userName(db, a.requestedBy)}</p>
-                          <p className="font-mono text-[11px] tracking-tight text-ink-400">{employeeIdOf(db, a.requestedBy) || "—"}</p>
-                        </div>
-                      </div>
-                    </TD>
+                    <PeopleCells db={db} {...approvalPeople(db, a)} />
                     {showChecks && (
                     <TD>
                       {a.kind === "release" && o ? (

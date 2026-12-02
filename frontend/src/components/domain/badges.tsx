@@ -12,11 +12,12 @@ import type {
 } from "@/types/domain";
 
 /** The one order status, the same on every portal (see `statusOf`). */
-export function StatusBadge({ order }: { order: Order }) {
+/** The order's status; `label` replaces the text (e.g. the viewer's queue stage) and keeps the status colour. */
+export function StatusBadge({ order, label }: { order: Order; label?: string }) {
   const st = statusOf(order);
   return (
-    <Badge variant={st.tone as BadgeVariant} dot title={st.todo}>
-      {st.label}
+    <Badge variant={st.tone as BadgeVariant} dot title={label && label !== st.label ? `${st.label} — ${st.todo}` : st.todo}>
+      {label ?? st.label}
     </Badge>
   );
 }

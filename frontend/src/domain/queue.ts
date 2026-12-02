@@ -140,6 +140,17 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
   });
 }
 
+/**
+ * The stage an order is at, named by the viewer's own work-queue group (Employee: "Awaiting payment"
+ * for an invoice pending with Finance). Released orders read "Released"; a status outside the role's
+ * queue keeps its status name.
+ */
+export function queueStageLabel(groups: QueueGroup[], o: Order) {
+  const key = statusOf(o).key;
+  if (key === "released") return "Released";
+  return (groups.find((g) => g.orders.some((x) => x.id === o.id)) ?? groups.find((g) => g.statuses.includes(key)))?.label ?? STATUS[key].label;
+}
+
 /** Distinct orders waiting on this role (the sidebar badge). Order changes count for the checker. */
 export function queueCount(db: Database, role: Role) {
   const ids = new Set<string>();

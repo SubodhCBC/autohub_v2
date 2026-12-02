@@ -110,6 +110,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           ? orders.filter((o) => tabOf(o)?.id === f).length
           : orders.filter((o) => inLifecycle(o, f)).length;
 
+  const queueTotal = (id: string) => queueGroups.find((g) => g.id === id)?.orders.length ?? 0;
   const active = orders.filter(isActive);
   const releasedWithin = (days: number) =>
     orders.filter((o) => {
@@ -164,9 +165,10 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           </>
         ) : employeeView ? (
           <>
-            <StatCard label="Awaiting payment" value={count("payment")} icon={<Clock3 />} tone="neutral" />
-            <StatCard label="Ready for release" value={count("ready")} icon={<CircleDollarSign />} tone="brand" />
-            <StatCard label="Awaiting checker" value={count("checker")} icon={<Hourglass />} tone="neutral" />
+            {/* Same groups as My work queue and the sidebar, so the numbers match everywhere. */}
+            <StatCard label="Awaiting payment" value={queueTotal("payment")} icon={<Clock3 />} tone="neutral" />
+            <StatCard label="Ready for release" value={queueTotal("ready")} icon={<CircleDollarSign />} tone="brand" />
+            <StatCard label="Awaiting checker" value={queueTotal("checker")} icon={<Hourglass />} tone="neutral" />
             <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
           </>
         ) : procurementOnly ? (

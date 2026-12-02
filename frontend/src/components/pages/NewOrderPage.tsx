@@ -170,7 +170,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
 
   const existing = matchCustomer(db, v("customer_name"));
   const vinOk = isValidChassis(v("vin"));
-  const dupe = v("vin") ? findDuplicate(db, v("vin")) : undefined;
+  // Once created, the order just saved isn't a duplicate of itself (the Review step stays behind the success dialog).
+  const dupe = v("vin") ? findDuplicate(db, v("vin"), created?.id) : undefined;
   const willRaise = [v("vin") && !vinOk && "Chassis format", dupe && `Duplicate of ${dupe.id}`].filter(Boolean) as string[];
 
   /** Typing an existing customer's name fills their details (the same match the CSV uses). */

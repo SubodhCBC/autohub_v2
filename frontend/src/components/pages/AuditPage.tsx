@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { Download, Fingerprint, ScrollText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
+import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 
 import { Pagination } from "@/components/ui/Pagination";
@@ -89,9 +90,12 @@ function AuditView({ db }: { db: Database }) {
       <PageIntro
         title="Audit trail"
         actions={
-          <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
-            Export CSV
-          </Button>
+          <>
+            <DatasetSwitch />
+            <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
+              Export CSV
+            </Button>
+          </>
         }
       />
 

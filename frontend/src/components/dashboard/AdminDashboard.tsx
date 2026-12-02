@@ -27,6 +27,7 @@ import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Donut } from "@/components/charts/Donut";
 import { StatCard } from "./StatCard";
 import { CardTitle } from "./CardTitle";
+import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { useNow } from "@/hooks/useWorkspace";
 import { adminKpis, collections, paymentPosition, vehicleName, weeklyThroughput } from "@/domain/selectors";
 import { date, greeting, money, moneyCompact } from "@/lib/format";
@@ -197,6 +198,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <DatasetSwitch />
           <Link href="/audit" className={buttonClasses("secondary", "md")}>
             <ScrollText /> Audit trail
           </Link>

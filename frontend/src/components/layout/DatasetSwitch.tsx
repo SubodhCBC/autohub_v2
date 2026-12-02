@@ -10,7 +10,7 @@ import { datasetOf, loadDataset, useDb, type Dataset } from "@/store/db";
 import { useSession } from "@/store/session";
 
 /** Roles that get the with/without data switch. */
-const SWITCH_ROLES: readonly string[] = ["employee", "checker", "finance"];
+const SWITCH_ROLES: readonly string[] = ["admin", "employee", "checker", "finance"];
 function canSwitchDataset(role?: string) {
   return !!role && SWITCH_ROLES.includes(role);
 }
@@ -28,7 +28,7 @@ function switchTo(kind: Dataset) {
 
 /**
  * Page-header switch: the workspace with sample orders, or empty (day-one
- * view). Shown to Employees, Checkers and Finance. It switches at once — the side being left
+ * view). Shown to Admins, Employees, Checkers and Finance. It switches at once — the side being left
  * is parked and comes back as it was on the next switch (store/db loadDataset).
  */
 export function DatasetSwitch({ className }: { className?: string }) {
@@ -75,7 +75,7 @@ export function DatasetSwitch({ className }: { className?: string }) {
   );
 }
 
-/** "View sample data" for day-one empty states: the same switch as one button (Employee, Checker and Finance). */
+/** "View sample data" for day-one empty states: the same switch as one button (Admin, Employee, Checker and Finance). */
 export function SampleDataButton({ size = "lg", className }: { size?: "sm" | "md" | "lg"; className?: string }) {
   const user = useSession();
   const db = useDb();

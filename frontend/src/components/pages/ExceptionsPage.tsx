@@ -17,7 +17,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
-import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
+import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge } from "@/components/domain/badges";
 import { vehicleName, myOpenExceptions } from "@/domain/selectors";
@@ -139,7 +139,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
         footer={firstRun ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="exceptions" />}
       >
         {firstRun ? (
-          <EmptyState icon={<ShieldCheck />} title="No exceptions raised" description="Anything that blocks an order — a pricing issue, a payment on hold or a failed check — shows up here for its owner to resolve." />
+          <EmptyState icon={<ShieldCheck />} title="No exceptions raised" description="Anything that blocks an order — a pricing issue, a payment on hold or a failed check — shows up here for its owner to resolve." action={<SampleDataButton size="md" />} />
         ) : paged.items.length === 0 ? (
           <EmptyState icon={<CircleCheck />} title="No exceptions found" description="No exceptions match your filter." />
         ) : (

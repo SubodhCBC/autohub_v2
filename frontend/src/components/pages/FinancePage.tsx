@@ -16,6 +16,7 @@ import { cn } from "@/lib/cn";
 import { ArrowRight, CircleCheck, CircleDollarSign, Download, ReceiptText } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
+import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
@@ -103,9 +104,12 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
       <PageIntro
         title="Invoices & payments"
         actions={
-          <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
-            Export CSV
-          </Button>
+          <>
+            <DatasetSwitch />
+            <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
+              Export CSV
+            </Button>
+          </>
         }
       />
 
@@ -140,7 +144,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
         footer={<Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="POs" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ReceiptText />} title={db.orders.length === 0 ? "No POs yet" : "No POs found"} description={db.orders.length === 0 ? "POs show up here once employees send them to Finance, with their invoice and payment." : "No POs match this view or search."} />
+          <EmptyState icon={<ReceiptText />} title={db.orders.length === 0 ? "No POs yet" : "No POs found"} description={db.orders.length === 0 ? "POs show up here once employees send them to Finance, with their invoice and payment." : "No POs match this view or search."} action={db.orders.length === 0 ? <SampleDataButton size="md" /> : undefined} />
         ) : (
           <Table>
             <THead>

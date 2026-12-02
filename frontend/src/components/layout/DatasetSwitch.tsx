@@ -9,6 +9,12 @@ import { Button } from "@/components/ui/FormControls";
 import { datasetOf, loadDataset, useDb, type Dataset } from "@/store/db";
 import { useSession } from "@/store/session";
 
+/** Roles that get the with/without data switch. */
+const SWITCH_ROLES: readonly string[] = ["employee", "checker", "finance"];
+function canSwitchDataset(role?: string) {
+  return !!role && SWITCH_ROLES.includes(role);
+}
+
 const OPTIONS = [
   { kind: "sample", label: "With data", icon: Database },
   { kind: "empty", label: "Without data", icon: Sparkles },
@@ -22,14 +28,14 @@ function switchTo(kind: Dataset) {
 
 /**
  * Page-header switch: the workspace with sample orders, or empty (day-one
- * view). Shown to Employees for now. It switches at once — the side being left
+ * view). Shown to Employees, Checkers and Finance. It switches at once — the side being left
  * is parked and comes back as it was on the next switch (store/db loadDataset).
  */
 export function DatasetSwitch({ className }: { className?: string }) {
   const user = useSession();
   const db = useDb();
   const id = useId();
-  if (!db || user?.role !== "employee") return null;
+  if (!db || !canSwitchDataset(user?.role)) return null;
   const current = datasetOf(db);
 
   return (
@@ -69,11 +75,11 @@ export function DatasetSwitch({ className }: { className?: string }) {
   );
 }
 
-/** "View sample data" for day-one empty states: the same switch as one button (Employee only). */
+/** "View sample data" for day-one empty states: the same switch as one button (Employee, Checker and Finance). */
 export function SampleDataButton({ size = "lg", className }: { size?: "sm" | "md" | "lg"; className?: string }) {
   const user = useSession();
   const db = useDb();
-  if (!db || user?.role !== "employee" || datasetOf(db) === "sample") return null;
+  if (!db || !canSwitchDataset(user?.role) || datasetOf(db) === "sample") return null;
   return (
     <Button variant="secondary" size={size} leftIcon={<Database />} onClick={() => switchTo("sample")} className={className}>
       View sample data

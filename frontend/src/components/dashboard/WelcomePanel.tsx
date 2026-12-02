@@ -42,6 +42,7 @@ function heroFor(role: Role): Hero {
             <Link href="/queue" className={buttonClasses("primary", "lg", "shadow-brand")}>
               <Inbox /> Open my work queue
             </Link>
+            <SampleDataButton />
             {audit}
           </>
         ),
@@ -55,6 +56,7 @@ function heroFor(role: Role): Hero {
             <Link href="/approvals?group=pending" className={buttonClasses("primary", "lg", "shadow-brand")}>
               <BadgeCheck /> Open approvals
             </Link>
+            <SampleDataButton />
             {audit}
           </>
         ),

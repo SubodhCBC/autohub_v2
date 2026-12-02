@@ -11,7 +11,7 @@ import { ArrowRight, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
-import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
+import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
@@ -120,6 +120,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
             icon={<ShieldCheck />}
             title="No clearance requests yet"
             description="Highest-risk vehicles come here for a risk check before their PO, and for release clearance once payment is cleared."
+            action={<SampleDataButton size="md" />}
           />
         ) : (
           <EmptyState icon={<ShieldCheck />} title={q ? "No requests found" : "All clear"} description={q ? "No requests match your search." : g.hint} />

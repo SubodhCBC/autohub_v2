@@ -35,8 +35,6 @@ export function TopBar() {
 
   return (
     <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center gap-3 border-b border-slate-200/70 bg-white/75 px-4 shadow-[0_8px_24px_-20px_rgb(11_22_40/0.35)] backdrop-blur-xl backdrop-saturate-150 sm:px-6 lg:px-8">
-      {/* Brand hairline fading out from the sidebar edge */}
-      <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-[-1px] h-px bg-gradient-to-r from-brand-500/70 via-brand-300/30 to-transparent" />
       <button
         onClick={toggleMenu}
         aria-label="Toggle navigation"

@@ -84,12 +84,12 @@ export function PaymentHoldBanner({ db, order }: { db: Database; order: Order })
 
 function Banner({ tone, icon, title, meta, children }: { tone: "violet" | "amber" | "sage"; icon: ReactNode; title: string; meta: string; children: ReactNode }) {
   const tones = {
-    violet: "border-violet-200 from-violet-50 [&_.ic]:bg-violet-100 [&_.ic]:text-violet-700",
-    amber: "border-amber-200 from-amber-50 [&_.ic]:bg-amber-100 [&_.ic]:text-amber-700",
-    sage: "border-sage-200 from-sage-50 [&_.ic]:bg-sage-100 [&_.ic]:text-sage-700",
+    violet: "border-violet-200 bg-violet-50 [&_.ic]:bg-violet-100 [&_.ic]:text-violet-700",
+    amber: "border-amber-200 bg-amber-50 [&_.ic]:bg-amber-100 [&_.ic]:text-amber-700",
+    sage: "border-sage-200 bg-sage-50 [&_.ic]:bg-sage-100 [&_.ic]:text-sage-700",
   };
   return (
-    <div className={cn("mt-4 flex items-start gap-3 rounded-2xl border bg-gradient-to-r to-white px-4 py-3.5", tones[tone])}>
+    <div className={cn("mt-4 flex items-start gap-3 rounded-2xl border px-4 py-3.5", tones[tone])}>
       <span className="ic flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[18px]">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-ink-800">{title}</p>

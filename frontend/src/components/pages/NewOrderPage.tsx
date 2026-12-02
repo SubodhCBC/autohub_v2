@@ -348,7 +348,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             </span>
           </div>
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <motion.div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
+            <motion.div className="h-full rounded-full bg-brand-600" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
           </div>
         </div>
 
@@ -371,7 +371,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                     className={cn(
                       "flex size-9 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums ring-1 transition-all duration-300 ring-inset",
                       current
-                        ? "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand ring-brand-600"
+                        ? "bg-brand-600 text-white shadow-brand ring-brand-600"
                         : bad
                           ? "bg-red-50 text-red-600 ring-red-200"
                           : done
@@ -408,7 +408,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       >
         <header className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
           <div className="flex min-w-0 items-center gap-4">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand [&_svg]:size-[22px]">{steps[step].icon}</span>
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-brand [&_svg]:size-[22px]">{steps[step].icon}</span>
             <div className="min-w-0">
               <p className="text-[12px] font-medium text-ink-400 tabular-nums">
                 Step {step + 1} of {steps.length}

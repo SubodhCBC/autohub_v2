@@ -97,7 +97,7 @@ export function ClearPaymentReview({
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       {/* What came in */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
-        <div className="h-1 bg-gradient-to-r from-sage-500 via-sage-400 to-sage-600" />
+        <div className="h-1 bg-sage-500" />
         <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sage-50 text-sage-600 ring-1 ring-sage-100 ring-inset">
@@ -119,7 +119,7 @@ export function ClearPaymentReview({
             </p>
           </div>
 
-          <div className="rounded-xl bg-gradient-to-br from-sage-50 to-white p-4 ring-1 ring-sage-200/70 ring-inset">
+          <div className="rounded-xl bg-sage-50 p-4 ring-1 ring-sage-200/70 ring-inset">
             <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Received</p>
             <p className="mt-1 text-[28px] leading-none font-extrabold tracking-[-0.02em] text-sage-700 tabular-nums">{moneyExact(received)}</p>
             <p className="mt-1.5 text-[12px] text-ink-500">

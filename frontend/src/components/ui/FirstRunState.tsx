@@ -68,15 +68,9 @@ export function Medallion({ children, size = "lg" }: { children: ReactNode; size
     <span className={cn("relative flex items-center justify-center", lg ? "size-24" : "size-16")}>
       <span aria-hidden className="absolute inset-0 rounded-full border border-dashed border-slate-200" />
       <span aria-hidden className={cn("absolute rounded-full border border-slate-200/80 bg-white/70", lg ? "inset-3" : "inset-2")} />
-      <motion.span
-        aria-hidden
-        className="absolute inset-5 rounded-full bg-brand-400/30 blur-xl"
-        animate={{ opacity: [0.45, 0.9, 0.45], scale: [0.9, 1.05, 0.9] }}
-        transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-      />
       <span
         className={cn(
-          "relative flex items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[0_10px_24px_-8px_rgb(229_39_26/0.65),inset_0_1px_0_rgb(255_255_255/0.25)]",
+          "relative flex items-center justify-center rounded-2xl bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(229_39_26/0.65),inset_0_1px_0_rgb(255_255_255/0.25)]",
           lg ? "size-12 [&_svg]:size-[22px]" : "size-10 [&_svg]:size-[18px]",
         )}
       >

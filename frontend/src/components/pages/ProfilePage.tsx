@@ -90,9 +90,8 @@ function ProfileView({ db, me, record }: { db: Database; me: SessionUser; record
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
         {/* Identity + section index */}
         <aside className={cn(cardSurface, "lg:sticky lg:top-24")}>
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#16274a] to-[#0b1628] px-5 pt-5 pb-4">
-            <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-600 via-brand-500/60 to-transparent" />
-            <span aria-hidden className="pointer-events-none absolute -top-12 -right-10 size-32 rounded-full bg-brand-600/25 blur-2xl" />
+          <div className="relative overflow-hidden bg-[#16274a] px-5 pt-5 pb-4">
+            <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-brand-600" />
             <div className="relative flex items-center gap-3">
               <Avatar name={me.name} size="xl" status="online" className="[&>span]:ring-[#16274a]" />
               <div className="min-w-0">

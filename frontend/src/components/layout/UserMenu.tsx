@@ -48,7 +48,7 @@ export function UserMenu({ user, compact }: { user: SessionUser; compact?: boole
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "flex w-full items-center gap-3 rounded-xl bg-gradient-to-b from-[#16274a] to-[#112038] p-2.5 text-left shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_4px_12px_-6px_rgb(0_0_0/0.6)] ring-1 ring-[#2a3f66] transition-colors ring-inset hover:from-[#1b2e55] hover:to-[#142543]",
+          "flex w-full items-center gap-3 rounded-xl bg-[#16274a] p-2.5 text-left shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_4px_12px_-6px_rgb(0_0_0/0.6)] ring-1 ring-[#2a3f66] transition-colors ring-inset hover:bg-[#1b2e55]",
           compact && "justify-center",
         )}
       >
@@ -77,9 +77,8 @@ export function UserMenu({ user, compact }: { user: SessionUser; compact?: boole
             transition={{ type: "spring", stiffness: 500, damping: 34 }}
           >
             {/* Identity band — the sidebar's navy, with a red hairline and soft glow */}
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-[#16274a] to-[#0b1628] px-4 pt-4 pb-3.5">
-              <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-600 via-brand-500/60 to-transparent" />
-              <span aria-hidden className="pointer-events-none absolute -top-10 -right-8 size-28 rounded-full bg-brand-600/25 blur-2xl" />
+            <div className="relative overflow-hidden rounded-xl bg-[#16274a] px-4 pt-4 pb-3.5">
+              <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-brand-600" />
               <div className="relative flex items-center gap-3">
                 <Avatar name={user.name} size="lg" status="online" className="[&>span]:ring-[#16274a]" />
                 <div className="min-w-0">

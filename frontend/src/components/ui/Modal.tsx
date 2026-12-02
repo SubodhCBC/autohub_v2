@@ -104,11 +104,11 @@ export function Modal({
             transition={{ type: "spring", stiffness: 380, damping: 32, mass: 0.8 }}
           >
             {/* Brand hairline across the top edge */}
-            <span className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-brand-600 via-brand-400 to-brand-600" aria-hidden />
+            <span className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-brand-600" aria-hidden />
 
-            <header className="relative flex items-center gap-3.5 border-b border-line bg-gradient-to-b from-slate-50/80 to-white px-5 pt-5 pb-4 sm:px-7">
+            <header className="relative flex items-center gap-3.5 border-b border-line bg-slate-50/80 px-5 pt-5 pb-4 sm:px-7">
               {icon && (
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-50 to-brand-100 text-brand-600 ring-1 ring-brand-100 ring-inset shadow-[0_4px_12px_-4px_rgb(229_39_26/0.35)] [&_svg]:size-5">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset shadow-[0_4px_12px_-4px_rgb(229_39_26/0.35)] [&_svg]:size-5">
                   {icon}
                 </span>
               )}

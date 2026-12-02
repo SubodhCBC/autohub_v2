@@ -254,7 +254,7 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
-        <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-br from-slate-50 to-white px-5 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.14em] text-ink-400 uppercase">Purchase order</p>
             <p className="mt-0.5 font-mono text-[17px] font-semibold text-ink-900">PO-{o.id.slice(3)}</p>
@@ -315,7 +315,7 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
       </section>
 
       <aside className="flex flex-col gap-4">
-        <div className="rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 p-5 text-white shadow-[0_12px_30px_-12px_rgb(229_39_26/0.6)]">
+        <div className="rounded-2xl bg-brand-700 p-5 text-white shadow-[0_12px_30px_-12px_rgb(229_39_26/0.6)]">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-white/70 uppercase">PO total</p>
           <p className="mt-1 text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{moneyExact(breakdown.total)}</p>
           <p className="mt-2 text-[12.5px] text-white/80">
@@ -354,7 +354,7 @@ function QueueOrderCard({ group, order: o, turn, mine, blocked }: { group: Pick<
   ];
   return (
     <section aria-label={group.label} className={cn(cardSurface, "hover:translate-y-0 lg:sticky lg:top-24", mine && !blocked && "border-brand-200")}>
-      <div className="flex flex-col gap-3 border-b border-line bg-gradient-to-b from-slate-50/90 to-white px-5 py-4">
+      <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{group.label}</h2>
           <StatusBadge order={o} />
@@ -583,7 +583,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               <span
                 className={cn(
                   "flex size-9 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[18px]",
-                  isCurrent && o.stage !== "released" ? "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand" : "bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset",
+                  isCurrent && o.stage !== "released" ? "bg-brand-600 text-white shadow-brand" : "bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset",
                 )}
               >
                 {STEP_ICON[sel]}
@@ -605,7 +605,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 <motion.div
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="mt-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-gradient-to-r from-red-50 to-white px-4 py-3.5"
+                  className="mt-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5"
                 >
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
                     <ShieldAlert className="size-[18px]" />

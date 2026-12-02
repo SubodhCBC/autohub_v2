@@ -18,7 +18,7 @@ export function PageIntro({
     <div className={cn("mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
       <div className="min-w-0">
         <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">{title}</h2>
-        <span className="mt-2 block h-[3px] w-10 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" aria-hidden />
+        <span className="mt-2 block h-[3px] w-10 rounded-full bg-brand-500" aria-hidden />
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -34,7 +34,7 @@ export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNod
   return (
     <section className={cardSurface}>
       {(tabs || toolbar) && (
-        <div className="relative flex flex-col gap-3 border-b border-line bg-gradient-to-b from-slate-50/80 to-white px-5 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative flex flex-col gap-3 border-b border-line bg-slate-50/80 px-5 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           {tabs && <div className="min-w-0 flex-1">{tabs}</div>}
           {toolbar && <div className={cn("flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center lg:justify-end", !tabs && "lg:w-full lg:justify-between")}>{toolbar}</div>}
         </div>
@@ -64,9 +64,9 @@ export function Panel({
 }) {
   return (
     <section className={cn(cardSurface, "flex flex-col", className)}>
-      <div className="flex min-h-14 items-center justify-between gap-4 border-b border-line bg-gradient-to-b from-slate-50/80 to-white px-5 py-3 sm:px-6">
+      <div className="flex min-h-14 items-center justify-between gap-4 border-b border-line bg-slate-50/80 px-5 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="h-4 w-1 shrink-0 rounded-full bg-gradient-to-b from-brand-400 to-brand-600" aria-hidden />
+          <span className="h-4 w-1 shrink-0 rounded-full bg-brand-500" aria-hidden />
           <h3 className="text-section-title truncate">{title}</h3>
         </div>
         {action}

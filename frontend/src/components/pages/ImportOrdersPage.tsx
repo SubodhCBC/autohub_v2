@@ -89,7 +89,7 @@ export function useCsvUpload(user: SessionUser) {
 export function UploadProblemCard({ problem, onClose }: { problem: UploadProblem; onClose: () => void }) {
   return (
     <section role="alert" className="overflow-hidden rounded-2xl border border-red-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-      <div className="flex items-start gap-3 bg-gradient-to-r from-red-50 to-white px-5 py-4">
+      <div className="flex items-start gap-3 bg-red-50 px-5 py-4">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
           <FileX2 className="size-5" />
         </span>
@@ -125,7 +125,7 @@ export function RecentUploads({ db }: { db: Database }) {
   const toFix = (id: string) => (db.importRows ?? []).filter((r) => r.batchId === id && r.status === "open").length;
   return (
     <section className={cn(cardSurface, "hover:translate-y-0")}>
-      <div className="flex items-center gap-3 border-b border-line bg-gradient-to-b from-slate-50/90 to-white px-5 py-3.5">
+      <div className="flex items-center gap-3 border-b border-line bg-slate-50/90 px-5 py-3.5">
         <History className="size-4 text-ink-400" />
         <h3 className="text-[14px] font-semibold text-ink-900">Recent uploads</h3>
       </div>
@@ -213,7 +213,7 @@ export function CsvDropZone({ open, busy, onPick, className }: { open: boolean; 
       }}
       className={cn(
         "relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-all duration-200",
-        over ? "scale-[1.01] border-brand-400 bg-brand-50/60 shadow-[0_0_0_4px_rgb(229_39_26/0.08)]" : "border-slate-200 bg-gradient-to-b from-slate-50/80 to-white",
+        over ? "scale-[1.01] border-brand-400 bg-brand-50/60 shadow-[0_0_0_4px_rgb(229_39_26/0.08)]" : "border-slate-200 bg-slate-50/80",
         className,
       )}
     >
@@ -295,7 +295,7 @@ export function ImportResultPage() {
       </div>
 
       <section className={cn(cardSurface, "hover:translate-y-0")}>
-        <div className="flex flex-col gap-3 border-b border-line bg-gradient-to-b from-slate-50/90 to-white px-5 py-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4 sm:flex-row sm:items-center">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 ring-1 ring-slate-200">
             <FileSpreadsheet className="size-5" />
           </span>
@@ -340,7 +340,7 @@ export function UploadResult({ db, user, batch }: { db: Database; user: SessionU
   return (
     <>
       <section className={cn(cardSurface, "hover:translate-y-0")}>
-        <div className="flex items-center gap-3 border-b border-line bg-gradient-to-b from-slate-50/90 to-white px-5 py-3.5">
+        <div className="flex items-center gap-3 border-b border-line bg-slate-50/90 px-5 py-3.5">
           <span className="flex size-8 items-center justify-center rounded-lg bg-sage-50 text-sage-700 ring-1 ring-sage-100 ring-inset">
             <CircleCheck className="size-4" />
           </span>

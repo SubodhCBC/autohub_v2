@@ -63,7 +63,7 @@ export function PaymentReview({
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
       {/* The invoice being paid */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
-        <div className="h-1 bg-gradient-to-r from-brand-600 via-brand-500 to-brand-700" />
+        <div className="h-1 bg-brand-600" />
         <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset">
@@ -188,7 +188,7 @@ export function PaymentReview({
         </div>
 
         {/* Live outcome */}
-        <div className={cn("rounded-2xl border p-5", full ? "border-sage-200 bg-gradient-to-br from-sage-50 to-white" : "border-slate-200 bg-gradient-to-br from-slate-50 to-white")}>
+        <div className={cn("rounded-2xl border p-5", full ? "border-sage-200 bg-sage-50" : "border-slate-200 bg-slate-50")}>
           <div className="flex items-center justify-between text-[12px] font-semibold">
             <span className="text-ink-500">Paid after this payment</span>
             <span className="text-ink-800 tabular-nums">

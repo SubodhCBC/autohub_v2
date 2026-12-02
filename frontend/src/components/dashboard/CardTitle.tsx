@@ -14,7 +14,7 @@ export function CardTitle({ icon, title, right, accent }: { icon: ReactNode; tit
           className={cn(
             "flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4",
             accent
-              ? "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[0_6px_16px_-6px_rgb(229_39_26/0.6)]"
+              ? "bg-brand-600 text-white shadow-[0_6px_16px_-6px_rgb(229_39_26/0.6)]"
               : "bg-slate-50 text-ink-700 ring-1 ring-slate-200/80 ring-inset",
           )}
         >

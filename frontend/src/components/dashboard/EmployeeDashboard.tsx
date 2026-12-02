@@ -94,8 +94,8 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Needs your action */}
         <section className={cn(cardSurface, "flex flex-col hover:translate-y-0")}>
-          <header className="flex items-center gap-3 border-b border-line bg-gradient-to-b from-slate-50/90 to-white px-5 py-4">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand">
+          <header className="flex items-center gap-3 border-b border-line bg-slate-50/90 px-5 py-4">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-brand">
               <Inbox className="size-[18px]" />
             </span>
             <div className="min-w-0 flex-1">

@@ -96,7 +96,7 @@ export function TaxInvoice({
   const gstPct = Math.round(breakdown.gstRate * 100);
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-[13px] text-ink-700 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
-      <div className="h-1 bg-gradient-to-r from-brand-600 via-brand-500 to-brand-700" />
+      <div className="h-1 bg-brand-600" />
       <div className="space-y-7 px-6 py-7 sm:px-9">
         {/* Issuer · invoice facts */}
         <header className="flex flex-col gap-6 border-b border-slate-100 pb-7 sm:flex-row sm:items-start sm:justify-between">
@@ -228,7 +228,7 @@ export function TaxInvoice({
         </section>
 
         {/* How to pay */}
-        <section className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/80 to-white p-5">
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
           <div className="flex items-start gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 ring-1 ring-amber-200 ring-inset">
               <Landmark className="size-[18px]" />
@@ -293,7 +293,7 @@ export function InvoicePreview({
       <TaxInvoice order={o} breakdown={breakdown} invoiceNo={invoiceNo} issuedAt={issuedAt} dueAt={dueAt} status={{ label: "Draft", tone: "draft" }} />
 
       <aside className="flex flex-col gap-4">
-        <div className="rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 p-5 text-white shadow-[0_12px_30px_-12px_rgb(229_39_26/0.6)]">
+        <div className="rounded-2xl bg-brand-700 p-5 text-white shadow-[0_12px_30px_-12px_rgb(229_39_26/0.6)]">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-white/70 uppercase">Amount due</p>
           <p className="mt-1 text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{moneyExact(breakdown.total)}</p>
           <p className="mt-2 text-[12.5px] text-white/80">

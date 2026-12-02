@@ -207,7 +207,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               <span className="text-[12px] text-ink-400 tabular-nums">{pct}%</span>
             </div>
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <motion.div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700" initial={false} animate={{ width: `${Math.max(pct, 4)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
+              <motion.div className="h-full rounded-full bg-brand-600" initial={false} animate={{ width: `${Math.max(pct, 4)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
             </div>
 
             <ol className="mt-5 space-y-1">
@@ -256,7 +256,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
             <p className="text-overline">Changes</p>
             <div className="mt-3 flex items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-800 text-white shadow-md shadow-brand-900/20">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-md shadow-brand-900/20">
                 <CarFront className="size-5" />
               </span>
               <div className="min-w-0">
@@ -293,11 +293,10 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
         <motion.div key={step} className="min-w-0" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28 }}>
           {step < REVIEW ? (
             <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-              <header className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-br from-slate-50 via-white to-white px-6 py-5 sm:px-8 sm:py-6">
-                <span aria-hidden className="pointer-events-none absolute -top-20 -right-16 size-56 rounded-full bg-brand-100/50 blur-3xl" />
+              <header className="relative overflow-hidden border-b border-slate-100 bg-slate-50 px-6 py-5 sm:px-8 sm:py-6">
                 <div className="relative flex items-start justify-between gap-4">
                   <div className="flex items-start gap-4">
-                    <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-900/20 [&_svg]:size-[22px]">
+                    <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-md shadow-brand-900/20 [&_svg]:size-[22px]">
                       {SECTIONS[step].icon}
                     </span>
                     <div>

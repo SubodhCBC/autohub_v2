@@ -18,25 +18,9 @@ import { approvalGroupOf, approvalGroups, queueCount, queueFor, type ApprovalGro
 import { myOpenExceptions } from "@/domain/selectors";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 
-/**
- * Hairline divider with a soft light drifting slowly along it. The head's line
- * flows left→right, the footer's right→left, offset so they feel connected.
- */
-function SweepLine({ edge, reverse, delay = 0 }: { edge: "top" | "bottom"; reverse?: boolean; delay?: number }) {
-  const reduce = useReducedMotion();
-  return (
-    <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 h-px overflow-hidden bg-[#1c2c4a]", edge === "top" ? "top-0" : "bottom-0")}>
-      {!reduce && (
-        <motion.span
-          className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-brand-400/90 to-transparent"
-          style={{ boxShadow: "0 0 6px rgb(244 66 52 / 0.6)" }}
-          initial={{ x: reverse ? "200%" : "-100%" }}
-          animate={{ x: reverse ? "-100%" : "200%" }}
-          transition={{ duration: 7, ease: "easeInOut", repeat: Infinity, repeatDelay: 2.5, delay }}
-        />
-      )}
-    </span>
-  );
+/** Hairline divider at the top or bottom edge. */
+function SweepLine({ edge }: { edge: "top" | "bottom"; reverse?: boolean; delay?: number }) {
+  return <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 h-px bg-[#1c2c4a]", edge === "top" ? "top-0" : "bottom-0")} />;
 }
 
 /**
@@ -47,8 +31,7 @@ function SidebarHead({ className, children }: { className?: string; children: Re
   return (
     <div className={cn("relative z-10 flex h-[72px] shrink-0 items-center overflow-hidden bg-[#060e1b] px-5 shadow-[0_10px_20px_-14px_rgb(0_0_0/0.8)]", className)}>
       <SweepLine edge="bottom" />
-      <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-600 via-brand-500/70 to-transparent" />
-      <span aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-24 -translate-y-1/2 rounded-full bg-brand-600/25 blur-2xl" />
+      <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-brand-600" />
       {children}
     </div>
   );
@@ -119,7 +102,7 @@ function ActivePill() {
   return (
     <motion.span
       layoutId="sidebar-active"
-      className="absolute inset-0 rounded-xl bg-gradient-to-r from-white/[0.11] via-white/[0.06] to-white/[0.02] shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_10px_24px_-12px_rgb(0_0_0/0.6)] ring-1 ring-white/[0.08] ring-inset"
+      className="absolute inset-0 rounded-xl bg-white/[0.11] shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_10px_24px_-12px_rgb(0_0_0/0.6)] ring-1 ring-white/[0.08] ring-inset"
       transition={{ type: "spring", stiffness: 420, damping: 34 }}
     >
       <span className="absolute top-1/2 -left-3 h-6 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-500 shadow-[0_0_12px_2px_rgb(244_66_52/0.55)]" />
@@ -135,7 +118,7 @@ function NavIcon({ icon: Icon, active, nested = false }: { icon: LucideIcon; act
         "relative flex shrink-0 items-center justify-center rounded-lg transition-colors duration-300",
         nested ? "size-6" : "size-7",
         active
-          ? "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_4px_12px_-2px_rgb(229_39_26/0.6)]"
+          ? "bg-brand-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_4px_12px_-2px_rgb(229_39_26/0.6)]"
           : "text-[#7d8db0] group-hover:bg-white/[0.06] group-hover:text-[#d4dcea]",
       )}
     >
@@ -570,19 +553,10 @@ function SidebarBody({
   );
 }
 
-/** Deep navy rail with a hairline right edge (shared by desktop rail and mobile drawer). */
+/** Flat navy rail with a hairline right edge (shared by desktop rail and mobile drawer). */
 const railSurface =
-  "overflow-hidden bg-[linear-gradient(180deg,#13233f_0%,#0d1a30_45%,#0a1526_100%)] shadow-[inset_-1px_0_0_rgb(255_255_255/0.06)]";
+  "overflow-hidden bg-[#0f1d35] shadow-[inset_-1px_0_0_rgb(255_255_255/0.06)]";
 
-/** Soft light pools behind the menu so the navy has depth. */
-function RailGlow() {
-  return (
-    <span aria-hidden className="pointer-events-none absolute inset-0">
-      <span className="absolute -top-24 -left-20 size-72 rounded-full bg-brand-600/[0.10] blur-3xl" />
-      <span className="absolute -right-24 bottom-24 size-64 rounded-full bg-sky-400/[0.06] blur-3xl" />
-    </span>
-  );
-}
 
 export function Sidebar({ user }: { user?: SessionUser }) {
   const { collapsed, mobileOpen, setMobileOpen } = useSidebar();
@@ -596,7 +570,6 @@ export function Sidebar({ user }: { user?: SessionUser }) {
         transition={{ type: "spring", stiffness: 320, damping: 34 }}
         className={cn("sticky top-0 z-20 hidden h-dvh shrink-0 flex-col lg:flex", railSurface)}
       >
-        <RailGlow />
         <SidebarHead className={cn(collapsed && "justify-center px-0")}>
           <Logo className="relative" compact={collapsed} tone="light" size={32} caption={portalCaption(user)} />
         </SidebarHead>
@@ -621,7 +594,6 @@ export function Sidebar({ user }: { user?: SessionUser }) {
               exit={{ x: "-100%" }}
               transition={{ type: "spring", stiffness: 380, damping: 38 }}
             >
-              <RailGlow />
               <SidebarHead className="justify-between">
                 <Logo className="relative" tone="light" size={28} caption={portalCaption(user)} />
                 <button

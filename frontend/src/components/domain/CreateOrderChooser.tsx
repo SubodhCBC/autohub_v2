@@ -77,8 +77,7 @@ function ChoiceCard({ index, href, onPick, icon, title, subtitle, note }: { inde
           "focus-visible:shadow-focus focus-visible:outline-none",
         )}
       >
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-brand-50/0 to-transparent transition-colors duration-500 group-hover:from-brand-50/80" aria-hidden />
-        <span className="relative flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-brand transition-transform duration-300 ease-spring group-hover:scale-105 [&_svg]:size-6">
+        <span className="relative flex size-14 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-brand transition-transform duration-300 ease-spring group-hover:scale-105 [&_svg]:size-6">
           {icon}
         </span>
         <h3 className="relative mt-5 text-[16px] font-semibold tracking-[-0.015em] text-ink-900">{title}</h3>

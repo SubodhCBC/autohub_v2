@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ApprovalKindBadge, PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { blockingExceptions } from "@/domain/workflow";
-import { approvalGroups, checkerApprovalGroups, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
+import { adminApprovalGroups, checkerApprovalGroups, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
 import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
 import { age, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -36,8 +36,8 @@ export function ApprovalsPage() {
 
 /**
  * Approvals — the checker's work queue, one page per group (sidebar › Approvals ›
- * All, Pending, Approved). /approvals on its own opens Pending when something
- * waits, else All. Counts come from the same `approvalGroups` the sidebar uses, so
+ * Pending approvals · Approved; Admin also has Not approved). /approvals on its own opens
+ * Pending approvals. Counts come from the same `approvalGroups` the sidebar uses, so
  * both move live the moment a request is raised or decided — in any tab or browser.
  * Decisions are taken on the request's page (/approvals/AH-…), like the queue's steps.
  */
@@ -45,10 +45,10 @@ function ApprovalsView({ db, user }: { db: Database; user: SessionUser }) {
   const router = usePortalRouter();
   // The Checker has Pending approvals and Approved; Admin's overview keeps All too.
   const isChecker = can(user.role, "approvals.decide");
-  const groups = useMemo(() => (isChecker ? checkerApprovalGroups(db) : approvalGroups(db)), [db, isChecker]);
+  const groups = useMemo(() => (isChecker ? checkerApprovalGroups(db) : adminApprovalGroups(db)), [db, isChecker]);
   const groupId = useSearchParams().get("group");
   const group = groups.find((g) => g.id === groupId);
-  const fallback: ApprovalGroupId = isChecker || groups.find((g) => g.id === "pending")?.pending ? "pending" : "all";
+  const fallback: ApprovalGroupId = "pending";
   useEffect(() => {
     if (!group) router.replace(`/approvals?group=${fallback}`);
   }, [group, fallback, router]);

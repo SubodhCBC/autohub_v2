@@ -396,7 +396,7 @@ const STEP_CARD_ICON: Partial<Record<OrderFieldSection, ReactNode>> = { customer
  * Order tab: the Create order fields as three cards — Buyer · Vehicle · Shipping — with the same
  * groups, labels and order as Create order and Edit order (one list: EDIT_STEPS + STEP_GROUPS).
  */
-function OrderFieldsCards({ db, order: o }: { db: Database; order: Order }) {
+function OrderFieldsCards({ db, order: o, filledOnly }: { db: Database; order: Order; filledOnly?: boolean }) {
   const show = (f: EditStepField) => {
     const raw = f.get(o).trim();
     if (!raw) return <span className="text-ink-300">—</span>;
@@ -414,8 +414,9 @@ function OrderFieldsCards({ db, order: o }: { db: Database; order: Order }) {
       {EDIT_STEPS.map((step) => (
         <InfoCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]} action={action[step.section]}>
           <div className="space-y-4">
-            {groupFields(step.section, step.fields, (f) => f.column.key).map((g) => (
-              <SpecGroup key={g.title} title={g.title}>
+            {groupFields(step.section, filledOnly ? step.fields.filter((f) => f.get(o).trim()) : step.fields, (f) => f.column.key).map((g) => (
+              // No heading when the group is named like its card (Buyer › Buyer).
+              <SpecGroup key={g.title} title={g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
                 {g.fields.map((f) => (
                   <Spec
                     dense
@@ -622,7 +623,7 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
         {open.length > 1 && <span className="text-[11.5px] font-medium text-ink-400">{open.length} open</span>}
       </header>
       {/* Wide (Checker request page, full layout): request · exceptions · extra information side by side. */}
-      <div className={cn("divide-y divide-slate-100", wide && "lg:grid lg:grid-cols-3 lg:divide-x lg:divide-y-0")}>
+      <div className={cn("divide-y divide-slate-100", wide && "lg:grid lg:divide-x lg:divide-y-0", wide && (list.length + (issues.length ? 1 : 0) + 1 >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"))}>
         {list.map((a) => (
           <div key={a.id} className="px-5 py-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -795,26 +796,35 @@ function FullDetailsModal({ db, order: o, open, onClose }: { db: Database; order
 }
 
 /** The order file: the Create order fields, what was added after creation, the PO, payment and release. */
-function OrderFile({ db, order: o }: { db: Database; order: Order }) {
+function OrderFile({ db, order: o, asCards }: { db: Database; order: Order; asCards?: boolean }) {
   const po = o.billing?.po;
   const ship = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
   const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
-  const block = (title: string, icon: ReactNode, children: ReactNode) => (
-    <section className="space-y-3">
-      <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900 [&_svg]:size-4 [&_svg]:text-ink-400">
-        {icon}
-        {title}
-      </p>
-      {children}
-    </section>
-  );
+  const block = (title: string, icon: ReactNode, children: ReactNode) =>
+    asCards ? (
+      <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+        <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-3.5 sm:px-6">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset [&_svg]:size-4">{icon}</span>
+          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">{title}</h3>
+        </header>
+        <div className="bg-slate-50/40 p-4 sm:p-5 [&>.plain]:-m-4 [&>.plain]:bg-white sm:[&>.plain]:-m-5">{children}</div>
+      </section>
+    ) : (
+      <section className="space-y-3">
+        <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900 [&_svg]:size-4 [&_svg]:text-ink-400">
+          {icon}
+          {title}
+        </p>
+        {children}
+      </section>
+    );
   return (
       <div className="space-y-7">
         {block(
-          "Order",
+          asCards ? "Order details" : "Order",
           <ClipboardList />,
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <OrderFieldsCards db={db} order={o} />
+            <OrderFieldsCards db={db} order={o} filledOnly={asCards} />
             <RecordCard record={o.record} />
           </div>,
         )}
@@ -822,7 +832,7 @@ function OrderFile({ db, order: o }: { db: Database; order: Order }) {
           block(
             "Pricing & PO",
             <ReceiptText />,
-            <div className="overflow-hidden rounded-xl border border-slate-200 [&>div]:px-4 [&>div]:py-4">
+            <div className={cn(asCards ? "plain [&>div]:px-5 [&>div]:py-5 sm:[&>div]:px-6" : "overflow-hidden rounded-xl border border-slate-200 [&>div]:px-4 [&>div]:py-4")}>
               <PriceBreakdownCard items={po.breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={po.breakdown} threshold={db.settings.overrideThresholdPct} />
             </div>,
           )}
@@ -830,7 +840,7 @@ function OrderFile({ db, order: o }: { db: Database; order: Order }) {
           block(
             "Payment",
             <FileText />,
-            <div className="rounded-xl border border-slate-200 p-4 sm:p-5">
+            <div className={cn(asCards ? "plain p-5 sm:p-6" : "rounded-xl border border-slate-200 p-4 sm:p-5")}>
               <PoPanel db={db} order={o} />
               <PaymentsList db={db} order={o} />
             </div>,
@@ -839,7 +849,7 @@ function OrderFile({ db, order: o }: { db: Database; order: Order }) {
           block(
             "Release",
             <Truck />,
-            <div className="rounded-xl border border-slate-200 p-4 sm:p-5">
+            <div className={cn(asCards ? "plain p-5 sm:p-6" : "rounded-xl border border-slate-200 p-4 sm:p-5")}>
               <SpecGroup>
                 {ship.map((f) => (
                   <Spec dense key={f.key} label={f.label} value={f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)]} />
@@ -920,17 +930,10 @@ function AdminOrderView({ db, order: o }: { db: Database; order: Order }) {
       <QueueOrderCard db={db} wide group={{ label: stage.label }} order={o} turn={turn} mine={false} blocked={blocked} />
       <OrderStory db={db} order={o} fileInline className="mt-0" />
       <RequestCard wide db={db} order={o} />
-      <section aria-label="Order file" className={cn(cardSurface, "hover:translate-y-0")}>
-        <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-7">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset [&_svg]:size-[18px]">
-            <ClipboardList />
-          </span>
-          <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">Order file</h3>
-        </header>
-        <div className="px-5 py-6 sm:px-7">
-          <OrderFile db={db} order={o} />
-        </div>
-      </section>
+      {/* The order file: order details, pricing & PO, payment and release — each its own card. */}
+      <div className="[&>div]:space-y-5">
+        <OrderFile db={db} order={o} asCards />
+      </div>
     </motion.div>
   );
 }

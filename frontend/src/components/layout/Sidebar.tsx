@@ -198,7 +198,7 @@ function SectionLink({
  * Header row of a folding section (My work queue, Operations…): a clear,
  * clickable title with its folded count and a chevron tile.
  */
-function SectionHeader({ label, open, total, hot, onToggle }: { label: string; open: boolean; total: number; hot: boolean; onToggle: () => void }) {
+function SectionHeader({ label, open, total, hot, current, onToggle }: { label: string; open: boolean; total: number; hot: boolean; current: boolean; onToggle: () => void }) {
   return (
     <button
       type="button"
@@ -207,7 +207,8 @@ function SectionHeader({ label, open, total, hot, onToggle }: { label: string; o
       title={open ? `Collapse ${label}` : `Expand ${label}`}
       className="group/sec flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-white/[0.05]"
     >
-      <span className={cn("h-3.5 w-[3px] shrink-0 rounded-full transition-colors", open ? "bg-brand-500/90" : "bg-[#3a4c70] group-hover/sec:bg-[#5d6f92]")} />
+      {/* Red only on the section that holds the page you're on; the others stay neutral. */}
+      <span className={cn("h-3.5 w-[3px] shrink-0 rounded-full transition-colors", current ? "bg-brand-500/90" : open ? "bg-[#4a5d82]" : "bg-[#3a4c70] group-hover/sec:bg-[#5d6f92]")} />
       <span className={cn("truncate text-[11.5px] font-bold tracking-[0.1em] uppercase transition-colors", open ? "text-[#e3e9f3]" : "text-[#9aa8c2] group-hover/sec:text-[#e3e9f3]")}>{label}</span>
       <AnimatePresence initial={false}>
         {!open && total > 0 && (
@@ -231,8 +232,11 @@ function SectionHeader({ label, open, total, hot, onToggle }: { label: string; o
 /** Sub-items of a section: indented on a thin guide rail, so they read as children of the header. */
 const SECTION_RAIL = "relative mt-1 ml-[15px] space-y-0.5 pl-3 before:absolute before:top-1 before:bottom-1 before:left-0 before:w-px before:rounded-full before:bg-white/[0.09]";
 
-/** Divider above each titled section. */
-const SECTION_WRAP = "border-t border-white/[0.06] pt-3";
+/**
+ * Divider above each titled section — the same in every portal: a hairline inset to line up with
+ * the items, with equal space above (the nav's gap-4 / mt-4) and below (pt-4).
+ */
+const SECTION_WRAP = "relative pt-4 before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-white/[0.07]";
 
 /**
  * A folding menu section whose items are work groups (My work queue, Approvals).
@@ -246,8 +250,8 @@ function FoldingNavSection({ label, holdsCurrent, total, hot, children }: { labe
   const open = !isClosed;
   useReopenOnEnter(holdsCurrent, isClosed, () => setClosed(label, false));
   return (
-    <div className={cn("mt-3", SECTION_WRAP)}>
-      <SectionHeader label={label} open={open} total={total} hot={hot} onToggle={() => setClosed(label, open)} />
+    <div className={cn("mt-4", SECTION_WRAP)}>
+      <SectionHeader label={label} open={open} total={total} hot={hot} current={holdsCurrent} onToggle={() => setClosed(label, open)} />
       <AnimatePresence initial={false}>
         {open && (
           <motion.ul
@@ -304,10 +308,10 @@ function QueueNavSection({ db, role, label, onNavigate }: { db: Database; role: 
   );
 }
 
-const APPROVAL_ICON: Record<ApprovalGroupId, LucideIcon> = { all: ListChecks, pending: Clock3, approved: CircleCheck };
+const APPROVAL_ICON: Record<ApprovalGroupId, LucideIcon> = { all: ListChecks, pending: Clock3, approved: CircleCheck, declined: ListChecks };
 
 /**
- * The checker's Approvals as a folding section — All · Pending · Approved, each
+ * The checker's Approvals as a folding section — Pending approvals · Approved, each
  * with its live request count (the same number as the page). Pending is red while
  * anything waits for a decision; a decision moves the count across instantly.
  */
@@ -485,14 +489,14 @@ function NavGroup({
   if (collapsed)
     return (
       <div>
-        <div className="mx-auto mb-3 h-px w-6 bg-[#1c2c4a]" />
+        <div className="mx-auto mb-4 h-px w-6 bg-white/[0.07]" />
         {items}
       </div>
     );
 
   return (
     <div className={SECTION_WRAP}>
-      <SectionHeader label={section.title} open={open} total={total} hot onToggle={() => onToggle(open)} />
+      <SectionHeader label={section.title} open={open} total={total} hot current={holdsCurrent} onToggle={() => onToggle(open)} />
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
@@ -524,7 +528,7 @@ function SidebarBody({
   const { closed, setClosed } = useClosedSections();
   return (
     <>
-      <nav className="scrollbar-none relative flex-1 space-y-5 overflow-y-auto px-3 py-5" aria-label="Main">
+      <nav className="scrollbar-none relative flex-1 space-y-4 overflow-y-auto px-3 py-5" aria-label="Main">
         {navigationFor(user?.role).map((section, i) => (
           <NavGroup
             key={section.title ?? i}

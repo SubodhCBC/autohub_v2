@@ -154,7 +154,7 @@ export function queueCount(db: Database, role: Role) {
  * database, so a request moves from Pending to Approved — in every open tab and
  * browser — the moment it is decided, and new requests appear as they are raised.
  */
-export type ApprovalGroupId = "all" | "pending" | "approved";
+export type ApprovalGroupId = "all" | "pending" | "approved" | "declined";
 
 export type ApprovalGroup = {
   id: ApprovalGroupId;
@@ -172,6 +172,8 @@ const APPROVAL_GROUPS: { id: ApprovalGroupId; label: string; title: string; hint
   { id: "all", label: "All", title: "All approvals", hint: "Every request — release clearance, order changes, stock checks and highest-risk risk checks", match: () => true },
   { id: "pending", label: "Pending approvals", title: "Pending approvals", hint: "Waiting for your decision — open a request to approve it, put it on hold with a reason, or raise an exception", match: (a) => a.status === "pending" },
   { id: "approved", label: "Approved", title: "Approved", hint: "Signed off — cleared vehicles go back to the employee for release", match: (a) => a.status === "approved" },
+  // Admin only: requests the Checker returned, put on hold or failed.
+  { id: "declined", label: "Not approved", title: "Not approved", hint: "Returned, put on hold or failed by the Checker", match: (a) => a.status === "rejected" },
 ];
 
 export function approvalGroups(db: Database): ApprovalGroup[] {
@@ -198,5 +200,8 @@ export function approvalGroupOf(db: Database, orderId: string): ApprovalGroup | 
   return latest.status === "approved" ? groups.find((g) => g.id === "approved") : undefined;
 }
 
-/** The Checker's Approvals menu: Pending approvals and Approved (no "All" — that's Admin's overview). */
-export const checkerApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id !== "all");
+/** The Checker's Approvals menu: Pending approvals and Approved. */
+export const checkerApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id === "pending" || g.id === "approved");
+
+/** Admin's Approvals tabs: the Checker's two, plus Not approved so declined requests stay visible. */
+export const adminApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id !== "all");

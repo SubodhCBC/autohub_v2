@@ -22,16 +22,19 @@ import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { OrderProgress, ownerText } from "@/components/domain/OrderProgress";
-import { inPhase, PHASES, type Phase } from "@/domain/orders";
 import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf, type StatusKey } from "@/domain/workflow";
-import { isActive, isProcurementOrder, unpaidValue, userName, vehicleName, releasedAt } from "@/domain/selectors";
-import { ordersPageTabs } from "@/domain/queue";
+import { employeeIdOf, isActive, isProcurementOrder, unpaidValue, userName, vehicleName, releasedAt } from "@/domain/selectors";
+import { ORDER_TABS, ordersPageTabs } from "@/domain/queue";
 import { downloadCsv } from "@/lib/csv";
-import { date, moneyCompact, relative } from "@/lib/format";
+import { date, dateTime, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order, OrderStage } from "@/types/domain";
 
 type Filter = string;
+
+/** The register's step tabs: the order lifecycle (Pricing & PO · Payment · Release request · Clearance · Release). */
+const LIFECYCLE_TABS = ORDER_TABS.filter((t) => t.statuses.length);
+const inLifecycle = (o: Order, id: string) => !!LIFECYCLE_TABS.find((t) => t.id === id)?.statuses.includes(statusOf(o).key);
 
 /** Blocked by an exception, or on hold (payment or clearance). */
 function needsAttention(o: Order, blockedIds: Set<string>) {
@@ -82,7 +85,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((o) => (stageParam ? o.stage === stageParam : true))
       .filter((o) =>
-        filter === "all" ? true : filter === "attention" ? needsAttention(o, blockedIds) : employeeView ? tabOf(o)?.id === filter : inPhase(o, filter as Phase),
+        filter === "all" ? true : filter === "attention" ? needsAttention(o, blockedIds) : employeeView ? tabOf(o)?.id === filter : inLifecycle(o, filter),
       )
       .filter((o) => !status || statusOf(o).key === status)
       .filter((o) => !port || o.voyage.destinationPort === port)
@@ -102,7 +105,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         ? orders.filter((o) => needsAttention(o, blockedIds)).length
         : employeeView
           ? orders.filter((o) => tabOf(o)?.id === f).length
-          : orders.filter((o) => inPhase(o, f as Phase)).length;
+          : orders.filter((o) => inLifecycle(o, f)).length;
 
   const active = orders.filter(isActive);
   const atSea = active.filter((o) => !o.voyage.arrivedAt).length;
@@ -219,7 +222,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                   items={[
                     { value: "all" as Filter, label: "All steps", count: count("all") },
                     { value: "attention" as Filter, label: "Needs attention", count: count("attention") },
-                    ...PHASES.map((p) => ({ value: p.id as Filter, label: p.label, count: count(p.id) })),
+                    ...LIFECYCLE_TABS.map((t) => ({ value: t.id as Filter, label: t.label, count: count(t.id) })),
                   ]}
                 />
               )}
@@ -272,9 +275,10 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                 <TH>Vehicle</TH>
                 <TH>Customer</TH>
                 <TH className="hidden 2xl:table-cell">Voyage</TH>
-                <TH>Progress</TH>
+                <TH>Stage</TH>
                 <TH>Payment</TH>
-                <TH>Owner</TH>
+                <TH>Created by</TH>
+                <TH>Created at</TH>
               </tr>
             </THead>
             <TBody>
@@ -293,10 +297,11 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       <Link href={`/orders/${o.id}`} className="font-medium tracking-[-0.005em] whitespace-nowrap text-ink-800 group-hover:text-brand-700" onClick={(e) => e.stopPropagation()}>
                         {o.id}
                       </Link>
-                      <p className="text-caption mt-0.5 flex items-center gap-1.5">
-                        {relative(o.createdAt)}
-                        {o.source === "import" && <Badge variant="neutral">Import</Badge>}
-                      </p>
+                      {o.source === "import" && (
+                        <p className="mt-0.5">
+                          <Badge variant="neutral">Import</Badge>
+                        </p>
+                      )}
                     </TD>
                     <TD>
                       <div className="flex items-center gap-3">
@@ -325,6 +330,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       <div className="space-y-1.5">
                         <StatusBadge order={o} />
                         <OrderProgress order={o} blocked={blocked} />
+                        <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : "text-ink-400")}>{blocked ? "Blocked by an exception" : ownerText(o)}</p>
                       </div>
                     </TD>
                     <TD>
@@ -332,10 +338,17 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Blocked</p>}
                     </TD>
                     <TD>
-                      <div className="flex items-center gap-2" title={userName(db, o.ownerId)}>
+                      <div className="flex items-center gap-2.5 whitespace-nowrap">
                         <Avatar name={userName(db, o.ownerId)} size="sm" />
-                        <span className="hidden text-[13px] text-ink-700 2xl:inline">{userName(db, o.ownerId).split(" ")[0]}</span>
+                        <div>
+                          <p className="font-medium text-ink-800">{userName(db, o.ownerId)}</p>
+                          <p className="font-mono text-[11px] tracking-tight text-ink-400">{employeeIdOf(db, o.ownerId) || "—"}</p>
+                        </div>
                       </div>
+                    </TD>
+                    <TD className="whitespace-nowrap">
+                      <p className="text-ink-700">{dateTime(o.createdAt)}</p>
+                      <p className="text-caption">{relative(o.createdAt)}</p>
                     </TD>
                   </motion.tr>
                 );

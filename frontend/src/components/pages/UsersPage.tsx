@@ -39,7 +39,8 @@ import { NoAccess } from "./NoAccess";
 import { ACTIONS } from "@/domain/workflow";
 import { nextEmployeeId } from "@/domain/selectors";
 import { update } from "@/store/db";
-import { relative } from "@/lib/format";
+import { dateTime, relative } from "@/lib/format";
+import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { ROLES, ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
@@ -110,6 +111,8 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
     !!form.country.trim();
   const [invited, setInvited] = useState<StaffUser | null>(null);
   const [editing, setEditing] = useState<StaffUser | null>(null);
+  /** The user whose details are open (click a row). */
+  const [viewing, setViewing] = useState<StaffUser | null>(null);
   const [edit, setEdit] = useState({ name: "", title: "", role: "employee" as Role });
 
   const actor = { id: me.id, role: me.role };
@@ -289,7 +292,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                 {paged.items.map((u) => {
                   const seen = lastActive(u.id);
                   return (
-                    <TR key={u.id}>
+                    <TR key={u.id} interactive onClick={() => setViewing(u)} className="cursor-pointer">
                       <TD>
                         <div className="flex items-center gap-3">
                           <Avatar name={u.name} size="md" />
@@ -311,7 +314,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                         <UserStatusBadge status={u.status} />
                       </TD>
                       <TD className="whitespace-nowrap">{seen ? relative(seen) : "—"}</TD>
-                      <TD align="right">
+                      <TD align="right" onClick={(e) => e.stopPropagation()}>
                         {u.id === me.id ? null : u.status === "invited" ? (
                           <div className="flex justify-end gap-1.5">
                             <Button size="sm" variant="secondary" leftIcon={<Link2 />} onClick={() => copyLink(u)}>
@@ -346,6 +349,17 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
 
       </div>
       )}
+
+      <UserDetails
+        db={db}
+        user={viewing ? (db.users.find((x) => x.id === viewing.id) ?? viewing) : null}
+        me={me}
+        onClose={() => setViewing(null)}
+        onEdit={(u) => {
+          setViewing(null);
+          openEdit(u);
+        }}
+      />
 
       <Modal
         open={inviting}
@@ -525,6 +539,164 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   );
 }
 
+/**
+ * Users & roles › a user's details: who they are, how to reach them, their account (status, MFA,
+ * invited by and when, last active), what they've done in the workflow and their latest activity.
+ */
+function UserDetails({ db, user: u, me, onClose, onEdit }: { db: Database; user: StaffUser | null; me: SessionUser; onClose: () => void; onEdit: (u: StaffUser) => void }) {
+  if (!u) return <Modal open={false} onClose={onClose} title="">{null}</Modal>;
+  const events = db.audit.filter((e) => e.actorId === u.id);
+  const last = u.lastActiveAt ?? events[0]?.at;
+  const created = db.orders.filter((o) => o.ownerId === u.id);
+  const exceptionsRaised = db.exceptions.filter((e) => e.raisedBy === u.id).length;
+  const decided = db.approvals.filter((a) => a.decidedBy === u.id).length;
+  const paymentsRecorded = db.orders.flatMap((o) => o.invoice?.payments ?? []).filter((x) => x.by === u.id).length;
+  const addr = u.address ? [u.address.street, u.address.suburb, u.address.city, u.address.region, u.address.postcode, u.address.country].filter(Boolean).join(", ") : "";
+  const facts: { label: string; value: number }[] =
+    u.role === "employee"
+      ? [
+          { label: "Orders created", value: created.length },
+          { label: "In progress", value: created.filter((o) => o.stage !== "released").length },
+          { label: "Released", value: created.filter((o) => o.stage === "released").length },
+        ]
+      : u.role === "finance"
+        ? [
+            { label: "Invoices sent", value: db.orders.filter((o) => o.invoice?.postedBy === u.id).length },
+            { label: "Payments recorded", value: paymentsRecorded },
+            { label: "Exceptions raised", value: exceptionsRaised },
+          ]
+        : u.role === "checker"
+          ? [
+              { label: "Requests decided", value: decided },
+              { label: "Approved", value: db.approvals.filter((a) => a.decidedBy === u.id && a.status === "approved").length },
+              { label: "Exceptions raised", value: exceptionsRaised },
+            ]
+          : [
+              { label: "Actions logged", value: events.length },
+              { label: "Users invited", value: db.users.filter((x) => x.invitedBy === u.id).length },
+              { label: "Exceptions raised", value: exceptionsRaised },
+            ];
+  const row = (label: string, value: ReactNode, mono?: boolean) => (
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <dt className="shrink-0 text-[13px] text-ink-400">{label}</dt>
+      <dd className={cn("min-w-0 text-right text-[13.5px] break-words text-ink-800", mono && "font-mono text-[12.5px] tracking-tight")}>{value}</dd>
+    </div>
+  );
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title="User details"
+      description={`${u.employeeId} · ${ROLE_LABELS[u.role]}`}
+      icon={<User />}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          {u.id !== me.id && u.status === "active" && (
+            <Button leftIcon={<Pencil />} onClick={() => onEdit(u)}>
+              Edit user
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-5">
+        {/* Who */}
+        <div className="flex items-center gap-4 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-100 ring-inset">
+          <Avatar name={u.name} size="lg" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">
+              {u.name} {u.id === me.id && <span className="text-caption font-normal">(you)</span>}
+            </p>
+            <p className="text-[13px] text-ink-500">{u.title}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <RoleBadge role={u.role} />
+              <UserStatusBadge status={u.status} />
+              {u.mfa ? (
+                <Badge variant="success" icon={<ShieldCheck />}>
+                  MFA enrolled
+                </Badge>
+              ) : (
+                <Badge variant="neutral">MFA pending</Badge>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Workflow at a glance */}
+        <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-2xl border border-slate-200">
+          {facts.map((f) => (
+            <div key={f.label} className="px-4 py-3.5">
+              <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{f.value}</p>
+              <p className="text-caption mt-1.5">{f.label}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+          <div>
+            <p className="text-overline mb-1">Contact</p>
+            <dl className="divide-y divide-slate-100">
+              {row("Employee ID", u.employeeId, true)}
+              {row("Email", u.email)}
+              {row("Phone", u.phone || <span className="text-ink-300">—</span>)}
+              {row("Address", addr || <span className="text-ink-300">—</span>)}
+            </dl>
+          </div>
+          <div>
+            <p className="text-overline mb-1">Account</p>
+            <dl className="divide-y divide-slate-100">
+              {row("Role", ROLE_LABELS[u.role])}
+              {row("Status", <UserStatusBadge status={u.status} />)}
+              {row("Invited", u.invitedAt ? `${dateTime(u.invitedAt)}${u.invitedBy ? ` · by ${db.users.find((x) => x.id === u.invitedBy)?.name ?? "—"}` : ""}` : <span className="text-ink-300">Set up with the workspace</span>)}
+              {row("Last active", last ? `${dateTime(last)} · ${relative(last)}` : <span className="text-ink-300">Not yet</span>)}
+            </dl>
+          </div>
+        </div>
+
+        {/* Latest activity */}
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-overline">Latest activity</p>
+            {events.length > 0 && (
+              <Link href="/audit" className="text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+                Audit trail →
+              </Link>
+            )}
+          </div>
+          {events.length === 0 ? (
+            <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">No activity yet.</p>
+          ) : (
+            <ol className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+              {events.slice(0, 6).map((e) => (
+                <li key={e.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <span className="size-2 shrink-0 rounded-full bg-slate-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium text-ink-800">
+                      {e.action}
+                      {e.orderId && <span className="font-normal text-ink-500"> · {e.orderId}</span>}
+                    </p>
+                    {e.detail && <p className="truncate text-[12px] text-ink-400">{e.detail}</p>}
+                  </div>
+                  <span className="shrink-0 text-[12px] text-ink-400" title={dateTime(e.at)}>
+                    {relative(e.at)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Some action labels read as audit-trail entries; on the Roles tab they're things the role does. */
+const DOING: Record<string, string> = { save_shipping: "Save shipping details", mark_high_risk: "Mark highest risk" };
+
 /** Each role's tone: icon chip and accents. */
 const ROLE_TONE: Record<Role, { chip: string; ring: string }> = {
   admin: { chip: "bg-ink-800 text-white", ring: "hover:border-ink-300" },
@@ -546,7 +718,7 @@ function RolesTab({ db }: { db: Database }) {
           const active = members.filter((u) => u.status === "active").length;
           const invited = members.filter((u) => u.status === "invited").length;
           const suspended = members.filter((u) => u.status === "suspended").length;
-          const actions = Object.values(ACTIONS).filter((a) => a.roles.includes(r)).map((a) => a.label);
+          const actions = Object.entries(ACTIONS).filter(([, a]) => a.roles.includes(r)).map(([id, a]) => DOING[id] ?? a.label);
           const areas = AREA_ROWS.filter(([, perm]) => can(r, perm)).map(([label]) => label);
           return (
             <section key={r} className={cn("flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-all hover:shadow-[0_12px_32px_-18px_rgb(16_24_40/0.25)] sm:p-6", ROLE_TONE[r].ring)}>
@@ -632,7 +804,7 @@ function RolesTab({ db }: { db: Database }) {
               roles={["employee", "finance", "checker"]}
               rows={Object.entries(ACTIONS)
                 .filter(([id]) => !id.startsWith("reject_") && id !== "hold_payment")
-                .map(([id, rule]) => ({ key: id, label: rule.label, allowed: (r: Role) => rule.roles.includes(r) }))}
+                .map(([id, rule]) => ({ key: id, label: DOING[id] ?? rule.label, allowed: (r: Role) => rule.roles.includes(r) }))}
             />
             <PermissionMatrix
               heading="Area access"

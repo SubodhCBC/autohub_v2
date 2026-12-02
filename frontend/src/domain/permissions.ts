@@ -11,7 +11,7 @@
  *
  * Role intent
  * - Admin:         oversight and configuration. Sees everything, manages users,
- *                  rules and integrations; runs no order workflow step itself.
+ *                  and rules; views every order but runs no order workflow step itself.
  * - Employee:      operations. Creates and confirms orders, sets the price breakdown,
  *                  generates the PO, requests and performs the release.
  * - Finance:       checks and clears payments (ledger + invoice), reconciliation.
@@ -38,8 +38,7 @@ export type Permission =
   | "audit.view"
   | "audit.export"
   | "users.manage"
-  | "rules.manage"
-  | "integrations.manage";
+  | "rules.manage";
 
 const MATRIX: Record<Role, readonly Permission[]> = {
   admin: [
@@ -56,7 +55,6 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "audit.export",
     "users.manage",
     "rules.manage",
-    "integrations.manage",
   ],
   employee: ["dashboard.view", "queue.view", "orders.view", "orders.capture", "orders.edit", "orders.import", "orders.export", "exceptions.view", "audit.view", "audit.export"],
   finance: [

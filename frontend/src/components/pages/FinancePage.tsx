@@ -25,7 +25,7 @@ import { money, moneyCompact, moneyExact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
-type Filter = "awaiting" | "held" | "cleared";
+type Filter = "invoice" | "awaiting" | "completed" | "held" | "cleared";
 type Run = ReturnType<typeof useWorkspace>["run"];
 
 const total = (o: Order) => o.invoice?.total ?? o.charges.reduce((s, c) => s + c.amount, 0);
@@ -48,10 +48,13 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
 
   // Payment steps are workflow actions — the same table the order page uses.
   const isFinance = ACTIONS.record_payment.roles.includes(user.role);
+  // The same statuses as Finance's work queue: Generate invoice · Awaiting payment · Payment Completed,
+  // then on hold and cleared.
   const groups: Record<Filter, Order[]> = {
-    // With Finance and not on hold: invoice to raise, payment to record, or payment to clear.
-    awaiting: db.orders.filter((o) => o.stage === "awaiting_payment" && o.paymentStatus !== "held"),
-    held: db.orders.filter((o) => o.paymentStatus === "held"),
+    invoice: db.orders.filter((o) => statusOf(o).key === "invoice_pending"),
+    awaiting: db.orders.filter((o) => statusOf(o).key === "awaiting_payment"),
+    completed: db.orders.filter((o) => statusOf(o).key === "payment_received"),
+    held: db.orders.filter((o) => statusOf(o).key === "payment_hold"),
     cleared: db.orders.filter((o) => o.paymentStatus === "cleared"),
   };
   const sum = (list: Order[]) => list.reduce((s, o) => s + (o.invoice?.balance ?? total(o)), 0);
@@ -113,7 +116,9 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
               paged.setPage(1);
             }}
             items={[
+              { value: "invoice", label: "Generate invoice", count: groups.invoice.length },
               { value: "awaiting", label: "Awaiting payment", count: groups.awaiting.length },
+              { value: "completed", label: "Payment Completed", count: groups.completed.length },
               { value: "held", label: "Payment on hold", count: groups.held.length },
               { value: "cleared", label: "Payment cleared", count: groups.cleared.length },
             ]}

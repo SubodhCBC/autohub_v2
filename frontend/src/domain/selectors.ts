@@ -5,6 +5,7 @@
 import type { Database, Order, OrderStage } from "@/types/domain";
 import type { Role } from "@/types/auth";
 import { STAGES, blockingExceptions } from "./workflow";
+import { invoiceDueAt } from "./pricing";
 
 const DAY = 86_400_000;
 
@@ -189,3 +190,42 @@ export function releasedAt(o: Order): string | undefined {
 export const isUnpaid = (o: Order) => o.stage === "awaiting_payment" && o.paymentStatus !== "received";
 export const unpaidOrders = (db: Database) => db.orders.filter(isUnpaid);
 export const unpaidValue = (db: Database) => unpaidOrders(db).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
+
+/**
+ * Admin › Overdue & collections: invoices past their due date (unpaid balance), what falls due in the
+ * next 7 days, how long customers take to pay (invoice sent → paid in full, last 90 days) and what
+ * was collected this calendar month. Due date = the invoice's due date (standard terms when missing).
+ */
+export function collections(db: Database, now = Date.now()) {
+  const dueOf = (o: Order) => o.invoice?.dueAt ?? (o.invoice?.postedAt ? invoiceDueAt(o.invoice.postedAt) : undefined);
+  const owing = db.orders.filter((o) => o.invoice?.invoiceNo && o.invoice.balance > 0.005 && o.paymentStatus !== "cleared");
+  const overdue = owing
+    .filter((o) => {
+      const d = dueOf(o);
+      return !!d && Date.parse(d) < now;
+    })
+    .map((o) => ({ order: o, dueAt: dueOf(o)!, days: Math.floor((now - Date.parse(dueOf(o)!)) / DAY), balance: o.invoice!.balance }))
+    .sort((a, b) => b.days - a.days);
+  const dueSoon = owing.filter((o) => {
+    const d = dueOf(o);
+    return !!d && Date.parse(d) >= now && Date.parse(d) - now < 7 * DAY;
+  });
+  // Paid in full in the last 90 days: days from the invoice to its last payment.
+  const paidTimes = db.orders.flatMap((o) => {
+    const inv = o.invoice;
+    const last = inv?.payments?.at(-1);
+    if (!inv?.postedAt || !last || inv.balance > 0.005 || now - Date.parse(last.at) > 90 * DAY) return [];
+    return [Math.max(0, (Date.parse(last.at) - Date.parse(inv.postedAt)) / DAY)];
+  });
+  const month = new Date(now);
+  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1).getTime();
+  const collected = db.orders.flatMap((o) => o.invoice?.payments ?? []).filter((p) => Date.parse(p.at) >= monthStart);
+  return {
+    overdue,
+    overdueValue: overdue.reduce((s, x) => s + x.balance, 0),
+    dueSoon: { count: dueSoon.length, value: dueSoon.reduce((s, o) => s + o.invoice!.balance, 0) },
+    avgDaysToPay: paidTimes.length ? paidTimes.reduce((s, d) => s + d, 0) / paidTimes.length : null,
+    paidCount: paidTimes.length,
+    collected: { count: collected.length, value: collected.reduce((s, p) => s + p.amount, 0) },
+  };
+}

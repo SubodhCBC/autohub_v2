@@ -5,6 +5,10 @@ import { cardSurface } from "@/lib/surfaces";
 import Link from "@/components/layout/PortalLink";
 import { motion } from "framer-motion";
 import {
+  AlarmClock,
+  CalendarClock,
+  HandCoins,
+  Timer,
   ArrowRight,
   BadgeCheck,
   ChartColumn,
@@ -32,8 +36,8 @@ import { Donut } from "@/components/charts/Donut";
 import { StatCard } from "./StatCard";
 import { AlertChip, CardTitle } from "./CardTitle";
 import { useNow } from "@/hooks/useWorkspace";
-import { adminKpis, paymentPosition, userName, vehicleName, weeklyThroughput } from "@/domain/selectors";
-import { greeting, money, moneyCompact, relative } from "@/lib/format";
+import { adminKpis, collections, paymentPosition, userName, vehicleName, weeklyThroughput } from "@/domain/selectors";
+import { date, greeting, money, moneyCompact, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { ApprovalKind, Database } from "@/types/domain";
 
@@ -139,6 +143,77 @@ function PaymentPosition({ db }: { db: Database }) {
             pay[key] > 0 ? <span key={key} className="h-full" style={{ width: `${(pay[key] / Math.max(1, pay.total)) * 100}%`, background: color }} /> : null,
           )}
         </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Overdue & collections: invoices past their due date, what falls due this week, how long customers
+ * take to pay and what came in this month — then the most overdue invoices, oldest first.
+ */
+function OverdueCollections({ db }: { db: Database }) {
+  const now = useNow();
+  const c = collections(db, now);
+  const tiles = [
+    { label: "Overdue", value: moneyCompact(c.overdueValue), sub: `${c.overdue.length} invoice${c.overdue.length === 1 ? "" : "s"} past due`, tone: c.overdue.length ? "text-red-600" : "text-ink-900", icon: AlarmClock },
+    { label: "Due in 7 days", value: moneyCompact(c.dueSoon.value), sub: `${c.dueSoon.count} invoice${c.dueSoon.count === 1 ? "" : "s"}`, tone: "text-ink-900", icon: CalendarClock },
+    { label: "Avg. days to pay", value: c.avgDaysToPay === null ? "—" : `${c.avgDaysToPay.toFixed(1)}d`, sub: c.paidCount ? `${c.paidCount} paid in full · 90 days` : "Nothing paid in 90 days", tone: "text-ink-900", icon: Timer },
+    { label: "Collected this month", value: moneyCompact(c.collected.value), sub: `${c.collected.count} payment${c.collected.count === 1 ? "" : "s"} recorded`, tone: "text-sage-700", icon: HandCoins },
+  ];
+  const shown = c.overdue.slice(0, 5);
+  return (
+    <section className={cn(cardSurface, "mt-4 flex flex-col")}>
+      <CardTitle
+        icon={<AlarmClock />}
+        title="Overdue & collections"
+        right={
+          <Link href="/invoices" className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
+            Invoices &amp; payments <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        }
+      />
+      <div className="grid grid-cols-2 divide-line border-t border-line lg:grid-cols-4 lg:divide-x">
+        {tiles.map(({ label, value, sub, tone, icon: Icon }) => (
+          <div key={label} className="px-5 py-4">
+            <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-500">
+              <Icon className="size-3.5 text-ink-400" /> {label}
+            </p>
+            <p className={cn("mt-1.5 text-[22px] leading-none font-semibold tracking-[-0.02em] tabular-nums", tone)}>{value}</p>
+            <p className="text-caption mt-1.5">{sub}</p>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-line">
+        {shown.length === 0 ? (
+          <p className="flex items-center gap-2 px-5 py-4 text-[13px] text-sage-700">
+            <CircleCheck className="size-4" /> No overdue invoices — every customer is within terms.
+          </p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {shown.map(({ order: o, dueAt, days, balance }) => (
+              <li key={o.id}>
+                <Link href={`/orders/${o.id}`} className="group flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50/70">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 ring-1 ring-red-100 ring-inset">
+                    <AlarmClock className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium text-ink-800 group-hover:text-brand-700">
+                      {o.invoice?.invoiceNo} · {o.customer.name}
+                    </p>
+                    <p className="text-caption truncate">
+                      {o.id} · {vehicleName(o)} · due {date(dueAt)}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11.5px] font-semibold text-red-700 ring-1 ring-red-100 ring-inset tabular-nums">
+                    {days === 0 ? "due today" : `${days}d overdue`}
+                  </span>
+                  <span className="w-24 shrink-0 text-right text-[14px] font-semibold text-ink-900 tabular-nums">{money(balance)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );
@@ -286,6 +361,9 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
           </section>
         </div>
       </div>
+
+      {/* Money owed past its due date, and money coming in */}
+      <OverdueCollections db={db} />
     </motion.div>
   );
 }

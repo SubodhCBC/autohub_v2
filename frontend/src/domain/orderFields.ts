@@ -158,9 +158,10 @@ export const ORDER_FIELDS: CsvColumn[] = [
 
 /**
  * The fields an employee fills on Create order (Buyer · Vehicle · Shipping) — everything not marked
- * `later` or `skipOnCreate`. Request stock check isn't offered on Create order; the CSV upload still carries it.
+ * `later` or `skipOnCreate`. Request stock check and Agent aren't offered on Create order; the CSV upload still carries them.
  */
-export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later && !f.skipOnCreate && f.key !== "stock_check");
+const NOT_ON_CREATE = new Set(["stock_check", "agent_name"]);
+export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later && !f.skipOnCreate && !NOT_ON_CREATE.has(f.key));
 
 /**
  * Create order and Edit order steps, in small headed groups so each step reads in order
@@ -169,7 +170,6 @@ export const CREATE_FIELDS = ORDER_FIELDS.filter((f) => !f.later && !f.skipOnCre
  */
 export const STEP_GROUPS: Partial<Record<OrderFieldSection, { title: string; keys: string[] }[]>> = {
   customer: [
-    { title: "Agent", keys: ["agent_name"] },
     { title: "Buyer", keys: ["customer_name", "phone", "email", "buyer_address"] },
   ],
   vehicle: [

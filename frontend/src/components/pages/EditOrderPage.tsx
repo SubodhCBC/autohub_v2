@@ -310,7 +310,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           </header>
 
           {step < REVIEW ? (
-            // The same headed groups as Create order (Agent, Buyer · Identification, Specifications, Price · Carrier, Route & dates, Documents, Note).
+            // The same headed groups as Create order (Buyer · Identification, Specifications, Price · Carrier, Route & dates, Documents, Note).
             <div className="divide-y divide-slate-100">
               {groupFields(EDIT_STEPS[step].section, EDIT_STEPS[step].fields, (f) => f.column.key).map((g) => (
                 <fieldset key={g.title} className="px-5 py-6 sm:px-7">

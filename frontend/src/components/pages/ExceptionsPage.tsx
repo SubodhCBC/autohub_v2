@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
+import { EXCEPTION_TYPE_LABEL, RoleBadge } from "@/components/domain/badges";
 import { vehicleName, myOpenExceptions } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age } from "@/lib/format";
@@ -149,7 +149,6 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                 <TH>Exception</TH>
                 <TH>Order</TH>
                 <TH>Owner</TH>
-                <TH>Severity</TH>
                 <PeopleHeads />
                 <TH align="right">Action</TH>
               </tr>
@@ -187,9 +186,6 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                     </TD>
                     <TD>
                       <RoleBadge role={e.ownerRole} />
-                    </TD>
-                    <TD>
-                      <SeverityBadge severity={e.severity} />
                     </TD>
                     <PeopleCells db={db} {...exceptionPeople(e)} />
                     <TD align="right">

@@ -527,7 +527,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         <ul className="space-y-2.5 text-[13.5px] text-ink-700">
           {[
             "A risk check (inspection) is sent to the Checker when the order is created — maker-checker.",
-            "The order goes straight to My work queue › Awaiting Checker — you can still set the price breakdown there.",
+            "The order goes straight to My work queue › Awaiting Checker — Pricing & PO opens once the risk check passes.",
             "Generate PO stays locked until the Checker passes the inspection. If it fails, a blocking exception comes back to you.",
           ].map((t) => (
             <li key={t} className="flex items-start gap-2.5">

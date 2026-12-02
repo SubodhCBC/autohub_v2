@@ -329,10 +329,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       </p>
                     </TD>
                     <TD>
-                      <div className="space-y-1.5">
-                        <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
-                        <p className={cn("text-[11.5px]", blocked ? "font-medium text-red-600" : "text-ink-400")}>{blocked ? "Blocked by an exception" : ownerText(o)}</p>
-                      </div>
+                      <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
                     </TD>
                     <TD>
                       <PaymentBadge status={o.paymentStatus} />

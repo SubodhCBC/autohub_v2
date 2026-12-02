@@ -56,7 +56,7 @@ import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, t
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
-import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, statusOf, type ActionId } from "@/domain/workflow";
+import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, pendingApproval, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
 import { employeeIdOf, requestedOf, updatedOf, userName, vehicleName } from "@/domain/selectors";
@@ -413,10 +413,10 @@ function StepFieldsBody({ db, order: o, step, filledOnly, columns }: { db: Datab
     return raw;
   };
   return (
-    <div className={cn(columns ? "grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2" : "space-y-4")}>
+    <div className={cn(columns ? "grid grid-cols-1 gap-4 md:grid-cols-2" : "space-y-4")}>
       {groupFields(step.section, filledOnly ? step.fields.filter((f) => f.get(o).trim()) : step.fields, (f) => f.column.key).map((g) => (
         // No heading when the group is named like its card (Buyer › Buyer).
-        <SpecGroup key={g.title} title={g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
+        <SpecGroup key={g.title} card={columns} title={g.title === SECTION_LABEL[step.section] ? undefined : g.title}>
           {g.fields.map((f) => (
             <Spec
               dense
@@ -474,11 +474,11 @@ function recordGroups(record?: Record<string, string>) {
   })).filter((g) => g.fields.length);
 }
 
-function RecordBody({ groups }: { groups: ReturnType<typeof recordGroups> }) {
+function RecordBody({ groups, cards }: { groups: ReturnType<typeof recordGroups>; cards?: boolean }) {
   return (
-      <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className={cn("grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3", cards ? "gap-4" : "gap-x-8 gap-y-4")}>
         {groups.map((g) => (
-          <SpecGroup key={g.sec} title={SECTION_LABEL[g.sec]}>
+          <SpecGroup key={g.sec} card={cards} title={SECTION_LABEL[g.sec]}>
             {g.fields.map((f) => (
               <Spec dense key={f.label} label={f.label} value={f.value} />
             ))}
@@ -498,9 +498,9 @@ function RecordCard({ record }: { record?: Record<string, string> }) {
   );
 }
 
-function SpecGroup({ title, children }: { title?: string; children: ReactNode }) {
+function SpecGroup({ title, children, card }: { title?: string; children: ReactNode; card?: boolean }) {
   return (
-    <div className="min-w-0">
+    <div className={cn("min-w-0", card && "rounded-xl border border-slate-200 bg-white px-4 pt-3 pb-1 shadow-[0_1px_2px_rgb(16_24_40/0.04)]")}>
       {title && <p className="text-overline mb-1">{title}</p>}
       <dl className="divide-y divide-slate-100">{children}</dl>
     </div>
@@ -733,7 +733,7 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
 }
 
 /** Top card when an order is opened from a work-queue group: the group, the status and the order in brief. */
-function QueueOrderCard({ db, group, order: o, turn, mine, blocked, wide }: { db: Database; group: Pick<QueueGroup, "label">; order: Order; turn: string; mine: boolean; blocked: boolean; wide?: boolean }) {
+function QueueOrderCard({ db, group, order: o, turn, mine, blocked, wide, statusLabel }: { db: Database; group: Pick<QueueGroup, "label">; order: Order; turn: string; mine: boolean; blocked: boolean; wide?: boolean; statusLabel?: string }) {
   const facts: { label: string; value: ReactNode; sub?: ReactNode; mono?: boolean }[] = [
     { label: "Order", value: o.id, sub: o.source === "import" ? "File import" : "Manual entry" },
     { label: "Vehicle", value: vehicleName(o), sub: <span className="font-mono text-[11.5px] tracking-tight">{o.vehicle.vin}</span> },
@@ -754,7 +754,7 @@ function QueueOrderCard({ db, group, order: o, turn, mine, blocked, wide }: { db
       <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{group.label}</h2>
-          <StatusBadge order={o} />
+          <StatusBadge order={o} label={statusLabel} />
           <span
             className={cn(
               "rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset",
@@ -946,8 +946,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const [recordInput, setRecordInput] = useState<Record<string, string>>({});
   /** Generate PO ran (one click): its success screen. */
   const [poSent, setPoSent] = useState<FlowCopy | null>(null);
-  const [resolving, setResolving] = useState<OrderException | null>(null);
-  const [note, setNote] = useState("");
   // Price & PO › Pricing: the existing items are fixed (no role removes or renames them) — only each amount is
   // entered. New items can be added; until saved, an added item can still be taken out again.
   // Saved with "Save draft" or "Generate PO".
@@ -961,7 +959,10 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const canRaise = ACTIONS.raise_exception.roles.includes(user.role);
   const canEditDetails = work && can(user.role, "orders.edit") && o.stage !== "released";
   const threshold = db.settings.overrideThresholdPct;
-  const canEditCharges = work && ACTIONS.edit_charges.roles.includes(user.role) && !!ACTIONS.edit_charges.from?.includes(o.stage);
+  // Employee › Awaiting Checker: a highest-risk order waiting for the Checker's risk check. Pricing & PO
+  // stays closed until it passes — the page shows the order and the risk check instead.
+  const riskWait = work && user.role === "employee" && !!pendingApproval(db, o.id, "inspection");
+  const canEditCharges = work && !riskWait && ACTIONS.edit_charges.roles.includes(user.role) && !!ACTIONS.edit_charges.from?.includes(o.stage);
 
   const draftCharges = priceDraft.map((c) => ({ code: c.code, label: c.label.trim(), amount: Number(c.amount) || 0 }));
   /** Items already on the order (or the price list, for a new breakdown): fixed — amount only. */
@@ -999,7 +1000,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   // One lifecycle for every role (see ORDER_TABS); the status shows under the tab.
   const tabs = ORDER_TABS;
   const curTab = currentTab(tabs, o);
-  const selTab = pricingView ? Math.max(0, tabs.findIndex((t) => t.statuses.includes("pricing"))) : pick && pick.from === st.key ? pick.tab : curTab;
+  const selTab = pricingView ? Math.max(0, tabs.findIndex((t) => t.statuses.includes("pricing"))) : pick && pick.from === st.key ? pick.tab : riskWait ? 0 : curTab;
   // Which step's details to show (0 Order … 4 Release) for the selected tab.
   const sel = pricingView ? 1 : tabStep(tabs[selTab], o);
   const pickStep = (i: number) => setPick({ tab: i, from: st.key });
@@ -1017,7 +1018,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           ...(curTab >= releaseIdx && !db.approvals.some((a) => a.orderId === o.id && a.kind === "release") ? { [tabs.findIndex((t) => t.id === "clearance")]: "Not needed" } : {}),
         }
       : {};
-  const isCurrent = pricingView || selTab === curTab;
+  const isCurrent = pricingView || selTab === curTab || (riskWait && selTab === 0);
   const stepDone = selTab < curTab || o.stage === "released";
   // Whose turn it is on the current step: yours, or the team's that holds it.
   // Order changes and stock checks wait for the checker at any stage — while one is open it's
@@ -1030,7 +1031,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       : sideRequests.some((a) => a.kind === "stock_check")
         ? "Confirm the vehicle is in stock — or mark it not found with a note."
         : null;
-  const turnChip = sideTask ? "Your decision" : st.owner === user.role ? "Your step" : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
+  const turnChip = sideTask ? "Your decision" : riskWait ? `With ${ROLE_LABELS.checker}` : st.owner === user.role ? "Your step" : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
   // Where this role works on the order, when it has something to do now.
   const workHref = actions.some((a) => !a.blocked) ? (user.role === "checker" ? `/approvals/${o.id}` : can(user.role, "queue.view") ? `/queue/${o.id}` : undefined) : undefined;
   const openEx = exceptions.filter((e) => e.status === "open");
@@ -1102,13 +1103,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const flowCopy = (id: ActionId) =>
     stepCopy(id, o, { total: draftBreakdown.total, lines: draftBreakdown.lines.length, reason: input });
 
-  function resolve() {
-    if (resolving && run("resolve_exception", o.id, { exceptionId: resolving.id, reason: note.trim() }, "Exception resolved")) {
-      setResolving(null);
-      setNote("");
-    }
-  }
-
   const need = pending ? NEEDS_INPUT[pending.id] : undefined;
   // Opened from My work queue: the group the order sits in now (Price & PO, Awaiting payment…).
   // It follows the live status, so the card renames itself when the order moves on.
@@ -1124,6 +1118,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const fullView = user.role === "checker" && work;
   // Employee › Price & PO, Awaiting payment, Payment Completed, Awaiting Checker: only the step's
   // own buttons — no ⋯ menu. Raise exception only on Ready for release.
+  // Employee › Awaiting Checker: one dedicated panel — what the Checker has (risk check or release
+  // clearance), its status, the hold reason and blockers — instead of the step tabs' details and banners.
+  const checkerView = user.role === "employee" && workGroup?.id === "checker";
   const plainActions = user.role === "employee" && !!workGroup && ["po", "payment", "paid", "checker"].includes(workGroup.id);
   // Checker › Approved: nothing left to decide, so no Raise exception (and no ⋯ menu, below) either.
   const employeeCanRaise = user.role === "employee" ? workGroup?.id === "ready" : user.role === "checker" ? approvalGroup?.id !== "approved" : true;
@@ -1156,7 +1153,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       <div className={cn(queueGroup && (fullView ? "space-y-5" : "grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start"))}>
       {queueGroup ? (
         <div className={cn("space-y-5", !fullView && "lg:sticky lg:top-24")}>
-          <QueueOrderCard db={db} wide={fullView} group={queueGroup} order={o} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
+          <QueueOrderCard db={db} wide={fullView} group={queueGroup} order={o} statusLabel={riskWait ? "Risk check" : undefined} turn={decisionMine ? "Your decision" : turnChip} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
           {user.role === "checker" && <RequestCard wide={fullView} db={db} order={o} />}
         </div>
       ) : (
@@ -1188,9 +1185,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   isCurrent && o.stage !== "released" ? "bg-brand-600 text-white shadow-brand" : "bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset",
                 )}
               >
-                {STEP_ICON[sel]}
+                {checkerView ? <ShieldCheck /> : STEP_ICON[sel]}
               </span>
-              <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">{tabs[selTab].label}</h3>
+              <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">{checkerView ? "Awaiting Checker" : tabs[selTab].label}</h3>
               {stepDone ? (
                 <Badge variant="success" icon={<CircleCheck />}>
                   Done
@@ -1200,7 +1197,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               )}
             </header>
 
-            {isCurrent && !pricingView && (
+            {/* Payment is Finance's step: other roles see just the payment — no blocked / hold banners or exceptions. */}
+            {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && (
               <div className="space-y-3 px-5 pt-4 empty:hidden sm:px-7 [&>*]:mt-0">
               {/* Release gate / blockers */}
               {(releaseGate || blockers.length > 0) && o.stage !== "released" && (
@@ -1228,7 +1226,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               <StockCheckBanner db={db} order={o} />
               </div>
             )}
-            {isCurrent && !pricingView && exceptions.length > 0 && (
+            {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && exceptions.length > 0 && (
               <Sub title="Exceptions" icon={<TriangleAlert />} action={<Badge variant={openEx.length ? "danger" : "success"}>{openEx.length} open</Badge>}>
               <ul className="space-y-3">
                 {exceptions.map((e) => (
@@ -1241,7 +1239,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                       <Badge variant="neutral">Owner · {ROLE_LABELS[e.ownerRole]}</Badge>
                       {e.status === "resolved" ? <Badge variant="success">Resolved</Badge> : e.blocking && <Badge variant="danger">Blocking</Badge>}
                       {work && e.status === "open" && user.role === e.ownerRole && (
-                        <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setResolving(e)}>
+                        <Button size="sm" variant="secondary" className="ml-auto" onClick={() => router.push(`/exceptions/${e.id}`)}>
                           Resolve
                         </Button>
                       )}
@@ -1252,7 +1250,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </Sub>
             )}
 
-            {sel === 0 && (
+            {checkerView && <AwaitingCheckerPanel db={db} order={o} blockers={blockers} onEdit={canEditDetails ? () => router.push(`/orders/${o.id}/edit?back=queue`) : undefined} />}
+
+            {!checkerView && sel === 0 && (
               <div className="grid grid-cols-1 gap-4 bg-slate-50/50 p-4 sm:p-6 lg:grid-cols-3">
                 {/* Buyer · Vehicle · Shipping: the Create order fields, in the same steps and groups. */}
                 <OrderFieldsCards db={db} order={o} />
@@ -1285,7 +1285,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </div>
             )}
 
-            {sel === 1 && canEditCharges && (
+            {!checkerView && sel === 1 && canEditCharges && (
               <PriceBreakdownCard
                 items={priceDraft}
                 breakdown={draftBreakdown}
@@ -1299,7 +1299,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             )}
 
             {/* Read-only: the same card as Price & PO, showing what the PO was generated with. */}
-            {sel === 1 && !canEditCharges &&
+            {!checkerView && sel === 1 && !canEditCharges &&
               (o.charges.length === 0 && !o.billing?.po ? (
                 <Sub>
                   <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">The price breakdown is set in Pricing &amp; PO.</p>
@@ -1311,7 +1311,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 })()
               ))}
 
-            {sel === 2 &&
+            {!checkerView && sel === 2 &&
               (invoiceFlow ? (
                 <InvoiceSteps
                   order={o}
@@ -1328,15 +1328,27 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 </Sub>
               ))}
 
-            {tabId === "release_request" && <ShippingPanel db={db} order={o} user={user} work={work} run={run} />}
+            {!checkerView && tabId === "release_request" && <ShippingPanel db={db} order={o} user={user} work={work} run={run} />}
 
-            {sel === 3 && tabId === "clearance" && (
+            {!checkerView && sel === 3 && tabId === "clearance" && (
               <Sub>
                 <SpecGroup>
                   <Spec label="Payment" value={<PaymentBadge status={o.paymentStatus} />} />
                   {o.billing?.po && <Spec label="Purchase order" value={`${o.billing.po.number} · ${moneyExact(o.billing.po.amount)}`} mono />}
                   {o.invoice?.invoiceNo && <Spec label="Invoice" value={o.invoice.invoiceNo} mono />}
-                  <Spec label="Blocking exceptions" value={blockers.length ? <Badge variant="danger">{blockers.length} open</Badge> : <span className="text-sage-700">None</span>} />
+                  <Spec
+                    label="Blocking exceptions"
+                    value={
+                      blockers.length ? (
+                        <Link href={blockers.length === 1 ? `/exceptions/${blockers[0].id}` : "/exceptions"} className="inline-flex items-center gap-1.5 hover:opacity-80">
+                          <Badge variant="danger">{blockers.length} open</Badge>
+                          <span className="text-[12.5px] font-semibold text-brand-600">{blockers.length === 1 && user.role === blockers[0].ownerRole ? "Resolve" : "View"}</span>
+                        </Link>
+                      ) : (
+                        <span className="text-sage-700">None</span>
+                      )
+                    }
+                  />
                   <Spec
                     label="Release clearance"
                     value={
@@ -1359,7 +1371,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             )}
 
             {/* On hold: fix it right here — edit the details, then resubmit. */}
-            {tabId === "clearance" && o.stage === "clearance_hold" && work && (
+            {!checkerView && tabId === "clearance" && o.stage === "clearance_hold" && work && (
               <Sub
                 title="Fix and resubmit"
                 icon={<PencilLine />}
@@ -1375,13 +1387,14 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               </Sub>
             )}
 
-            {sel === 4 && (
+            {!checkerView && sel === 4 && (
               <Sub>
                 <ReleasePanel db={db} order={o} />
               </Sub>
             )}
             {/* The invoice steps carry their own buttons. */}
-            {work && isCurrent && !invoiceFlow && (
+            {/* Awaiting Checker: buttons only while it's back with you (clearance on hold → resubmit). */}
+            {work && isCurrent && !invoiceFlow && (!checkerView || o.stage === "clearance_hold") && (
               <footer className="flex flex-col gap-3 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
                 <p className="text-[13px] text-ink-600">
                   {sideTask ? (
@@ -1512,27 +1525,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         )}
       </ActionFlow>
 
-      <Modal
-        open={!!resolving}
-        onClose={() => setResolving(null)}
-        title="Resolve exception"
-        description={resolving?.reason}
-        icon={<CircleCheck />}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setResolving(null)}>
-              Cancel
-            </Button>
-            <Button onClick={resolve} disabled={!note.trim()}>
-              Resolve exception
-            </Button>
-          </>
-        }
-      >
-        <Field label="Resolution note" required hint="What was checked or corrected? Recorded in the audit trail.">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} />
-        </Field>
-      </Modal>
     </motion.div>
   );
 }
@@ -1923,7 +1915,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         ),
       body: <StepFieldsBody db={db} order={o} step={step} columns />,
     })),
-    ...(record.length ? [{ id: "record", tab: "order" as const, icon: <ScrollText />, title: "Added after creation", meta: `${record.reduce((n, g) => n + g.fields.length, 0)} fields`, body: <RecordBody groups={record} /> }] : []),
+    ...(record.length ? [{ id: "record", tab: "order" as const, icon: <ScrollText />, title: "Added after creation", meta: `${record.reduce((n, g) => n + g.fields.length, 0)} fields`, body: <RecordBody groups={record} cards /> }] : []),
     {
       id: "pricing",
       tab: "pricing",
@@ -1934,7 +1926,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         o.charges.length === 0 && !po ? (
           emptyNote("The price breakdown is set in Pricing & PO.")
         ) : (
-          <div className="-mx-5 -mt-1 -mb-4 sm:-mx-6 [&>div]:px-5 [&>div]:py-4 sm:[&>div]:px-6">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)] [&>div]:px-4 [&>div]:py-4 sm:[&>div]:px-5">
             <PriceBreakdownCard items={breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={breakdown} threshold={db.settings.overrideThresholdPct} />
           </div>
         ),
@@ -1947,7 +1939,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       meta: o.invoice?.invoiceNo ? `${o.invoice.invoiceNo} · ${moneyExact(o.invoice.total)}` : po ? "Invoice not generated yet" : undefined,
       tag: po || o.invoice ? <PaymentBadge status={o.paymentStatus} /> : undefined,
       body: (
-        <div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04)] sm:p-5">
           <PoPanel db={db} order={o} />
           <PaymentsList db={db} order={o} />
         </div>
@@ -1960,7 +1952,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       title: "Release request",
       meta: ship.length ? `${ship.length} shipping details` : undefined,
       body: ship.length ? (
-        <SpecGroup title="Shipping details">
+        <SpecGroup card title="Shipping details">
           {ship.map((f) => (
             <Spec dense key={f.key} label={f.label} value={shipLabel(f)} />
           ))}
@@ -1976,7 +1968,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       title: "Clearance",
       meta: release ? (release.status === "approved" ? "Approved" : release.status === "pending" ? "With the Checker" : "On hold") : undefined,
       body: (
-        <SpecGroup>
+        <SpecGroup card>
           <Spec dense label="Highest risk" value={o.highRisk ? "Yes" : "No"} />
           {o.riskInspection && <Spec dense label="Risk check" value={o.riskInspection.status === "passed" ? "Passed" : o.riskInspection.status === "failed" ? "Failed" : "With the Checker"} />}
           <Spec
@@ -1998,7 +1990,11 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         </SpecGroup>
       ),
     },
-    { id: "release", tab: "release", icon: <Truck />, title: "Release", meta: o.releasedAt ? `Released ${date(o.releasedAt)}` : undefined, body: <ReleasePanel db={db} order={o} /> },
+    { id: "release", tab: "release", icon: <Truck />, title: "Release", meta: o.releasedAt ? `Released ${date(o.releasedAt)}` : undefined, body: (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04)] sm:p-5">
+          <ReleasePanel db={db} order={o} />
+        </div>
+      ) },
   ];
 
   const stateFor = (s: AccSection): SectionState => (s.id === "requests" ? (pendingReq.length || openEx.length ? "current" : "done") : stateOf(s.tab));
@@ -2023,10 +2019,10 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
   const allOpen = openable.length > 0 && openable.every((s) => open.has(s.id));
 
   return (
-    <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-      <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+    <section aria-label="Order details" className="min-w-0">
+      <header className="mb-3 flex items-center justify-between gap-3 px-1">
         <h3 className="flex items-center gap-2 text-[14px] font-semibold text-ink-900">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200/80 ring-inset">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-white text-ink-600 ring-1 ring-slate-200/80 ring-inset">
             <Layers className="size-[15px]" />
           </span>
           Order details
@@ -2036,7 +2032,8 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
           {allOpen ? "Collapse all" : "Expand all"}
         </button>
       </header>
-      <ul className="divide-y divide-slate-100">
+      {/* One card per section, collapsible; the current stage is the outlined one. */}
+      <ul className="space-y-3">
         {sections.map((s) => {
           const state = stateFor(s);
           const locked = state === "upcoming";
@@ -2044,7 +2041,15 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
           const chip = STATE_CHIP[state];
           const owner = s.id === "requests" ? undefined : TAB_OWNER[s.tab];
           return (
-            <li key={s.id} className={cn("transition-colors", isOpen && "bg-slate-50/40")}>
+            <li
+              key={s.id}
+              className={cn(
+                cardSurface,
+                "overflow-hidden transition-[border-color,box-shadow] hover:translate-y-0",
+                state === "current" && "border-brand-200 shadow-[0_0_0_3px_rgb(229_39_26/0.05)]",
+                locked && "bg-slate-50/60 shadow-none",
+              )}
+            >
               <button
                 type="button"
                 disabled={locked}
@@ -2079,7 +2084,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
               <AnimatePresence initial={false}>
                 {isOpen && (
                   <motion.div key="body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease: "easeOut" }} className="overflow-hidden">
-                    <div className="px-5 pt-1 pb-4 sm:px-6 sm:pl-[68px]">{s.body}</div>
+                    <div className="border-t border-slate-100 bg-slate-50/50 p-4 sm:p-5">{s.body}</div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -2088,5 +2093,104 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         })}
       </ul>
     </section>
+  );
+}
+
+/**
+ * Employee › Awaiting Checker: what the Checker has on this order, and nothing else.
+ *   - Risk check (highest risk, before the PO): Pricing & PO opens once it passes.
+ *   - Release clearance (after the payment cleared): the Checker verifies the vehicle.
+ *   - Clearance on hold: back with you — the reason, the blockers, then fix and resubmit.
+ */
+function AwaitingCheckerPanel({ db, order: o, blockers, onEdit }: { db: Database; order: Order; blockers: OrderException[]; onEdit?: () => void }) {
+  const risk = pendingApproval(db, o.id, "inspection");
+  const release = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  const hold = o.stage === "clearance_hold" ? o.clearanceHold : undefined;
+  const request = risk ?? release;
+  const kind = risk ? "risk" : hold ? "hold" : "clearance";
+  const head = {
+    risk: { title: "Risk check · highest risk", text: "The Checker inspects the vehicle before the PO. Pricing & PO opens once it passes.", badge: <Badge variant="violet" dot pulse>With the Checker</Badge> },
+    clearance: { title: "Release clearance", text: "Payment is cleared. The Checker verifies the vehicle details before it can be released.", badge: <Badge variant="violet" dot pulse>With the Checker</Badge> },
+    hold: { title: "Clearance on hold", text: "The Checker sent it back to you. Fix what was flagged, resolve any blocker, then resubmit.", badge: <Badge variant="danger" dot>Back with you</Badge> },
+  }[kind];
+  const next =
+    kind === "risk"
+      ? ["Checker passes it → back to Price & PO to generate the PO", "Checker fails it → a blocking exception comes to you"]
+      : kind === "clearance"
+        ? ["Checker approves → Ready for release", "Checker puts it on hold → back to you with the reason"]
+        : ["Edit the order if needed and resolve the blockers", "Resubmit → back to the Checker for clearance"];
+  const cell = (label: string, value: ReactNode, sub?: ReactNode) => (
+    <div className="min-w-0 px-5 py-3.5 sm:px-6">
+      <dt className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">{label}</dt>
+      <dd className="mt-1 truncate text-[13px] font-semibold text-ink-900">{value}</dd>
+      {sub && <dd className="truncate text-[11.5px] text-ink-400">{sub}</dd>}
+    </div>
+  );
+
+  return (
+    <div className="divide-y divide-slate-100">
+      {/* What the Checker has */}
+      <div className="px-5 py-5 sm:px-7">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-[15px] font-semibold text-ink-900">{head.title}</p>
+          {head.badge}
+        </div>
+        <p className="mt-1 text-[13px] text-ink-600">{head.text}</p>
+        {hold && (
+          <div className="mt-4 rounded-xl border border-red-200 bg-red-50/60 px-4 py-3">
+            <p className="text-overline text-red-700">Hold reason</p>
+            <p className="mt-1 text-[13.5px] font-medium text-ink-900">{hold.reason}</p>
+            <p className="text-caption mt-0.5">
+              {userName(db, hold.by)} · {dateTime(hold.at)} · {relative(hold.at)}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* The request */}
+      <dl className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-slate-100">
+        {cell("Requested by", request ? userName(db, request.requestedBy) : "—", request ? employeeIdOf(db, request.requestedBy) || undefined : undefined)}
+        {cell("Requested at", request ? dateTime(request.requestedAt) : "—", request ? relative(request.requestedAt) : undefined)}
+        {cell("Payment", <PaymentBadge status={o.paymentStatus} />, o.invoice?.invoiceNo ?? (o.billing?.po ? o.billing.po.number : "No PO yet"))}
+        {cell("Blocking exceptions", blockers.length ? <span className="text-red-600">{blockers.length} open</span> : <span className="text-sage-700">None</span>)}
+      </dl>
+
+      {/* Blockers to resolve */}
+      {blockers.length > 0 && (
+        <ul className="space-y-2 px-5 py-4 sm:px-7">
+          {blockers.map((e) => (
+            <li key={e.id} className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50/40 px-3.5 py-2.5">
+              <ShieldAlert className="size-4 shrink-0 text-red-600" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-ink-900">{e.reason}</p>
+                <p className="text-[11.5px] text-ink-500">
+                  {EXCEPTION_TYPE_LABEL[e.type]} · {ROLE_LABELS[e.ownerRole]} · {relative(e.createdAt)}
+                </p>
+              </div>
+              <Link href={`/exceptions/${e.id}`} className={buttonClasses("secondary", "sm")}>
+                {e.ownerRole === "employee" ? "Resolve" : "View"}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* What happens next */}
+      <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+        <ol className="space-y-1.5">
+          {next.map((t, i) => (
+            <li key={t} className="flex items-center gap-2.5 text-[13px] text-ink-700">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-ink-600">{i + 1}</span>
+              {t}
+            </li>
+          ))}
+        </ol>
+        {hold && onEdit && (
+          <Button variant="secondary" leftIcon={<PencilLine />} onClick={onEdit} className="shrink-0">
+            Edit order details
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }

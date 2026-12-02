@@ -12,11 +12,30 @@ import type {
 } from "@/types/domain";
 
 /** The one order status, the same on every portal (see `statusOf`). */
-/** The order's status; `label` replaces the text (e.g. the viewer's queue stage) and keeps the status colour. */
+/**
+ * One colour per stage (the work-queue group names), so every order at the same stage looks the
+ * same whatever its exact status — e.g. all "Awaiting Checker" pills match.
+ */
+const STAGE_TONE: Record<string, BadgeVariant> = {
+  "Price & PO": "neutral",
+  "Generate invoice": "info",
+  "Awaiting payment": "warning",
+  "Payment Completed": "violet",
+  "Awaiting Checker": "info",
+  "Release clearance": "violet",
+  "Ready for release": "success",
+  Released: "success",
+};
+
+/**
+ * The order's status. With `label` (the viewer's queue stage) the pill shows the stage and takes
+ * the stage's colour; the exact status stays in the tooltip.
+ */
 export function StatusBadge({ order, label }: { order: Order; label?: string }) {
   const st = statusOf(order);
+  const tone = (label && STAGE_TONE[label]) || (st.tone as BadgeVariant);
   return (
-    <Badge variant={st.tone as BadgeVariant} dot title={label && label !== st.label ? `${st.label} — ${st.todo}` : st.todo}>
+    <Badge variant={tone} dot title={label && label !== st.label ? `${st.label} — ${st.todo}` : st.todo}>
       {label ?? st.label}
     </Badge>
   );

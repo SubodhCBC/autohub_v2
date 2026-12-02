@@ -355,7 +355,7 @@ export function runAction(
     /** record_payment */
     amount?: number;
     reference?: string;
-    /** record_payment: files attached as proof (details only). */
+    /** record_payment: files attached as proof; resolve_exception: supporting files (details only). */
     attachments?: PaymentAttachment[];
     /**
      * save_shipping / resubmit_release (employee: shipping), approve_release
@@ -643,7 +643,17 @@ export function runAction(
     }
     case "resolve_exception": {
       const ex = draft.exceptions.find((e) => e.id === payload.exceptionId);
-      if (ex) Object.assign(ex, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: payload.reason!.trim() });
+      // Files attached to the resolution are kept as the order's evidence and linked to the exception.
+      const files = (payload.attachments ?? []).map((f) => ({ id: uid("evd"), kind: "other" as const, fileName: f.fileName, sizeKb: f.sizeKb, ...(f.mime ? { mime: f.mime } : {}), at: now, by: actor.id }));
+      if (files.length) order.evidence = [...(order.evidence ?? []), ...files];
+      if (ex)
+        Object.assign(ex, {
+          status: "resolved",
+          resolvedAt: now,
+          resolvedBy: actor.id,
+          resolution: payload.reason!.trim(),
+          ...(files.length ? { evidenceIds: [...(ex.evidenceIds ?? []), ...files.map((f) => f.id)] } : {}),
+        });
       break;
     }
   }

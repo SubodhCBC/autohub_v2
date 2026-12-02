@@ -189,12 +189,7 @@ function GroupTable({ db, user, group: g, groups }: { db: Database; user: Sessio
                     {stageView && (
                       <TD>
                         {o ? (
-                          <div className="space-y-1">
-                            <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
-                            <p className={cn("text-[11.5px]", blockers > 0 ? "font-medium text-red-600" : yours ? "font-medium text-brand-700" : "text-ink-400")}>
-                              {blockers > 0 ? `${blockers} blocking exception${blockers === 1 ? "" : "s"}` : yours ? "Your decision" : "With the Checker"}
-                            </p>
-                          </div>
+                          <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
                         ) : (
                           <span className="text-ink-300">—</span>
                         )}

@@ -325,7 +325,7 @@ export function RiskInspectionBanner({ db, order }: { db: Database; order: Order
   if (r.status === "requested")
     return (
       <Banner tone="amber" icon={<ShieldAlert />} title="Highest risk — risk check requested" meta={`By ${userName(db, r.requestedBy)} · ${relative(r.requestedAt)}`}>
-        <p className="mt-1 text-[13px] text-ink-600">Waiting for the Checker&apos;s risk check. Set the price breakdown meanwhile — Generate PO unlocks once it passes.</p>
+        <p className="mt-1 text-[13px] text-ink-600">Waiting for the Checker&apos;s risk check. Pricing &amp; PO opens once it passes.</p>
       </Banner>
     );
   return (

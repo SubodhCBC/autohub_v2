@@ -479,7 +479,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           {(beforePo
             ? [
                 "A risk check (inspection) is sent to the Checker now — maker-checker.",
-                "The order moves to My work queue › Awaiting Checker — you can still set the price breakdown there.",
+                "The order moves to My work queue › Awaiting Checker — Pricing & PO opens once the risk check passes.",
                 "Generate PO stays locked until the Checker passes the inspection. If it fails, a blocking exception comes back to you.",
               ]
             : ["The PO is already with Finance, so no risk check is sent now.", "Once the payment clears, the order goes to the Checker for release clearance instead of straight to Ready for release."]

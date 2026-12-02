@@ -10,13 +10,13 @@ import Link from "@/components/layout/PortalLink";
 import { CircleCheck, Clock, Lock, Plus, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
+import { usePortalRouter } from "@/hooks/usePortal";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, Select, Textarea } from "@/components/ui/FormControls";
-import { Modal } from "@/components/ui/Modal";
+import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EXCEPTION_TYPE_LABEL, RoleBadge, SeverityBadge } from "@/components/domain/badges";
@@ -45,8 +45,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   const teamView = user.role !== "admin";
   const [type, setType] = useState<ExceptionType | "">("");
   const [q, setQ] = useState("");
-  const [resolving, setResolving] = useState<OrderException | null>(null);
-  const [note, setNote] = useState("");
+  const router = usePortalRouter();
 
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
   const [raising, setRaising] = useState(false);
@@ -80,15 +79,6 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   // The checker works on orders from Approvals (its decisions live there).
   const orderHref = (id: string) => (user.role === "checker" ? `/approvals/${id}` : `/orders/${id}`);
   const canResolve = (e: OrderException) => e.status === "open" && user.role === e.ownerRole;
-
-  function confirmResolve() {
-    if (!resolving) return;
-    const ok = run("resolve_exception", resolving.orderId, { exceptionId: resolving.id, reason: note.trim() }, "Exception resolved");
-    if (ok) {
-      setResolving(null);
-      setNote("");
-    }
-  }
 
   return (
     <>
@@ -168,7 +158,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
               {paged.items.map((e) => {
                 const o = orderOf(e.orderId);
                 return (
-                  <TR key={e.id} highlight={live.has(e.orderId)}>
+                  // The whole row opens the exception's page: full details, the note and a confirmation.
+                  <TR key={e.id} interactive highlight={live.has(e.orderId)} onClick={() => router.push(`/exceptions/${e.id}`)} className="group">
                     <TD className="max-w-[360px]">
                       <div className="flex items-start gap-3">
                         <span
@@ -189,7 +180,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       </div>
                     </TD>
                     <TD>
-                      <Link href={orderHref(e.orderId)} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
+                      <Link href={orderHref(e.orderId)} onClick={(ev) => ev.stopPropagation()} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
                         {e.orderId}
                       </Link>
                       <p className="text-caption">{o ? vehicleName(o) : ""}</p>
@@ -202,15 +193,13 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                     </TD>
                     <PeopleCells db={db} {...exceptionPeople(e)} />
                     <TD align="right">
-                      {canResolve(e) ? (
-                        <Button size="sm" variant="secondary" onClick={() => setResolving(e)}>
-                          Resolve
-                        </Button>
-                      ) : (
-                        <Link href={orderHref(e.orderId)} className="text-[13px] font-medium text-brand-600 hover:text-brand-700">
-                          View order
-                        </Link>
-                      )}
+                      <Link
+                        href={`/exceptions/${e.id}`}
+                        onClick={(ev) => ev.stopPropagation()}
+                        className={canResolve(e) ? buttonClasses("secondary", "sm") : "text-[13px] font-medium whitespace-nowrap text-brand-600 hover:text-brand-700"}
+                      >
+                        {canResolve(e) ? "Resolve" : "View"}
+                      </Link>
                     </TD>
                   </TR>
                 );
@@ -220,27 +209,6 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
         )}
       </TableCard>
 
-      <Modal
-        open={!!resolving}
-        onClose={() => setResolving(null)}
-        title="Resolve exception"
-        description={resolving ? `${resolving.orderId} · ${resolving.reason}` : undefined}
-        icon={<CircleCheck />}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setResolving(null)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmResolve} disabled={!note.trim()}>
-              Resolve exception
-            </Button>
-          </>
-        }
-      >
-        <Field label="Resolution note" required hint="Recorded in the audit trail with your name and the time.">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was checked or corrected?" />
-        </Field>
-      </Modal>
     </>
   );
 }

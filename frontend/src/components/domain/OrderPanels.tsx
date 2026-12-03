@@ -402,12 +402,24 @@ export function RiskInspectionBanner({ db, order }: { db: Database; order: Order
     return (
       <Banner tone="amber" icon={<ShieldAlert />} title="Highest risk — risk check requested" meta={`By ${userName(db, r.requestedBy)} · ${relative(r.requestedAt)}`}>
         <p className="mt-1 text-[13px] text-ink-600">Waiting for the Checker&apos;s risk check. Pricing &amp; PO opens once it passes.</p>
+        {r.requestNote && <RiskNote note={r.requestNote} />}
       </Banner>
     );
   return (
     <Banner tone={r.status === "passed" ? "sage" : "amber"} icon={<ShieldAlert />} title={r.status === "passed" ? "Highest risk — risk check passed" : "Highest risk — risk check failed"} meta={`Inspected by ${userName(db, r.checkedBy!)} · ${relative(r.checkedAt!)}`}>
-      {r.note && <p className="mt-1 text-[13px] text-ink-700">{r.note}</p>}
+      {r.requestNote && <RiskNote note={r.requestNote} />}
+      {r.note && <p className="mt-1 text-[13px] text-ink-700">Checker: {r.note}</p>}
     </Banner>
+  );
+}
+
+/** The employee's note to the Checker on why the order is highest risk. */
+export function RiskNote({ note, label = "Note to the Checker" }: { note: string; label?: string }) {
+  return (
+    <p className="mt-2 rounded-lg border-l-[3px] border-amber-300 bg-white/70 px-3 py-2 text-[13px] text-ink-700">
+      <span className="mb-0.5 block text-[10.5px] font-semibold tracking-[0.08em] text-amber-700 uppercase">{label}</span>
+      {note}
+    </p>
   );
 }
 

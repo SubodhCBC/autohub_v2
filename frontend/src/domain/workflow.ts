@@ -146,7 +146,7 @@ export function blockingExceptions(db: Database, orderId: string) {
 }
 
 /** Actions that must carry a written reason (kept in the audit trail). */
-const NEEDS_REASON: ActionId[] = ["hold_payment", "hold_release", "resolve_exception", "raise_exception", "reject_change", "confirm_stock_not_found", "fail_inspection"];
+const NEEDS_REASON: ActionId[] = ["hold_payment", "hold_release", "resolve_exception", "raise_exception", "reject_change", "confirm_stock_not_found", "fail_inspection", "mark_high_risk"];
 
 /* ------------------------------------------------------------ Order status */
 
@@ -307,9 +307,14 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
     if (order.paymentStatus !== "cleared") return "Payment isn't cleared.";
   }
   if ((action === "approve_release" || action === "resubmit_release") && pendingApproval(db, order.id, "order_change")) {
-    return "A pending order change must be decided first.";
+    // The edit (e.g. a corrected chassis number) is with the Checker; release/resubmit waits for that decision.
+    return action === "resubmit_release"
+      ? "Your order change is with the Checker for approval — resubmit once it's approved."
+      : "This order has a change waiting for your decision — approve or return it first.";
   }
-  if (action === "resubmit_release" && blocked) return "Fix the blocking exceptions first.";
+  // Resubmitting is the employee saying "fixed": their own blocking exceptions (what the Checker flagged)
+  // close with the resubmission. Anything owned by another team still has to be resolved first.
+  if (action === "resubmit_release" && blockingExceptions(db, order.id).some((e) => e.ownerRole !== "employee")) return "Fix the blocking exceptions first.";
   return null;
 }
 
@@ -548,6 +553,10 @@ export function runAction(
     case "resubmit_release": {
       const was = order.clearanceHold?.reason;
       fillRecord();
+      // What the Checker flagged is fixed — close the employee's blocking exceptions with the resubmission.
+      for (const ex of blockingExceptions(draft, orderId).filter((e) => e.ownerRole === "employee")) {
+        Object.assign(ex, { status: "resolved", resolvedAt: now, resolvedBy: actor.id, resolution: payload.reason?.trim() || "Fixed and resubmitted to the Checker" });
+      }
       order.clearanceHold = undefined;
       requestRelease();
       move("clearance");
@@ -613,15 +622,18 @@ export function runAction(
     }
     case "mark_high_risk": {
       if (order.highRisk) throw new WorkflowError("This order is already marked highest risk.");
+      // The employee's note to the Checker travels with the request (and the later release clearance).
+      const note = payload.reason!.trim();
       order.highRisk = true;
+      order.highRiskNote = note;
       order.updatedAt = now;
       if (order.stage === "draft" || order.stage === "pricing") {
-        order.riskInspection = { status: "requested", requestedBy: actor.id, requestedAt: now };
-        draft.approvals.unshift({ id: uid("apr"), orderId, kind: "inspection", requestedBy: actor.id, requestedAt: now, status: "pending" });
-        notify(draft, orderId, "Checker team", "in_app", `${order.id} marked highest risk — risk check (inspection) requested`);
-        detail = "Risk check (inspection) sent to the Checker · Generate PO waits for it";
+        order.riskInspection = { status: "requested", requestedBy: actor.id, requestedAt: now, requestNote: note };
+        draft.approvals.unshift({ id: uid("apr"), orderId, kind: "inspection", requestedBy: actor.id, requestedAt: now, status: "pending", requestNote: note });
+        notify(draft, orderId, "Checker team", "in_app", `${order.id} marked highest risk — ${note}`);
+        detail = `Risk check (inspection) sent to the Checker · Generate PO waits for it · Note: ${note}`;
       } else {
-        detail = "Goes to the Checker for release clearance once the payment clears";
+        detail = `Goes to the Checker for release clearance once the payment clears · Note: ${note}`;
       }
       break;
     }
@@ -679,7 +691,7 @@ export function runAction(
 export function routeAfterPayment(db: Database, order: Order, by: string, now: string): "clearance" | "cleared" {
   order.updatedAt = now;
   if (order.highRisk) {
-    db.approvals.unshift({ id: uid("apr"), orderId: order.id, kind: "release", requestedBy: by, requestedAt: now, status: "pending", requestNote: "Highest risk — sent automatically when the payment cleared" });
+    db.approvals.unshift({ id: uid("apr"), orderId: order.id, kind: "release", requestedBy: by, requestedAt: now, status: "pending", requestNote: order.highRiskNote ? `Highest risk — ${order.highRiskNote}` : "Highest risk — sent automatically when the payment cleared" });
     order.stage = "clearance";
     notify(db, order.id, "Checker team", "in_app", `${order.id} is waiting for release clearance (highest risk)`);
     return "clearance";

@@ -26,6 +26,7 @@ import { money } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 import { CreatedMeta } from "@/components/domain/CreatedMeta";
+import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 
 /**
  * Edit order — the same page as Create order (Buyer · Vehicle · Shipping, then
@@ -74,6 +75,14 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
   const { run } = useWorkspace();
   /** Review › Mark highest risk: the confirmation window. */
   const [confirmRisk, setConfirmRisk] = useState(false);
+  const [riskDraft, setRiskDraft] = useState("");
+  /** Sent: the request confirmation (what went to the Checker, with the note). */
+  const [riskSent, setRiskSent] = useState<{ note: string; checkNow: boolean } | null>(null);
+  // Clearance hold: after the fix is saved, confirm the resubmission, then show it went to the Checker.
+  const onHold = order.stage === "clearance_hold";
+  const holdReason = order.clearanceHold?.reason;
+  const [resubmit, setResubmit] = useState<{ changes: string[] } | null>(null);
+  const [resubmitted, setResubmitted] = useState(false);
   const canMarkRisk = !order.highRisk && !canRun(db, { id: user.id, role: user.role }, "mark_high_risk", order);
   const beforePo = order.stage === "draft" || order.stage === "pricing";
   // Opened from a queue step (e.g. Clearance on hold): go back there, where Resubmit is.
@@ -153,6 +162,12 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
     try {
       // Only the fields on this page are sent; everything else on the order stays as it is.
       const { applied, pending } = saveOrderEdits({ id: user.id, role: user.role }, order.id, Object.fromEntries(changed.map((f) => [f.key, values[f.key]])));
+      // On clearance hold: the hold reason is fixed — ask to send it straight back to the Checker.
+      if (onHold) {
+        setSaving(false);
+        setResubmit({ changes: changed.map((f) => f.label) });
+        return;
+      }
       toast.success(
         pending ? "Sent for approval" : "Order updated",
         [applied && `${applied} change${applied > 1 ? "s" : ""} saved`, pending && `${pending} high-risk change${pending > 1 ? "s" : ""} waiting for a checker`].filter(Boolean).join(" · "),
@@ -404,7 +419,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                     const list = groupFields(s.section, s.fields, (f) => f.column.key).flatMap((g) => g.fields).filter(isChanged);
                     if (!list.length) return null;
                     return (
-                      <div key={s.section} className={cn("rounded-xl border bg-slate-50/50 p-4", stepErrors(i) ? "border-red-200" : "border-slate-200")}>
+                      <div key={s.section} className={cn("rounded-xl border bg-white p-4", stepErrors(i) ? "border-red-200" : "border-slate-200")}>
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900">
                             <span className="text-ink-400 [&_svg]:size-4">{SECTION_ICON[s.section]}</span>
@@ -465,7 +480,12 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               </Button>
               {/* Review only, like Create order: send a risk check to the Checker (asks to confirm first). */}
               {step === REVIEW && canMarkRisk && (
-                <Button variant="secondary" leftIcon={<ShieldAlert />} onClick={() => setConfirmRisk(true)} className="text-amber-700 hover:text-amber-800">
+                <Button variant="secondary" leftIcon={<ShieldAlert />} onClick={() => {
+                  setRiskDraft("");
+                  setConfirmRisk(true);
+                }}
+                className="text-amber-700 hover:text-amber-800"
+              >
                   Mark highest risk
                 </Button>
               )}
@@ -499,14 +519,13 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
             </Button>
             <Button
               leftIcon={<ShieldAlert />}
+              disabled={!riskDraft.trim()}
               onClick={() => {
-                if (!run("mark_high_risk", order.id, undefined, "Marked highest risk")) return;
+                const note = riskDraft.trim();
+                if (!run("mark_high_risk", order.id, { reason: note })) return;
                 setConfirmRisk(false);
-                // Before the PO the risk check is now with the Checker: straight to My work queue › Awaiting Checker.
-                if (beforePo) {
-                  setEdits({});
-                  router.push("/queue?group=checker");
-                }
+                // Request confirmation; before the PO it's now with the Checker (Awaiting Checker / Pending approvals).
+                setRiskSent({ note, checkNow: beforePo });
               }}
             >
               Mark highest risk
@@ -533,7 +552,76 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
             This applies at once — separately from the field changes on this page — and is kept in the audit trail.
           </li>
         </ul>
+        <div className="mt-5">
+        <Field label="Note for the Checker" required hint="Why is this order highest risk? The Checker sees this with the request.">
+          <Textarea
+            rows={3}
+            value={riskDraft}
+            onChange={(e) => setRiskDraft(e.target.value)}
+            placeholder="e.g. Chassis number was re-stamped — please inspect before the PO"
+            autoFocus
+          />
+        </Field>
+        </div>
       </Modal>
+      {/* Marked highest risk: the request confirmation */}
+      <SuccessDialog
+        open={!!riskSent}
+        onClose={() => {
+          const checkNow = riskSent?.checkNow;
+          setRiskSent(null);
+          if (checkNow) {
+            setEdits({});
+            router.push("/queue?group=checker");
+          }
+        }}
+        title={riskSent?.checkNow ? "Risk check sent to the Checker" : "Marked highest risk"}
+        body={
+          riskSent?.checkNow
+            ? `${order.id} is in My work queue › Awaiting Checker. Pricing & PO opens once the Checker approves it.`
+            : `${order.id} goes to the Checker for release clearance once the payment clears.`
+        }
+        chip={order.id}
+        facts={[
+          { label: "Vehicle", value: vehicleName(order) },
+          { label: "With", value: riskSent?.checkNow ? "Checker team · Pending approvals" : "Checker team · after payment" },
+          ...(riskSent?.note ? [{ label: "Note to the Checker", value: riskSent.note }] : []),
+        ]}
+      />
+      {/* Clearance hold fixed: send it back to the Checker */}
+      <ConfirmDialog
+        open={!!resubmit && !resubmitted}
+        onClose={() => {
+          setResubmit(null);
+          toast.success("Fix saved", "The order stays on hold until you resubmit it.");
+          leave();
+        }}
+        onYes={() => {
+          const ok = run("resubmit_release", order.id, { reason: resubmit?.changes.length ? `Fixed: ${resubmit.changes.join(", ")}` : undefined });
+          if (ok) setResubmitted(true);
+        }}
+        icon={<ShieldCheck />}
+        title="Resubmit for clearance?"
+        body="Your fix is saved. Send the order back to the Checker for release clearance now?"
+        to="Checker team"
+        facts={[
+          { label: "Order", value: `${order.id} · ${vehicleName(order)}` },
+          ...(holdReason ? [{ label: "Hold reason", value: holdReason }] : []),
+          ...(resubmit?.changes.length ? [{ label: "What you changed", value: resubmit.changes.join(", ") }] : []),
+        ]}
+        yesLabel="Resubmit to Checker"
+      />
+      <SuccessDialog
+        open={resubmitted}
+        onClose={leave}
+        title="Sent to the Checker"
+        body={`${order.id} is back with the Checker for release clearance.`}
+        chip={order.id}
+        facts={[
+          { label: "Status", value: "Under clearance" },
+          { label: "With", value: "Checker team" },
+        ]}
+      />
     </>
   );
 }

@@ -51,6 +51,8 @@ export type NewOrderInput = {
   requestStockCheck?: boolean;
   /** Marked "highest risk": the Checker inspects the order (maker-checker) before Generate PO. */
   highRisk?: boolean;
+  /** The employee's note to the Checker on why it's highest risk. */
+  highRiskNote?: string;
 };
 
 /** Field paths that carry provenance on an order. */
@@ -125,11 +127,13 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
   );
 
   if (input.highRisk) {
+    const note = input.highRiskNote?.trim() || undefined;
     order.highRisk = true;
-    order.riskInspection = { status: "requested", requestedBy: actor.id, requestedAt: now };
-    draft.approvals.unshift({ id: `apr_${crypto.randomUUID().slice(0, 8)}`, orderId: id, kind: "inspection", requestedBy: actor.id, requestedAt: now, status: "pending" });
-    audit(draft, actor, "Marked highest risk", "Risk check (inspection) requested from the Checker — Generate PO waits for it", id);
-    notify(draft, id, "Checker team", "in_app", `${id} — highest risk, risk check requested`);
+    order.highRiskNote = note;
+    order.riskInspection = { status: "requested", requestedBy: actor.id, requestedAt: now, requestNote: note };
+    draft.approvals.unshift({ id: `apr_${crypto.randomUUID().slice(0, 8)}`, orderId: id, kind: "inspection", requestedBy: actor.id, requestedAt: now, status: "pending", requestNote: note });
+    audit(draft, actor, "Marked highest risk", `Risk check (inspection) requested from the Checker — Generate PO waits for it${note ? ` · Note: ${note}` : ""}`, id);
+    notify(draft, id, "Checker team", "in_app", `${id} — highest risk, risk check requested${note ? ` — ${note}` : ""}`);
   }
 
   if (input.requestStockCheck) {
@@ -349,8 +353,11 @@ export function editOrder(db: Database, actor: Actor, orderId: string, values: R
   const changes: (FieldChange & { highRisk?: boolean })[] = EDITABLE_FIELDS.filter((f) => values[f.key] !== undefined && values[f.key].trim() !== f.get(order))
     .map((f) => ({ field: f.key, label: f.label, before: fmt(f, f.get(order)), after: values[f.key].trim(), highRisk: f.highRisk }));
   const now = new Date().toISOString();
-  const direct = changes.filter((c) => !c.highRisk).map(({ field, label, before, after }) => ({ field, label, before, after }));
-  const review = changes.filter((c) => c.highRisk).map(({ field, label, before, after }) => ({ field, label, before, after }));
+  // On clearance hold the fix goes straight back to the Checker with the resubmission, so high-risk
+  // changes apply now instead of waiting in a separate order-change approval.
+  const onHold = order.stage === "clearance_hold";
+  const direct = changes.filter((c) => !c.highRisk || onHold).map(({ field, label, before, after }) => ({ field, label, before, after }));
+  const review = changes.filter((c) => c.highRisk && !onHold).map(({ field, label, before, after }) => ({ field, label, before, after }));
 
   if (review.length && pendingApproval(draft, orderId, "order_change")) {
     throw new WorkflowError("A change to this order is already waiting for approval.");

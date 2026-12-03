@@ -10,7 +10,7 @@
  */
 import type { Role } from "@/types/auth";
 import type { Approval, Database, Order } from "@/types/domain";
-import { blockingExceptions, pendingApproval, STATUS, statusOf, type StatusKey } from "./workflow";
+import { blockingExceptions, STATUS, statusOf, type StatusKey } from "./workflow";
 
 export type QueueGroup = {
   id: string;
@@ -124,25 +124,65 @@ export function ordersPageTabs(role: Role): OrdersPageTab[] | null {
   return null;
 }
 
+/**
+ * Orders "with the Checker" — the one list behind both the Employee's "Awaiting Checker" and the
+ * Checker's "Pending approvals", so the two always show the same number:
+ *  - every order with an open Checker request (risk check, release clearance, stock check, order change);
+ *  - every order the Checker put on hold, waiting for the Employee to fix and resubmit it.
+ * Each order counts once.
+ */
+export function withCheckerIds(db: Database): Set<string> {
+  const ids = new Set<string>();
+  for (const a of db.approvals) if (a.status === "pending") ids.add(a.orderId);
+  for (const o of db.orders) if (o.stage === "clearance_hold") ids.add(o.id);
+  return ids;
+}
+
+/** An order the Checker put on hold — back with the Employee, waiting to be resubmitted. */
+export const onCheckerHold = (o: Order) => o.stage === "clearance_hold";
+
+/**
+ * The Checker's Pending approvals: one request per order in `withCheckerIds` — the open request
+ * (oldest first if there are several), or for a held order its release request that was put on hold.
+ */
+export function checkerPendingRequests(db: Database): Approval[] {
+  const out: Approval[] = [];
+  for (const id of withCheckerIds(db)) {
+    const mine = db.approvals.filter((a) => a.orderId === id);
+    const open = mine.filter((a) => a.status === "pending").sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))[0];
+    const held = mine.filter((a) => a.kind === "release").sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
+    const pick = open ?? held;
+    if (pick) out.push(pick);
+  }
+  // Waiting for a decision first (oldest first), then the held ones.
+  return out.sort((a, b) => {
+    const pa = a.status === "pending", pb = b.status === "pending";
+    if (pa !== pb) return pa ? -1 : 1;
+    return a.requestedAt.localeCompare(b.requestedAt);
+  });
+}
+
 export function queueFor(db: Database, role: Role): QueueGroup[] {
   const byStatus = new Map<StatusKey, Order[]>();
   for (const o of db.orders) {
     const k = statusOf(o).key;
     byStatus.set(k, [...(byStatus.get(k) ?? []), o]);
   }
-  // Employee: an order marked highest risk waits in Awaiting Checker while the Checker's risk check
-  // is open — not in Price & PO — and comes back to Price & PO once the Checker passes it.
-  const riskCheck = (o: Order) => role === "employee" && !!pendingApproval(db, o.id, "inspection");
+  // Employee › Awaiting Checker is exactly the orders "with the Checker" (withCheckerIds) — the same list
+  // as the Checker's Pending approvals. An order waiting on a Checker request before its PO (risk check,
+  // stock check) sits there, not in Price & PO, and comes back to Price & PO once the Checker answers.
+  const withChecker = role === "employee" ? withCheckerIds(db) : new Set<string>();
+  const waitingOnChecker = (o: Order) => withChecker.has(o.id) && !onCheckerHold(o);
   return (GROUPS[role] ?? []).map((g) => {
     const base = g.statuses.flatMap((s) => byStatus.get(s) ?? []).filter((o) => !g.cleanOnly || blockingExceptions(db, o.id).length === 0);
     const orders =
       g.id === "po" && role === "employee"
-        ? base.filter((o) => !riskCheck(o))
+        ? base.filter((o) => !withChecker.has(o.id))
         : g.id === "checker" && role === "employee"
-          ? [...db.orders.filter((o) => riskCheck(o) && blockingExceptions(db, o.id).length === 0), ...base]
+          ? db.orders.filter((o) => withChecker.has(o.id))
           : base;
-    // Waiting for the Checker's risk check isn't the employee's turn.
-    return { ...g, orders, actionable: orders.filter((o) => STATUS[statusOf(o).key].owner === role && !riskCheck(o)) };
+    // Waiting on a Checker request isn't the employee's turn; a held order (back with you) is.
+    return { ...g, orders, actionable: orders.filter((o) => (g.id === "checker" && role === "employee" ? onCheckerHold(o) : STATUS[statusOf(o).key].owner === role && !waitingOnChecker(o))) };
   });
 }
 
@@ -187,7 +227,7 @@ export type ApprovalGroup = {
 
 const APPROVAL_GROUPS: { id: ApprovalGroupId; label: string; title: string; hint: string; match: (a: Approval) => boolean }[] = [
   { id: "all", label: "All", title: "All approvals", hint: "Every request — release clearance, order changes, stock checks and highest-risk risk checks", match: () => true },
-  { id: "pending", label: "Pending approvals", title: "Pending approvals", hint: "Waiting for your decision — open a request to approve it, put it on hold with a reason, or raise an exception", match: (a) => a.status === "pending" },
+  { id: "pending", label: "Pending approvals", title: "Pending approvals", hint: "Requests with you — waiting for your decision, or on hold until the employee resubmits", match: (a) => a.status === "pending" },
   { id: "approved", label: "Approved", title: "Approved", hint: "Signed off — cleared vehicles go back to the employee for release", match: (a) => a.status === "approved" },
   // Admin only: requests the Checker returned, put on hold or failed.
   { id: "declined", label: "Not approved", title: "Not approved", hint: "Returned, put on hold or failed by the Checker", match: (a) => a.status === "rejected" },
@@ -201,7 +241,8 @@ export function approvalGroups(db: Database): ApprovalGroup[] {
     return pa ? a.requestedAt.localeCompare(b.requestedAt) : (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt);
   });
   return APPROVAL_GROUPS.map(({ match, ...g }) => {
-    const approvals = sorted.filter(match);
+    // Pending approvals: one request per order with the Checker — the same list as Employee › Awaiting Checker.
+    const approvals = g.id === "pending" ? checkerPendingRequests(db) : sorted.filter(match);
     return { ...g, approvals, pending: approvals.filter((a) => a.status === "pending").length };
   });
 }
@@ -211,7 +252,7 @@ export function approvalGroupOf(db: Database, orderId: string): ApprovalGroup | 
   const groups = approvalGroups(db);
   const mine = db.approvals.filter((a) => a.orderId === orderId);
   if (!mine.length) return undefined;
-  if (mine.some((a) => a.status === "pending")) return groups.find((g) => g.id === "pending");
+  if (withCheckerIds(db).has(orderId)) return groups.find((g) => g.id === "pending");
   const latest = [...mine].sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
   // Returned / on hold / failed: in no Checker group (the Checker sees Pending approvals and Approved only).
   return latest.status === "approved" ? groups.find((g) => g.id === "approved") : undefined;

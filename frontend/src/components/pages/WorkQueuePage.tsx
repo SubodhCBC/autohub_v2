@@ -165,6 +165,11 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                         <div>
                           <p className="font-medium text-ink-800">{vehicleName(o)}</p>
                           <p className="font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>
+                          {g.id === "checker" && o.riskInspection?.status === "requested" && o.riskInspection.requestNote && (
+                            <p className="mt-0.5 max-w-[260px] truncate text-[12px] whitespace-nowrap text-amber-700 italic" title={o.riskInspection.requestNote}>
+                              “{o.riskInspection.requestNote}”
+                            </p>
+                          )}
                         </div>
                       </div>
                     </TD>

@@ -185,6 +185,8 @@ export type Order = {
   stock?: StockCheck;
   /** Marked "highest risk" at Create order: the Checker inspects it (maker-checker) before Generate PO. */
   highRisk?: boolean;
+  /** Why it was marked highest risk — the employee's note to the Checker (shown on every page that shows the request). */
+  highRiskNote?: string;
   /** The Checker's inspection of a highest-risk order. */
   riskInspection?: RiskInspection;
 };
@@ -236,7 +238,7 @@ export type ExceptionStage = "create" | "po" | "invoice" | "payment" | "paid" | 
 export type ApprovalKind = "release" | "order_change" | "stock_check" | "inspection";
 
 /** Inspection of an order marked highest risk; the checker records the inspection fields and passes or fails it. */
-export type RiskInspection = { status: "requested" | "passed" | "failed"; requestedBy: ID; requestedAt: ISODate; checkedBy?: ID; checkedAt?: ISODate; note?: string };
+export type RiskInspection = { status: "requested" | "passed" | "failed"; requestedBy: ID; requestedAt: ISODate; checkedBy?: ID; checkedAt?: ISODate; note?: string; /** The employee's note to the Checker when marking it highest risk. */ requestNote?: string };
 
 /** Stock check the employee asks for at Create order; the checker answers Found / Not found. */
 export type StockCheck = { status: "requested" | "found" | "not_found"; requestedBy: ID; requestedAt: ISODate; checkedBy?: ID; checkedAt?: ISODate; note?: string };

@@ -18,7 +18,7 @@ import { statusOf, type StatusKey } from "./workflow";
 export const STAGE_LABEL: Record<ExceptionStage, string> = {
   create: "Create order",
   po: "Price & PO",
-  invoice: "Awaiting invoice",
+  invoice: "Generate invoice",
   payment: "Awaiting payment",
   paid: "Payment Completed",
   checker: "Awaiting Checker",

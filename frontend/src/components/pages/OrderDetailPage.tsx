@@ -1988,6 +1988,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         <SpecGroup card>
           <Spec dense label="Highest risk" value={o.highRisk ? "Yes" : "No"} />
           {o.riskInspection && <Spec dense label="Risk check" value={o.riskInspection.status === "passed" ? "Passed" : o.riskInspection.status === "failed" ? "Failed" : "With the Checker"} />}
+          {o.highRiskNote && <Spec dense label="Highest-risk note" value={o.highRiskNote} />}
           <Spec
             dense
             label="Release clearance"
@@ -2337,9 +2338,11 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
   const added = recordGroups(recordWithoutInspection);
   const nowAt = ORDER_TABS[currentTab(ORDER_TABS, o)].label;
   const approved = a.status === "approved";
+  // Put on hold: back with the employee, waiting to be fixed and resubmitted (still in Pending approvals).
+  const onHold = !approved && o.stage === "clearance_hold";
   const decisionBadge = (
-    <Badge variant={approved ? "success" : "danger"} dot>
-      {approved ? "Approved" : "Not approved"}
+    <Badge variant={approved ? "success" : onHold ? "warning" : "danger"} dot>
+      {approved ? "Approved" : onHold ? "On hold · waiting for resubmit" : "Not approved"}
     </Badge>
   );
   const reason = kind === "inspection" ? (a.requestNote ?? "Marked highest risk — needs your approval before the PO is generated") : requestReason(a, o);
@@ -2378,7 +2381,12 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
               </span>
               <span className="rounded-md bg-slate-100 px-1.5 py-px font-mono text-[11.5px] font-semibold text-ink-600">{o.vehicle.vin}</span>
             </p>
-            <p className="mt-3 rounded-lg border-l-[3px] border-slate-300 bg-slate-50 px-3 py-2 text-[13px] text-ink-700">{reason}</p>
+            <p className="mt-3 rounded-lg border-l-[3px] border-slate-300 bg-slate-50 px-3 py-2 text-[13px] text-ink-700">
+              {kind === "inspection" && a.requestNote && (
+                <span className="mb-0.5 block text-[10.5px] font-semibold tracking-[0.08em] text-ink-400 uppercase">Note from {userName(db, a.requestedBy)}</span>
+              )}
+              {reason}
+            </p>
           </div>
         </div>
 
@@ -2513,7 +2521,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
                 </span>
                 <div className="min-w-0">
                   <p className={cn("text-[14px] font-semibold", approved ? "text-sage-800" : "text-red-700")}>
-                    {approved ? (kind === "inspection" ? "High Risk approved" : "Release approved") : "Not approved"}
+                    {approved ? (kind === "inspection" ? "High Risk approved" : "Release approved") : onHold ? "On hold — back with the employee" : "Not approved"}
                   </p>
                   <p className="text-caption mt-0.5">
                     {a.decidedBy ? (a.decidedBy === user.id ? "By you" : `By ${userName(db, a.decidedBy)}`) : ""}

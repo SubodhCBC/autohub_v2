@@ -14,7 +14,7 @@ import type { SessionUser } from "@/types/auth";
 import { Logo } from "./Logo";
 import { useSidebar } from "./SidebarContext";
 import { UserMenu } from "./UserMenu";
-import { approvalGroupOf, checkerApprovalGroups, queueCount, queueFor, type ApprovalGroupId } from "@/domain/queue";
+import { approvalGroupOf, checkerApprovalGroups, queueCount, queueFor, withCheckerIds, type ApprovalGroupId } from "@/domain/queue";
 import { myOpenExceptions } from "@/domain/selectors";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 
@@ -45,7 +45,8 @@ function badgeCount(db: Database | null, key: BadgeKey | undefined, role?: Role)
       // Same list as the Exceptions page's first tab.
       return role ? myOpenExceptions(db, role).length : 0;
     case "approvals":
-      return db.approvals.filter((a) => a.status === "pending").length;
+      // Orders with the Checker — the same number as Pending approvals and Employee › Awaiting Checker.
+      return withCheckerIds(db).size;
     case "queue":
       return role ? queueCount(db, role) : 0;
   }
@@ -320,13 +321,16 @@ function ApprovalsNavSection({ db, label, onNavigate }: { db: Database; label: s
   const pathname = stripPortal(usePathname());
   const current = useSearchParams().get("group");
   const groups = checkerApprovalGroups(db);
-  const pending = groups.find((g) => g.id === "pending")?.pending ?? 0;
+  const pendingGroup = groups.find((g) => g.id === "pending");
+  // Red while anything waits for a decision; the folded total is the whole Pending list (incl. on hold).
+  const pending = pendingGroup?.pending ?? 0;
+  const pendingTotal = pendingGroup?.approvals.length ?? 0;
   const holdsCurrent = pathname === "/approvals" || pathname.startsWith("/approvals/");
   // On a request opened from Approvals (/approvals/AH-…), the group holding it now stays lit.
   const orderId = pathname.startsWith("/approvals/") ? pathname.slice("/approvals/".length) : null;
   const holding = orderId ? approvalGroupOf(db, orderId)?.id : undefined;
   return (
-    <FoldingNavSection label={label} holdsCurrent={holdsCurrent} total={pending} hot={pending > 0}>
+    <FoldingNavSection label={label} holdsCurrent={holdsCurrent} total={pendingTotal} hot={pending > 0}>
       {groups.map((g) => (
         <SectionLink
           key={g.id}

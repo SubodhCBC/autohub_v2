@@ -19,7 +19,7 @@ import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
 import { restateExceptions, stampExceptions } from "@/domain/exceptionContext";
-import { ACTIONS, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
+import { ACTIONS, applyChanges, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
@@ -119,6 +119,16 @@ function upgrade(db: Database): boolean {
     inv.balance = inv.total;
     o.paymentStatus = "awaiting";
     db.audit.unshift({ id: `evt_nopart_${o.id}`, at: new Date().toISOString(), actorId: "system", actorRole: "system", orderId: o.id, action: ACTIONS.record_payment.label, detail: "Part payment removed — payments are taken in full, in one go" });
+    changed = true;
+  }
+  // Orders on clearance hold: fixes go back to the Checker with the resubmission, so an order change
+  // waiting on a held order (from before that rule) is applied now — noted in the audit trail.
+  for (const o of db.orders.filter((x) => x.stage === "clearance_hold")) {
+    const req = db.approvals.find((a) => a.orderId === o.id && a.kind === "order_change" && a.status === "pending");
+    if (!req) continue;
+    const now = new Date().toISOString();
+    applyChanges(db, o, req.changes ?? [], { id: req.requestedBy, role: "employee" }, now);
+    Object.assign(req, { status: "approved", decidedAt: now, reason: "Applied — the order was on hold; the Checker reviews it on resubmission" });
     changed = true;
   }
   // Exceptions not tied to a Create order field are restated on the field they concern.

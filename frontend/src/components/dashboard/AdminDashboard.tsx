@@ -21,7 +21,6 @@ import {
   TriangleAlert,
   Truck,
   Wallet,
-  ReceiptText,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
@@ -48,10 +47,9 @@ const PAY = [
   { key: "cleared", label: "Payment cleared", color: "#12b76a", icon: CircleCheck },
   { key: "completed", label: "Payment Completed", color: "#0ea5e9", icon: BadgeCheck },
   { key: "awaiting", label: "Awaiting payment", color: "#f59e0b", icon: Clock },
-  { key: "invoice", label: "Awaiting invoice", color: "#94a3b8", icon: ReceiptText },
 ] as const;
 
-/** Orders with a PO, not yet released, split by payment state. */
+/** Invoiced orders, not yet released, split by payment state — the same names and counts as the queues. */
 function PaymentPosition({ db }: { db: Database }) {
   const pos = paymentPosition(db);
   // No separate "on hold" row: a held balance is still owed, so it counts as awaiting payment here.

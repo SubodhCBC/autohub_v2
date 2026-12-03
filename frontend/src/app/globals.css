@@ -337,21 +337,22 @@
 
 /* Table rows cascade in when a table mounts or a page / filter brings new rows. */
 @keyframes row-in {
-  from { opacity: 0; translate: 0 6px; }
+  from { opacity: 0; translate: 0 10px; }
   to { opacity: 1; translate: 0 0; }
 }
 .data-table > tbody > tr {
-  animation: row-in 380ms var(--ease-spring) both;
+  animation: row-in 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: 120ms;
 }
-.data-table > tbody > tr:nth-child(2) { animation-delay: 25ms; }
-.data-table > tbody > tr:nth-child(3) { animation-delay: 50ms; }
-.data-table > tbody > tr:nth-child(4) { animation-delay: 75ms; }
-.data-table > tbody > tr:nth-child(5) { animation-delay: 100ms; }
-.data-table > tbody > tr:nth-child(6) { animation-delay: 125ms; }
-.data-table > tbody > tr:nth-child(7) { animation-delay: 150ms; }
-.data-table > tbody > tr:nth-child(8) { animation-delay: 175ms; }
-.data-table > tbody > tr:nth-child(9) { animation-delay: 200ms; }
-.data-table > tbody > tr:nth-child(n + 10) { animation-delay: 220ms; }
+.data-table > tbody > tr:nth-child(2) { animation-delay: 165ms; }
+.data-table > tbody > tr:nth-child(3) { animation-delay: 210ms; }
+.data-table > tbody > tr:nth-child(4) { animation-delay: 255ms; }
+.data-table > tbody > tr:nth-child(5) { animation-delay: 300ms; }
+.data-table > tbody > tr:nth-child(6) { animation-delay: 345ms; }
+.data-table > tbody > tr:nth-child(7) { animation-delay: 390ms; }
+.data-table > tbody > tr:nth-child(8) { animation-delay: 435ms; }
+.data-table > tbody > tr:nth-child(9) { animation-delay: 480ms; }
+.data-table > tbody > tr:nth-child(n + 10) { animation-delay: 520ms; }
 
 /* Accessibility: honour the OS "reduce motion" setting for every CSS animation and
    transition (framer animations are handled by <MotionProvider reducedMotion="user">). */

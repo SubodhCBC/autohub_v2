@@ -39,7 +39,8 @@ export function TR({ interactive, selected, highlight, className, ...props }: TR
   return (
     <tr
       className={cn(
-        "transition-[background-color,box-shadow] duration-200 hover:bg-slate-50/60",
+        // Hover eases in and out (no on/off flicker): tint and the brand edge glide together.
+        "transition-[background-color,box-shadow] duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:bg-slate-50/60",
         interactive && "cursor-pointer hover:bg-brand-50/40 hover:shadow-[inset_3px_0_0_var(--color-brand-500)]",
         selected && "bg-brand-50/50",
         highlight && liveRowHighlight,

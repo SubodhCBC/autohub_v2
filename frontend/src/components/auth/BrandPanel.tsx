@@ -120,21 +120,67 @@ function DeckCar({ x, suv }: { x: number; suv?: boolean }) {
   );
 }
 
-/** Pure car & truck carrier (PCTC): the tall, boxy vehicle ship. Waterline y=0, bow right, 300 long. */
+/** Pure car & truck carrier (PCTC): the tall, slab-sided vehicle ship. Waterline y=0, bow right, ~304 long.
+ *  Built like the real thing: one sheer box hull with a rounded bow, red bottom paint under a white
+ *  boot-top line, wheelhouse across the bow with a mast, funnel and lifeboat aft, a folded stern ramp,
+ *  vent louvres along the upper deck and faint shell plating. Shaded so the bow reads as curved. */
 function CarCarrier({ brand, flip }: { brand?: boolean; flip?: boolean }) {
+  const body = brand ? "url(#bs-livery)" : "url(#bs-super)";
+  const ink = brand ? "#3a0703" : "#fff";
+  const seam = brand ? 0.07 : 0.18;
   return (
     <g>
-      <path d="M0 -14 V-78 Q0 -82 4 -82 H258 Q284 -82 295 -58 Q301 -40 302 -14 Z" {...TINT} {...(brand ? { fill: "url(#bs-livery)" } : {})} />
-      <path d="M0 -14 H302 Q310 -12 312 -6 Q311 0 300 0 H10 Q3 0 1 -6 Z" fill="url(#bs-hull)" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M2 -64 H291 M2 -44 H299 M2 -26 H301" stroke={brand ? "#e5271a" : "#fff"} strokeOpacity={brand ? 0.14 : 0.22} />
-      <path d="M0 -20 H301" stroke="#fff" strokeOpacity="0.5" strokeWidth="2" />
-      {/* Bridge forward, funnel aft */}
-      <path d="M236 -82 V-95 Q236 -97 238 -97 H270 Q274 -97 276 -93 L278 -82" {...TINT} />
-      <path d="M241 -91 H272" stroke="#fff" strokeOpacity="0.7" strokeDasharray="3 2.5" />
-      <path d="M18 -82 V-96 H34 V-82" {...TINT} />
-      {/* Stern ramp */}
-      <path d="M2 -16 L-14 -2" stroke="#fff" strokeOpacity="0.5" />
-      {brand && <BrandArt src="/brand/autohub-logo.png" x={50} y={-62} w={196} h={29} flip={flip} />}
+      {/* Hull silhouette */}
+      <path d="M6 0 L2.4 -82 Q2.4 -88 8 -88 H256 Q282 -88 294 -70 Q302 -56 303.5 -32 Q304.5 -12 298 0 Z" fill={body} stroke="#fff" strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
+      {/* Shell plating: strakes and frames */}
+      <path d="M3 -70 H292 M3.5 -52 H301 M4.2 -34 H303.5" stroke={ink} strokeOpacity={seam} strokeWidth="0.7" />
+      {/* Ventilation louvres along the upper car deck */}
+      <path d="M40 -80 H226" stroke={ink} strokeOpacity={brand ? 0.28 : 0.35} strokeWidth="2.4" strokeDasharray="5 8" />
+      {/* Stern: folded quarter ramp, shaded flat end */}
+      <path d="M2.4 -82 L6 0 H12 L9 -86 Z" fill="#3a0703" fillOpacity="0.12" />
+      <path d="M4 -46 H11 L12 -16 H5.4 Z" fill="#3a0703" fillOpacity="0.16" stroke={ink} strokeOpacity="0.3" strokeWidth="0.6" />
+      {/* Curved bow turning away from the light */}
+      <path d="M6 0 L2.4 -82 Q2.4 -88 8 -88 H256 Q282 -88 294 -70 Q302 -56 303.5 -32 Q304.5 -12 298 0 Z" fill="url(#bs-bow-shade)" />
+      {/* Deck-edge highlight */}
+      <path d="M8 -87.3 H256 Q280 -87.3 292 -71" fill="none" stroke="#fff" strokeOpacity="0.9" strokeWidth="1" />
+      {/* Hawse pipe and anchor */}
+      <ellipse cx="289" cy="-64" rx="2.4" ry="1.8" fill="#3a0703" fillOpacity="0.6" />
+      <path d="M289 -62 V-54 M286 -55.5 Q289 -52 292 -55.5" fill="none" stroke="#3a0703" strokeOpacity="0.55" strokeWidth="1" strokeLinecap="round" />
+      {/* Red bottom paint with a white boot-top line */}
+      <path d="M5.3 -15 H304.3 Q304.4 -6 298 0 H6 Z" fill="url(#bs-hull)" />
+      <path d="M5.3 -15 H304.3" stroke="#fff" strokeOpacity="0.85" strokeWidth="1.6" />
+      <path d="M296 -12 V-3" stroke="#fff" strokeOpacity="0.6" strokeWidth="0.8" strokeDasharray="1 1.5" />
+      {/* Wheelhouse across the bow, with bridge wing, windows and mast */}
+      <path d="M226 -88 V-97 Q226 -99 228 -99 H274 Q280 -99 283 -94 L286 -88 Z" fill={body} stroke="#fff" strokeOpacity="0.75" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M220 -95.5 H228" stroke="#fff" strokeOpacity="0.8" strokeWidth="1.4" />
+      <path d="M231 -94.4 H281" stroke="#3a0703" strokeOpacity="0.75" strokeWidth="2.6" strokeDasharray="3.4 1.1" />
+      <path d="M250 -99 V-115 M245 -110.5 H255 M247 -114 H253" fill="none" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" />
+      {/* Funnel aft with company band and soot cap */}
+      <path d="M44 -88 L48 -110 H68 L66 -88 Z" fill={body} stroke="#fff" strokeOpacity="0.75" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M46.9 -104 H67.4 L67.1 -98 H48.1 Z" fill={brand ? "#e5271a" : "#fff"} fillOpacity={brand ? 1 : 0.6} />
+      <path d="M48 -110 H68 L67.7 -107.5 H48.5 Z" fill="#3a0703" fillOpacity="0.8" />
+      {/* Free-fall lifeboat on the stern */}
+      <path d="M6 -88 L28 -98 L32 -98 L34 -88 Z" fill={body} stroke="#fff" strokeOpacity="0.75" strokeWidth="0.8" strokeLinejoin="round" />
+      <g transform="rotate(-24 18 -96)">
+        <path d="M7 -96 Q7 -99.6 12 -99.6 H24 Q28.6 -99.6 29 -96 Q28.6 -93 24 -93 H11 Q7 -93 7 -96 Z" fill="#f39a2b" stroke="#fff" strokeOpacity="0.7" strokeWidth="0.6" />
+        <path d="M12 -97.2 H24" stroke="#3a0703" strokeOpacity="0.45" strokeWidth="0.9" strokeDasharray="1.4 1" />
+      </g>
+      {/* Cargo-ship hull markings: load line (Plimsoll) mark and bow-thruster sign */}
+      <g fill="none" stroke={ink} strokeOpacity={brand ? 0.5 : 0.6} strokeWidth="0.8">
+        <circle cx="196" cy="-22" r="3.2" />
+        <path d="M191 -22 H201 M206 -27 V-17 M206 -26 H210.5 M206 -22 H210.5 M206 -18 H210.5" />
+        <circle cx="284" cy="-24" r="3" />
+        <path d="M282 -26 L286 -22 M286 -26 L282 -22" />
+      </g>
+      {brand && <BrandArt src="/brand/autohub-logo.png" x={50} y={-70} w={196} h={30} flip={flip} />}
+      {/* "VEHICLE CARRIER" title under the logo; counter-mirrored on leftward ships so it always reads */}
+      {brand && (
+        <g transform={flip ? "translate(296 0) scale(-1 1)" : undefined}>
+          <text x="148" y="-31" textAnchor="middle" fontSize="8" fontWeight="800" fontStyle="italic" letterSpacing="3.2" fill="#e5271a" fontFamily="Arial, Helvetica, sans-serif">
+            VEHICLE CARRIER
+          </text>
+        </g>
+      )}
     </g>
   );
 }
@@ -206,16 +252,33 @@ function CargoJet({ flip }: { flip?: boolean }) {
       <path d="M2 -1 Q3 -5 12 -5.5 L84 -6 Q96 -6 102 -10 Q110 -14 118 -12 Q128 -9 131 -3 Q132 1 127 2.5 L12 3.5 Q3 3.5 2 -1 Z" fill="url(#bs-fuselage)" />
       <path d="M14 -5.2 L84 -5.7 Q96 -5.7 102 -9.6 Q110 -13.4 118 -11.6" fill="none" stroke="#fff" strokeWidth="0.9" />
       <path d="M121 -9.4 Q126.5 -8.4 128.6 -5 H122.5 Z" fill="#3a0703" fillOpacity="0.75" />
-      <path d="M106 -9 H118" stroke="#3a0703" strokeOpacity="0.45" strokeWidth="1.1" strokeDasharray="1.6 1.4" />
-      <path d="M14 1.4 H122" stroke="#e5271a" strokeOpacity="0.9" strokeWidth="1.1" />
-      <BrandArt src="/brand/autohub-logo.png" x={36} y={-5.6} w={52} h={7.6} flip={flip} />
-      {/* Near wing, swept toward the viewer, with two nacelles */}
+      {/* Freighter, not airliner: no cabin windows anywhere — cockpit glazing only. */}
+      {/* Hinged nose cargo door seam, just behind the nose */}
+      <path d="M120.6 -4.6 Q119.4 -1 120.8 2.6" fill="none" stroke="#3a0703" strokeOpacity="0.3" strokeWidth="0.55" />
+      {/* Big main-deck side cargo door aft of the wing, with hinge line and latches */}
+      <rect x="14.5" y="-4.7" width="15" height="6.6" rx="0.7" fill="#3a0703" fillOpacity="0.05" stroke="#3a0703" strokeOpacity="0.32" strokeWidth="0.55" />
+      <path d="M14.8 -3.9 H29.2" stroke="#3a0703" strokeOpacity="0.25" strokeWidth="0.45" />
+      <path d="M17 1.1 h1.6 M21.2 1.1 h1.6 M25.4 1.1 h1.6" stroke="#3a0703" strokeOpacity="0.4" strokeWidth="0.6" />
+      {/* Lower-deck (belly) cargo hold doors */}
+      <path d="M44 0.5 h7 v2.4 h-7 Z M94 0.3 h7 v2.2 h-7 Z" fill="none" stroke="#3a0703" strokeOpacity="0.25" strokeWidth="0.45" />
+      <path d="M14 3.1 H122" stroke="#e5271a" strokeOpacity="0.9" strokeWidth="0.9" />
+      <BrandArt src="/brand/autohub-logo.png" x={34} y={-5.6} w={52} h={7.6} flip={flip} />
+      {/* "CARGO" title behind the hump; counter-mirrored on leftward jets so it always reads */}
+      <g transform={flip ? "translate(206 0) scale(-1 1)" : undefined}>
+        <text x="103" y="-1" textAnchor="middle" fontSize="4.2" fontWeight="800" fontStyle="italic" letterSpacing="0.5" fill="#e5271a" fontFamily="Arial, Helvetica, sans-serif">
+          CARGO
+        </text>
+      </g>
+      {/* Engines hang UNDER the near wing. We see the wing from slightly above, so they are
+          drawn first and the wing covers their rear half: only the intake end shows, jutting
+          ahead of and just below the leading edge. Inboard first, outboard over it. */}
+      <path d="M66 10.8 Q66 8.2 69.5 8.2 H81.2 Q83.6 8.2 83.6 10.9 Q83.6 13.6 81.2 13.6 H69.5 Q66 13.6 66 10.8 Z" fill="url(#bs-engine)" />
+      <ellipse cx="83.2" cy="10.9" rx="1.4" ry="2.6" fill="#3a0703" fillOpacity="0.75" />
+      <path d="M49 17.6 Q49 14.8 52.8 14.8 H65.4 Q68 14.8 68 17.7 Q68 20.6 65.4 20.6 H52.8 Q49 20.6 49 17.6 Z" fill="url(#bs-engine)" />
+      <ellipse cx="67.6" cy="17.7" rx="1.5" ry="2.8" fill="#3a0703" fillOpacity="0.75" />
+      {/* Near wing, swept back toward the viewer */}
       <path d="M54 2 L28 20 Q27 22.5 30.5 22.5 H40 L88 4 Z" fill="url(#bs-wing)" />
       <path d="M54 2.2 L88 4" stroke="#fff" strokeWidth="0.8" />
-      <rect x="33" y="11.8" width="17" height="5.4" rx="2.7" fill="url(#bs-engine)" />
-      <ellipse cx="50" cy="14.5" rx="1.3" ry="2.5" fill="#3a0703" fillOpacity="0.65" />
-      <rect x="52" y="6.2" width="15" height="4.8" rx="2.4" fill="url(#bs-engine)" />
-      <ellipse cx="67" cy="8.6" rx="1.2" ry="2.2" fill="#3a0703" fillOpacity="0.65" />
       {/* Near tailplane */}
       <path d="M6 1 L-6 9 Q-6.5 10 -5 10 H3 L21 2 Z" fill="url(#bs-wing)" />
     </g>
@@ -247,7 +310,7 @@ const CRAFT: Craft[] = [
   { kind: "carrier", y: 352, scale: 0.86, opacity: 1, dur: 90, dir: 1, phase: 0.45, brand: true },
 ];
 
-const LENGTH = { carrier: 312, roro: 266, container: 328, jet: 132 };
+const LENGTH = { carrier: 306, roro: 266, container: 328, jet: 132 };
 
 function CraftLane({ c, reduce }: { c: Craft; reduce: boolean | null }) {
   const len = LENGTH[c.kind] * c.scale;
@@ -434,6 +497,10 @@ function FreightScene() {
           <stop offset="0" stopColor="#ffffff" />
           <stop offset="0.6" stopColor="#f3e9e7" />
           <stop offset="1" stopColor="#cdb9b6" />
+        </linearGradient>
+        <linearGradient id="bs-bow-shade" gradientUnits="userSpaceOnUse" x1="236" y1="0" x2="305" y2="0">
+          <stop offset="0" stopColor="#3a0703" stopOpacity="0" />
+          <stop offset="1" stopColor="#3a0703" stopOpacity="0.26" />
         </linearGradient>
         <linearGradient id="bs-contrail" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#fff" stopOpacity="0" />

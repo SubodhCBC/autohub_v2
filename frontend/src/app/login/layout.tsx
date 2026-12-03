@@ -13,7 +13,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         <div className="relative flex flex-1 items-center justify-center px-6 py-10 sm:px-10">
           <LoginCard>{children}</LoginCard>
         </div>
-        <footer className="relative pb-8 text-center text-xs text-ink-400">© 2026 Autohub</footer>
+        <footer className="relative pb-8 text-center text-xs text-ink-400">Copyright 2026 AUTOHUB All Rights Reserved</footer>
       </main>
     </div>
   );

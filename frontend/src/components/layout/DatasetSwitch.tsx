@@ -54,7 +54,7 @@ export function DatasetSwitch({ className }: { className?: string }) {
             aria-checked={on}
             onClick={() => !on && switchTo(kind)}
             className={cn(
-              "relative inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-xs font-bold whitespace-nowrap transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-brand-300",
+              "relative inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-3 text-xs font-bold whitespace-nowrap transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-brand-300",
               on ? "text-ink-900" : "cursor-pointer text-ink-500 hover:text-ink-800",
             )}
           >

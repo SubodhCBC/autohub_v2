@@ -252,7 +252,7 @@ function PriceBreakdownCard({
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
         <div className="flex items-center justify-between gap-4 border-b border-slate-200 bg-slate-50/80 px-4 py-2 text-[11px] font-semibold tracking-[0.06em] text-ink-400 uppercase sm:px-5">
           <span>Item</span>
-          <span className={cn("w-40 text-right", onRemove && "mr-12")}>Amount</span>
+          <span className={cn("text-right sm:w-40", onAmount && "max-sm:hidden", onRemove && "sm:mr-12")}>Amount</span>
         </div>
         <ul className="divide-y divide-slate-100">
           {items.map((c, i) => {
@@ -260,8 +260,8 @@ function PriceBreakdownCard({
             // Just added in this session (not saved yet): its description is typed and it can still be taken out.
             const added = !!onAmount && !!fixedCodes && !fixedCodes.has(c.code);
             return (
-              <li key={c.code} className={cn("flex items-center justify-between gap-4 px-4 py-3 transition-colors sm:px-5", onAmount && "focus-within:bg-brand-50/30 hover:bg-slate-50/60", added && "bg-brand-50/20")}>
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+              <li key={c.code} className={cn("flex items-center justify-between gap-3 px-4 py-3 transition-colors sm:gap-4 sm:px-5", onAmount && "max-sm:flex-wrap max-sm:gap-y-2", onAmount && "focus-within:bg-brand-50/30 hover:bg-slate-50/60", added && "bg-brand-50/20")}>
+                <div className={cn("flex min-w-0 flex-1 items-center gap-3", onAmount && "max-sm:basis-full")}>
                   <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold tabular-nums", added ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-ink-500")}>{i + 1}</span>
                   {added ? (
                     <Input
@@ -274,13 +274,13 @@ function PriceBreakdownCard({
                       className="h-10 font-medium"
                     />
                   ) : (
-                    <p className="flex min-w-0 items-center gap-2 truncate text-[14px] font-medium text-ink-900">
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-medium break-words text-ink-900 sm:flex-nowrap sm:truncate sm:text-[14px]">
                       {c.label}
                       {off && <Badge variant="violet">Off price list</Badge>}
                     </p>
                   )}
                 </div>
-                <div className="w-40 shrink-0">
+                <div className={cn("shrink-0 sm:w-40", onAmount && "max-sm:ml-10 max-sm:flex-1")}>
                   {onAmount ? (
                     <Input
                       aria-label={`${c.label} amount`}
@@ -292,11 +292,11 @@ function PriceBreakdownCard({
                       className={cn("h-10 text-right font-medium text-ink-900 tabular-nums", off && "border-violet-300")}
                     />
                   ) : (
-                    <p className="text-right text-[14px] font-medium text-ink-900 tabular-nums">{moneyExact(Number(c.amount) || 0)}</p>
+                    <p className="text-right text-[13.5px] font-medium whitespace-nowrap text-ink-900 tabular-nums sm:text-[14px]">{moneyExact(Number(c.amount) || 0)}</p>
                   )}
                 </div>
                 {onRemove && (
-                  <span className="flex w-8 shrink-0 justify-center">
+                  <span className="flex w-7 shrink-0 justify-center sm:w-8">
                     {added && (
                       <button
                         type="button"
@@ -401,7 +401,7 @@ function Spec({ label, value, mono, prov, db, createdAt, dense }: { label: strin
         {label}
         {edited && <span className="size-1.5 rounded-full bg-sky-400" aria-label="Changed after capture" />}
       </dt>
-      <dd className={cn("min-w-0 truncate text-right text-[13.5px] text-ink-800", mono && "font-mono text-[12.5px] tracking-tight")}>{value}</dd>
+      <dd className={cn("min-w-0 text-right text-[13.5px] [overflow-wrap:anywhere] text-ink-800 sm:truncate", mono && "font-mono text-[12.5px] tracking-tight")}>{value}</dd>
     </div>
   );
 }
@@ -757,12 +757,12 @@ function QueueOrderCard({ db, group, order: o, mine, blocked, wide }: { db: Data
       <div className="border-b border-line bg-slate-50/90 px-5 py-4">
         <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-ink-900">{group.label}</h2>
       </div>
-      <dl className={cn("grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2", wide ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-1")}>
+      <dl className={cn("grid grid-cols-2 gap-x-4 gap-y-4 px-5 py-4 sm:gap-x-6", wide ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-1")}>
         {facts.map((f) => (
-          <div key={f.label} className="min-w-0">
-            <dt className="text-[11.5px] font-medium tracking-[0.04em] text-ink-400 uppercase">{f.label}</dt>
+          <div key={f.label} className={cn("min-w-0", f.label === "Order" && "col-span-2 sm:col-span-1", f.label === "Order" && !wide && "lg:col-span-1")}>
+            <dt className="text-[10.5px] font-medium tracking-[0.04em] text-ink-400 uppercase sm:text-[11.5px]">{f.label}</dt>
             {/* The order ID is the focus of the card: larger than the other facts. */}
-            <dd className={cn("mt-1 truncate font-semibold text-ink-900", f.label === "Order" ? "text-[24px] leading-tight tracking-[-0.02em]" : "text-[14px]")}>{f.value}</dd>
+            <dd className={cn("mt-1 font-semibold break-words text-ink-900 sm:truncate", f.label === "Order" ? "text-[24px] leading-tight tracking-[-0.02em]" : "text-[13.5px] leading-snug sm:text-[14px]")}>{f.value}</dd>
             {f.sub && <dd className="text-caption truncate">{f.sub}</dd>}
           </div>
         ))}
@@ -901,11 +901,15 @@ function OrderStory({ db, order: o, fileInline, className = "mt-5" }: { db: Data
   return (
     <section aria-label="Order journey" className={cn(cardSurface, className, "hover:translate-y-0")}>
       <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 sm:px-6">
-        <h3 className="text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">
-          Order journey <span className="ml-1 font-medium tracking-normal text-ink-400 normal-case tabular-nums">· {entries.length} milestone{entries.length === 1 ? "" : "s"} reached</span>
+        <h3 className="min-w-0 truncate text-[11.5px] font-bold tracking-[0.08em] text-ink-500 uppercase">
+          Order journey{" "}
+          <span className="ml-1 font-medium tracking-normal text-ink-400 normal-case tabular-nums">
+            · {entries.length}
+            <span className="max-sm:hidden"> milestone{entries.length === 1 ? "" : "s"} reached</span>
+          </span>
         </h3>
         {!fileInline && (
-          <button type="button" onClick={() => setFull(true)} className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+          <button type="button" onClick={() => setFull(true)} className="inline-flex shrink-0 items-center gap-1 text-[12.5px] font-semibold whitespace-nowrap text-brand-600 hover:text-brand-700">
             View order file <ArrowRight className="size-3.5" />
           </button>
         )}
@@ -1720,9 +1724,12 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
         </div>
 
         {/* People & times */}
-        <dl className="relative grid grid-cols-2 border-t border-slate-100 bg-slate-50/50 sm:grid-cols-4 sm:divide-x sm:divide-slate-100">
+        <dl className="relative grid grid-cols-2 border-t border-slate-100 bg-slate-50/50 lg:grid-cols-4">
           {people.map((p) => (
-            <div key={p.label} className="flex min-w-0 items-center gap-2.5 px-5 py-3.5 sm:px-6">
+            <div
+              key={p.label}
+              className="flex min-w-0 items-center gap-2 border-slate-100 px-3.5 py-3 odd:border-r max-lg:[&:nth-child(-n+2)]:border-b sm:gap-2.5 sm:px-6 sm:py-3.5 lg:border-r lg:last:border-r-0"
+            >
               {p.id ? (
                 <Avatar name={userName(db, p.id)} size="sm" />
               ) : (
@@ -1731,9 +1738,9 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
                 </span>
               )}
               <div className="min-w-0">
-                <dt className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">{p.label}</dt>
-                <dd className="truncate text-[13px] font-semibold text-ink-900">{p.id ? userName(db, p.id) : dateTime(p.at)}</dd>
-                <dd className="truncate text-[11.5px] text-ink-400">{p.sub}</dd>
+                <dt className="text-[10px] leading-4 font-medium tracking-[0.04em] text-ink-400 uppercase sm:text-[11px]">{p.label}</dt>
+                <dd className="text-[12.5px] leading-snug font-semibold break-words text-ink-900 sm:truncate sm:text-[13px]">{p.id ? userName(db, p.id) : dateTime(p.at)}</dd>
+                <dd className="truncate text-[11px] text-ink-400 sm:text-[11.5px]">{p.sub}</dd>
               </div>
             </div>
           ))}
@@ -2296,13 +2303,13 @@ function RequestSection({ n, title, sub, icon, aside, children }: { n: number; t
 /** A fact tile in the request hero's band: icon chip + label, value, quiet sub-line. */
 function HeroFact({ icon, label, value, sub }: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-200 hover:border-slate-300/80 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]">
+    <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 shadow-[0_1px_2px_rgb(16_24_40/0.04)] sm:px-4 sm:py-3 transition-[border-color,box-shadow] duration-200 hover:border-slate-300/80 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]">
       <p className="flex items-center gap-2 text-[10.5px] font-semibold tracking-[0.08em] text-ink-400 uppercase">
         <span className="flex size-6 items-center justify-center rounded-md bg-slate-50 text-ink-500 ring-1 ring-slate-200 ring-inset [&_svg]:size-3.5">{icon}</span>
         {label}
       </p>
-      <p className="mt-2 truncate text-[14px] font-semibold text-ink-900">{value}</p>
-      {sub && <p className="truncate text-[12px] text-ink-400">{sub}</p>}
+      <p className="mt-2 text-[13px] leading-snug font-semibold break-words text-ink-900 sm:truncate sm:text-[14px]">{value}</p>
+      {sub && <p className="text-[11.5px] leading-snug text-ink-400 sm:truncate sm:text-[12px]">{sub}</p>}
     </div>
   );
 }
@@ -2451,7 +2458,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-[#f6f7f9] p-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 bg-[#f6f7f9] p-3 sm:gap-3 sm:p-4 sm:px-6 xl:grid-cols-4">
           <HeroFact icon={<UserRound />} label="Raised by" value={userName(db, a.requestedBy)} sub={[roleOf(a.requestedBy), relative(a.requestedAt)].filter(Boolean).join(" · ")} />
           <HeroFact icon={<Route />} label="Raised from" value={origin} sub={dateTime(a.requestedAt)} />
           {waiting ? (

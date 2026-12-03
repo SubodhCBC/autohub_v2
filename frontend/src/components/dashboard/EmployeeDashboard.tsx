@@ -57,7 +57,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
   return (
     <div className="space-y-5">
       {/* Header — the same simple layout as the other dashboards */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
           <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">
             {greeting()}, {user.name.split(" ")[0]}
@@ -82,7 +82,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto max-sm:*:flex-auto">
           <DatasetSwitch />
           <CreateOrderButton />
         </div>

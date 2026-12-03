@@ -470,12 +470,12 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
             </div>
           )}
 
-          <footer className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-7">
-            <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>
+          <footer className="flex flex-col-reverse gap-2.5 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-7">
+            <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0} className="w-full sm:w-auto">
               Back
             </Button>
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" onClick={leave}>
+            <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
+              <Button variant="ghost" onClick={leave} className={cn("w-full sm:w-auto", !(step === REVIEW && canMarkRisk) && "col-span-full")}>
                 Cancel
               </Button>
               {/* Review only, like Create order: send a risk check to the Checker (asks to confirm first). */}
@@ -484,7 +484,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                   setRiskDraft("");
                   setConfirmRisk(true);
                 }}
-                className="text-amber-700 hover:text-amber-800"
+                className="w-full text-amber-700 hover:text-amber-800 sm:w-auto"
               >
                   Mark highest risk
                 </Button>
@@ -492,12 +492,12 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               {step < REVIEW ? (
                 <>
                   <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>
-                  <Button size="lg" rightIcon={<ArrowRight />} onClick={next}>
+                  <Button size="lg" rightIcon={<ArrowRight />} onClick={next} className="order-first col-span-full w-full sm:order-none sm:w-auto">
                     Continue
                   </Button>
                 </>
               ) : (
-                <Button size="lg" loading={saving} onClick={save} disabled={!changed.length || blockedByPending}>
+                <Button size="lg" loading={saving} onClick={save} disabled={!changed.length || blockedByPending} className="order-first col-span-full w-full sm:order-none sm:w-auto">
                   {risky.length ? "Save & request approval" : "Save changes"}
                 </Button>
               )}

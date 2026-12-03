@@ -34,6 +34,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#e5271a",
+  width: "device-width",
+  initialScale: 1,
+  // Lets sheets and bars pad for the iPhone home indicator via env(safe-area-inset-*).
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -1,4 +1,6 @@
-import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "react";
+"use client";
+
+import { useEffect, useRef, useState, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 /**
@@ -6,13 +8,72 @@ import { cn } from "@/lib/cn";
  * - Wrap in <Card flush> and put <Pagination> after <Table>.
  * - Use `align="right"` + tabular numbers for money/quantities.
  * - Make rows clickable with `interactive` and navigate via usePortalRouter().push(`/orders/${id}`).
+ * - On phones (< 640px) rows become stacked cards: the first cell is the card heading and
+ *   every other cell shows its column header as a label (copied from <TH> into `data-label`).
+ *   Pass `stack={false}` to keep a sideways-scrolling table instead.
  */
 
-export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
+export function Table({ className, stack = true, ...props }: HTMLAttributes<HTMLTableElement> & { stack?: boolean }) {
+  const ref = useRef<HTMLTableElement>(null);
+
+  // Copy each column's header text onto its body cells so the phone card layout can label them.
+  useEffect(() => {
+    const table = ref.current;
+    if (!table || !stack) return;
+    const label = () => {
+      const heads = Array.from(table.tHead?.rows[0]?.cells ?? [], (th) => th.textContent?.trim() ?? "");
+      for (const body of Array.from(table.tBodies))
+        for (const row of Array.from(body.rows))
+          Array.from(row.cells).forEach((td, i) => {
+            const text = heads[i];
+            if (text) {
+              if (td.dataset.label !== text) td.dataset.label = text;
+            } else if (td.dataset.label !== undefined) delete td.dataset.label;
+            // Nothing to show (no text, no control or image) → the card skips the line.
+            const empty = !td.textContent?.trim() && !td.querySelector("img, svg, button, input, select, a, [role='img']");
+            if (empty !== td.hasAttribute("data-empty")) td.toggleAttribute("data-empty", empty);
+            // Long prose (descriptions, notes) reads better under its label than squeezed to the right.
+            const wide = (td.textContent?.trim().length ?? 0) > 56;
+            if (wide !== td.hasAttribute("data-wide")) td.toggleAttribute("data-wide", wide);
+          });
+    };
+    label();
+    const observer = new MutationObserver(label);
+    observer.observe(table, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [stack]);
+
+  // Soft fades on the left / right edges while the table can scroll further that way (tablets).
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const update = () => {
+      const start = el.scrollLeft > 2;
+      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+      setEdges((e) => (e.start === start && e.end === end ? e : { start, end }));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    if (ref.current) ro.observe(ref.current);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+
+  const fade = "pointer-events-none absolute inset-y-0 z-[1] w-10 from-white to-transparent transition-opacity duration-300";
   return (
-    <div className="scrollbar-thin w-full overflow-x-auto">
-      {/* data-table: the shared table type scale in globals.css (12px text, 10px sub text & badges). */}
-      <table className={cn("data-table w-full border-collapse text-[12px] leading-5", className)} {...props} />
+    <div className="relative">
+      <div ref={scroller} className="scrollbar-thin w-full overflow-x-auto overscroll-x-contain">
+        {/* data-table: the shared table type scale in globals.css (12px text, 10px sub text & badges). */}
+        <table ref={ref} className={cn("data-table w-full border-collapse text-[12px] leading-5", stack && "data-table--stack", className)} {...props} />
+      </div>
+      <span aria-hidden className={cn(fade, "left-0 bg-gradient-to-r", edges.start ? "opacity-100" : "opacity-0")} />
+      <span aria-hidden className={cn(fade, "right-0 bg-gradient-to-l", edges.end ? "opacity-100" : "opacity-0")} />
     </div>
   );
 }

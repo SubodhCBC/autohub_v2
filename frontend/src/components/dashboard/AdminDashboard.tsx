@@ -198,7 +198,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
   return (
     <div>
       {/* Greeting */}
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
           <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">
             {greeting()}, {firstName}
@@ -207,7 +207,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
             <span>{today}</span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto max-sm:*:flex-auto">
           <DatasetSwitch />
           <Link href="/exceptions" className={buttonClasses("primary", "md")}>
             <TriangleAlert /> Review exceptions

@@ -248,8 +248,8 @@ export function ReleasePanel({ db, order }: { db: Database; order: Order }) {
             </p>
           </div>
           {notices.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-sage-50 px-2.5 py-1 text-[11.5px] font-semibold text-sage-700 ring-1 ring-sage-200 ring-inset">
-              <CheckCheck className="size-3.5" /> All delivered
+            <span title="All delivered" className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sage-50 px-2 py-1 text-[11.5px] font-semibold text-sage-700 ring-1 ring-sage-200 ring-inset sm:px-2.5">
+              <CheckCheck className="size-3.5" /> <span className="max-sm:sr-only">All delivered</span>
             </span>
           )}
         </header>
@@ -299,7 +299,7 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-2.5">
       <dt className="shrink-0 text-[13px] text-ink-400">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-[13.5px] text-ink-800">{value}</dd>
+      <dd className="min-w-0 text-right text-[13.5px] [overflow-wrap:anywhere] text-ink-800 sm:truncate">{value}</dd>
     </div>
   );
 }
@@ -497,24 +497,24 @@ export function OrderActions({
         <div className="flex items-center gap-2 sm:justify-end">
           {!hideMenu && menu.length > 0 && <MoreMenu items={menu} />}
           {pair && (
-            <Button variant="secondary" onClick={() => onStart(pair)}>
+            <Button variant="secondary" onClick={() => onStart(pair)} className="max-sm:flex-1">
               {NO_LABEL[pair.id] ?? pair.label}
             </Button>
           )}
           {primary ? (
-            <Button onClick={() => onStart(primary)} rightIcon={<ArrowRight />}>
+            <Button onClick={() => onStart(primary)} rightIcon={<ArrowRight />} className="max-sm:flex-1">
               {primary.label}
             </Button>
           ) : (
-            <Button disabled leftIcon={<Lock />}>
+            <Button disabled leftIcon={<Lock />} className="max-sm:flex-1">
               {blocked!.label}
             </Button>
           )}
         </div>
         {blocked ? (
-          <p className="max-w-xs text-right text-[12px] text-red-600">{blocked.blocked}</p>
+          <p className="text-[12px] text-red-600 sm:max-w-xs sm:text-right">{blocked.blocked}</p>
         ) : (
-          !hideHint && (mine || ACTION_HINT[primary!.id]) && <p className="max-w-xs text-right text-caption">Your next step · {mine ? nextText : ACTION_HINT[primary!.id]}</p>
+          !hideHint && (mine || ACTION_HINT[primary!.id]) && <p className="text-caption sm:max-w-xs sm:text-right">Your next step · {mine ? nextText : ACTION_HINT[primary!.id]}</p>
         )}
       </div>
     );

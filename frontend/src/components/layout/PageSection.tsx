@@ -15,12 +15,12 @@ export function PageIntro({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
+    <div className={cn("mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4", className)}>
       <div className="min-w-0">
         <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">{title}</h2>
         <span className="mt-2 block h-[3px] w-10 rounded-full bg-brand-500" aria-hidden />
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto max-sm:*:flex-auto">{actions}</div>}
     </div>
   );
 }
@@ -77,7 +77,7 @@ export function Panel({
       <div className="flex min-h-14 items-center justify-between gap-4 border-b border-line bg-slate-50/80 px-5 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="h-4 w-1 shrink-0 rounded-full bg-brand-500" aria-hidden />
-          <h3 className="text-section-title truncate">{title}</h3>
+          <h3 className="text-section-title line-clamp-2 sm:truncate">{title}</h3>
         </div>
         {action}
       </div>

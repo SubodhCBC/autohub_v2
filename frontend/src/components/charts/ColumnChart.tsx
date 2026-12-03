@@ -33,7 +33,7 @@ export function ColumnChart<K extends string>({ data, series, height = 300, aria
   return (
     <div>
       {/* Legend */}
-      <div className="mb-6 flex items-center gap-5">
+      <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 sm:mb-6">
         {series.map((s) => (
           <span key={s.key} className="flex items-center gap-2 text-[13px] text-ink-700">
             <span className="size-2.5 rounded-[3px]" style={{ background: s.color }} />
@@ -89,12 +89,19 @@ export function ColumnChart<K extends string>({ data, series, height = 300, aria
                   ))}
 
                   <AnimatePresence>
-                  {hover === i && (
+                  {hover === i && (() => {
+                    // First / last columns: pin the tooltip to that side so it stays on screen.
+                    const edge = i < 2 ? "start" : i >= data.length - 2 ? "end" : "mid";
+                    const shift = edge === "mid" ? "-50%" : "0%";
+                    return (
                     <motion.div
-                      className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 w-max rounded-xl border border-line bg-white px-3 py-2.5 shadow-modal"
-                      initial={{ opacity: 0, x: "-50%", y: 4, scale: 0.97 }}
-                      animate={{ opacity: 1, x: "-50%", y: 0, scale: 1 }}
-                      exit={{ opacity: 0, x: "-50%", y: 2, transition: { duration: DURATION.fast } }}
+                      className={cn(
+                        "pointer-events-none absolute bottom-full z-10 mb-2 w-max rounded-xl border border-line bg-white px-3 py-2.5 shadow-modal",
+                        edge === "start" ? "left-0" : edge === "end" ? "right-0" : "left-1/2",
+                      )}
+                      initial={{ opacity: 0, x: shift, y: 4, scale: 0.97 }}
+                      animate={{ opacity: 1, x: shift, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, x: shift, y: 2, transition: { duration: DURATION.fast } }}
                       transition={{ duration: DURATION.fast, ease: EASE }}
                     >
                       <p className="text-[12px] font-semibold text-ink-900">Week of {d.label}</p>
@@ -106,7 +113,8 @@ export function ColumnChart<K extends string>({ data, series, height = 300, aria
                         </p>
                       ))}
                     </motion.div>
-                  )}
+                    );
+                  })()}
                   </AnimatePresence>
                 </div>
               ))}
@@ -115,8 +123,9 @@ export function ColumnChart<K extends string>({ data, series, height = 300, aria
 
           {/* X axis */}
           <div className="mt-2.5 flex">
-            {data.map((d) => (
-              <span key={d.label} className="flex-1 text-center text-[11px] text-ink-500">
+            {/* Phones: every other week, so the dates never wrap. */}
+            {data.map((d, i) => (
+              <span key={d.label} className={cn("min-w-0 flex-1 text-center text-[11px] whitespace-nowrap text-ink-500", data.length > 6 && i % 2 === 1 && "max-sm:invisible")}>
                 {d.label}
               </span>
             ))}

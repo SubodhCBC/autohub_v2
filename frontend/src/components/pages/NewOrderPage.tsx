@@ -474,14 +474,14 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
           </div>
         )}
 
-        <footer className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-7">
-          <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0}>
+        <footer className="flex flex-col-reverse gap-2.5 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-7">
+          <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => go(step - 1)} disabled={step === 0} className="w-full sm:w-auto">
             Back
           </Button>
-          <div className="flex items-center gap-3">
+          <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 sm:ml-auto sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
             {/* Review only: found an error or something missing? Save the order with an exception instead. */}
             {step === REVIEW && (
-              <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="text-red-600 hover:text-red-700">
+              <Button variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)} className="w-full text-red-600 hover:text-red-700 sm:w-auto">
                 Raise exception
               </Button>
             )}
@@ -491,18 +491,18 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                   setRiskDraft("");
                   setConfirmRisk(true);
                 }}
-                className="text-amber-700 hover:text-amber-800"
+                className="w-full text-amber-700 hover:text-amber-800 sm:w-auto"
               >
                 Mark highest risk
               </Button>
             )}
             {step < REVIEW && <span className="hidden text-caption sm:inline">Next: {steps[step + 1].label}</span>}
             {step < REVIEW ? (
-              <Button size="lg" rightIcon={<ArrowRight />} onClick={next}>
+              <Button size="lg" rightIcon={<ArrowRight />} onClick={next} className="order-first col-span-full w-full sm:order-none sm:w-auto">
                 Continue
               </Button>
             ) : (
-              <Button size="lg" loading={saving} onClick={submit}>
+              <Button size="lg" loading={saving} onClick={submit} className="order-first col-span-full w-full sm:order-none sm:w-auto">
                 Create order
               </Button>
             )}

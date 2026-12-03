@@ -22,7 +22,7 @@ export function CardTitle({ icon, title, right, accent }: { icon: ReactNode; tit
         >
           {icon}
         </span>
-        <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink-900">{title}</h2>
+        <h2 className="line-clamp-2 text-[15px] leading-snug font-semibold tracking-[-0.01em] text-ink-900 sm:truncate">{title}</h2>
       </div>
       {right}
     </div>

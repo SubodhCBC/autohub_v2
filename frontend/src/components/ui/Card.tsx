@@ -39,7 +39,7 @@ export function CardHeader({ title, icon, action, className, ...props }: CardHea
           </span>
         )}
         <div className="min-w-0">
-          <h3 className="text-section-title truncate">{title}</h3>
+          <h3 className="text-section-title line-clamp-2 sm:truncate">{title}</h3>
         </div>
       </div>
       {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}

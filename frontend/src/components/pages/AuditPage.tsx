@@ -45,10 +45,17 @@ export function AuditPage() {
   const { db, user } = useWorkspace();
   if (!db || !user) return null;
   if (!can(user.role, "audit.view")) return <NoAccess />;
-  return <AuditView db={db} />;
+  return <AuditView db={db} role={user.role} />;
 }
 
-function AuditView({ db }: { db: Database }) {
+/**
+ * Each portal's audit trail shows its own role's entries: Employee, Finance and Checker see the actions
+ * their team took. Admin (governance) sees the whole trail and can filter by role.
+ */
+function AuditView({ db, role }: { db: Database; role: Role }) {
+  const isAdmin = role === "admin";
+  // The role's own entries (Admin: everything).
+  const scoped = useMemo(() => (isAdmin ? db.audit : db.audit.filter((e) => e.actorRole === role)), [db, role, isAdmin]);
   const [filter, setFilter] = useState<Filter>("all");
   const [period, setPeriod] = useState<Period>("7d");
   const [q, setQ] = useState("");
@@ -56,17 +63,17 @@ function AuditView({ db }: { db: Database }) {
   // Events in the chosen period (role counts in the dropdown follow it too).
   const inPeriod = useMemo(() => {
     const days = PERIODS.find((p) => p.value === period)!.days;
-    if (!Number.isFinite(days)) return db.audit;
+    if (!Number.isFinite(days)) return scoped;
     const from = period === "today" ? new Date(now).setHours(0, 0, 0, 0) : now - days * 86_400_000;
-    return db.audit.filter((e) => Date.parse(e.at) >= from);
-  }, [db, period, now]);
+    return scoped.filter((e) => Date.parse(e.at) >= from);
+  }, [scoped, period, now]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
     return inPeriod
-      .filter((e) => filter === "all" || e.actorRole === filter)
+      .filter((e) => !isAdmin || filter === "all" || e.actorRole === filter)
       .filter((e) => !term || [e.action, e.detail, e.orderId, userName(db, e.actorId)].some((v) => v?.toLowerCase().includes(term)));
-  }, [db, inPeriod, filter, q]);
+  }, [db, inPeriod, filter, q, isAdmin]);
   const paged = usePaged(rows);
   const countOf = (r: Filter) => (r === "all" ? inPeriod.length : inPeriod.filter((e) => e.actorRole === r).length);
   const ROLE_OPTIONS: { value: Filter; label: string }[] = [
@@ -79,7 +86,7 @@ function AuditView({ db }: { db: Database }) {
   ];
 
   function exportCsv() {
-    downloadCsv("autohub-audit-trail.csv", [
+    downloadCsv(isAdmin ? "autohub-audit-trail.csv" : `autohub-audit-trail-${role}.csv`, [
       ["Event", "Time (ISO)", "Actor", "Role", "Action", "Order", "Detail", "Fingerprint"],
       ...rows.map((e) => [e.id, e.at, userName(db, e.actorId), e.actorRole, e.action, e.orderId, e.detail, fingerprint(e)]),
     ]);
@@ -103,7 +110,7 @@ function AuditView({ db }: { db: Database }) {
         // Dropdowns instead of pills: role and period, with the count of what's shown.
         tabs={
           <p className="inline-flex items-center gap-2 px-1 text-[13px] font-semibold text-ink-900">
-            All entries
+            {isAdmin ? "All entries" : `${ROLE_LABELS[role]} entries`}
             <span className="min-w-5 rounded-md bg-slate-100 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-ink-700 tabular-nums">
               {rows.length}
             </span>
@@ -111,6 +118,7 @@ function AuditView({ db }: { db: Database }) {
         }
         toolbar={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {isAdmin ? (
             <Select
               aria-label="Role"
               className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-44"
@@ -121,6 +129,12 @@ function AuditView({ db }: { db: Database }) {
               }}
               options={ROLE_OPTIONS.filter((o) => o.value === "all" || o.value === filter || countOf(o.value) > 0).map((o) => ({ value: o.value, label: `${o.label} (${countOf(o.value)})` }))}
             />
+            ) : (
+              <span className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-50 px-3 text-[13px] text-ink-600 ring-1 ring-slate-200 ring-inset">
+                <RoleBadge role={role} />
+                <span>{ROLE_LABELS[role]} team actions</span>
+              </span>
+            )}
             <Select
               aria-label="Period"
               className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-40"
@@ -137,7 +151,20 @@ function AuditView({ db }: { db: Database }) {
         footer={paged.total === 0 ? undefined : <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="events" />}
       >
         {paged.items.length === 0 ? (
-          <EmptyState icon={<ScrollText />} title={db.audit.length === 0 ? "No activity yet" : "No events found"} description={db.audit.length === 0 ? "Every action on an order — created, priced, invoiced, cleared, released — is recorded here." : period === "all" ? "No events match your filter." : "Nothing in this period — try a longer one."} action={db.audit.length === 0 ? <SampleDataButton size="md" /> : undefined} />
+          <EmptyState
+            icon={<ScrollText />}
+            title={scoped.length === 0 ? "No activity yet" : "No events found"}
+            description={
+              scoped.length === 0
+                ? isAdmin
+                  ? "Every action on an order — created, priced, invoiced, cleared, released — is recorded here."
+                  : `Every action your ${ROLE_LABELS[role]} team takes on an order is recorded here.`
+                : period === "all"
+                  ? "No events match your filter."
+                  : "Nothing in this period — try a longer one."
+            }
+            action={db.audit.length === 0 ? <SampleDataButton size="md" /> : undefined}
+          />
         ) : (
           <Table>
             <THead>

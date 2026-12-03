@@ -13,7 +13,7 @@ import { CircleCheck, Clock, Lock, Plus, ShieldAlert, ShieldCheck, TriangleAlert
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
+import { PageIntro, TableCard, TableSearch, EntriesLabel } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
@@ -113,12 +113,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       <TableCard
         // No filter pills: one list, counted the same as the sidebar's Exceptions badge.
         tabs={
-          <p className="inline-flex items-center gap-2 px-1 text-[13px] font-semibold text-ink-900">
-            All entries
-            <span className="min-w-5 rounded-md bg-slate-100 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-ink-700 tabular-nums">
-              {rows.length}
-            </span>
-          </p>
+          <EntriesLabel count={rows.length} />
         }
         toolbar={
           <>

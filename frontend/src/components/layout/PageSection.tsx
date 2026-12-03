@@ -45,6 +45,16 @@ export function TableCard({ tabs, toolbar, children, footer }: { tabs?: ReactNod
   );
 }
 
+/** The table's entry count — "All entries 6" — the same on every list page (left of the toolbar). */
+export function EntriesLabel({ count, label = "All entries" }: { count: number; label?: ReactNode }) {
+  return (
+    <p className="inline-flex shrink-0 items-center gap-2 px-1 text-[13px] font-semibold whitespace-nowrap text-ink-900">
+      {label}
+      <span className="min-w-5 rounded-md bg-slate-100 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-ink-700 tabular-nums">{count}</span>
+    </p>
+  );
+}
+
 /**
  * Panel card: a tinted title bar (with a small brand accent) above the body.
  * `flush` drops the body padding for edge-to-edge content such as tables.

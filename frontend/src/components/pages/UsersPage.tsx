@@ -420,8 +420,12 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         }
       />
 
-      {/* Users · Roles — page tabs with icon tiles, counts and a sliding underline */}
-      <div role="tablist" aria-label="Users and roles" className="mb-6 flex gap-2 border-b border-slate-200">
+      {/* Users · Roles — a segmented control: a soft tray with a raised white panel that slides to the active tab */}
+      <div
+        role="tablist"
+        aria-label="Users and roles"
+        className="mb-6 inline-flex w-full gap-1 rounded-2xl bg-slate-100/80 p-1.5 ring-1 ring-slate-200/70 ring-inset sm:w-auto"
+      >
         {(
           [
             { id: "users", label: "Users", sub: "People & access", icon: <Users />, count: db.users.length },
@@ -436,38 +440,45 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
               role="tab"
               aria-selected={active}
               onClick={() => setTab(t.id)}
-              className="group relative flex items-center gap-3 rounded-t-xl px-3 pt-1 pb-3.5 text-left transition-colors duration-200 hover:bg-slate-50/70 sm:px-4"
+              className={cn(
+                "group relative flex flex-1 items-center gap-3 rounded-xl px-3.5 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:min-w-[232px] sm:flex-none sm:px-4",
+                !active && "transition-colors duration-200 hover:bg-white/60",
+              )}
             >
+              {active && (
+                <motion.span
+                  layoutId="users-roles-tab"
+                  aria-hidden
+                  className="absolute inset-0 rounded-xl bg-white shadow-[0_1px_2px_rgb(16_24_40/0.06),0_6px_16px_-6px_rgb(16_24_40/0.14)] ring-1 ring-slate-200/80"
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                />
+              )}
               <span
                 className={cn(
-                  "flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors duration-200 [&_svg]:size-[18px]",
-                  active ? "bg-brand-50 text-brand-600 ring-brand-100" : "bg-white text-ink-400 ring-slate-200 group-hover:text-ink-600",
+                  "relative flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-all duration-200 [&_svg]:size-[17px]",
+                  active
+                    ? "bg-brand-600 text-white shadow-[0_4px_10px_-3px_rgb(229_39_26/0.45)]"
+                    : "bg-white text-ink-400 ring-1 ring-slate-200 ring-inset group-hover:text-ink-700",
                 )}
               >
                 {t.icon}
               </span>
-              <span className="min-w-0">
-                <span className="flex items-center gap-2">
-                  <span className={cn("text-[14px] font-semibold tracking-[-0.01em] transition-colors duration-200", active ? "text-ink-900" : "text-ink-500 group-hover:text-ink-800")}>{t.label}</span>
+              <span className="relative min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-3">
+                  <span className={cn("text-[14px] font-semibold tracking-[-0.01em] transition-colors duration-200", active ? "text-ink-900" : "text-ink-500 group-hover:text-ink-800")}>
+                    {t.label}
+                  </span>
                   <span
                     className={cn(
-                      "min-w-6 rounded-full px-1.5 text-center text-[11px] leading-[18px] font-semibold tabular-nums ring-1 ring-inset transition-colors duration-200",
-                      active ? "bg-brand-600 text-white ring-brand-600" : "bg-slate-100 text-ink-500 ring-slate-200",
+                      "min-w-6 rounded-md px-1.5 text-center text-[11px] leading-[20px] font-semibold tabular-nums transition-colors duration-200",
+                      active ? "bg-slate-900 text-white" : "bg-slate-200/70 text-ink-500",
                     )}
                   >
                     {t.count}
                   </span>
                 </span>
-                <span className="hidden text-[11.5px] text-ink-400 sm:block">{t.sub}</span>
+                <span className={cn("hidden text-[11.5px] transition-colors duration-200 sm:block", active ? "text-ink-500" : "text-ink-400")}>{t.sub}</span>
               </span>
-              {active && (
-                <motion.span
-                  layoutId="users-roles-tab"
-                  aria-hidden
-                  className="absolute inset-x-2 -bottom-px h-[2.5px] rounded-full bg-brand-600"
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                />
-              )}
             </button>
           );
         })}

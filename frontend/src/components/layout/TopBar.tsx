@@ -5,7 +5,6 @@ import { Globe, Menu, Search } from "lucide-react";
 import { useSidebar } from "./SidebarContext";
 import { CommandSearch } from "./CommandSearch";
 import { NotificationsMenu } from "./NotificationsMenu";
-import { LiveIndicator } from "./LiveSync";
 
 /** Square icon control — menu toggle and notifications. */
 const iconControl =
@@ -59,8 +58,6 @@ export function TopBar() {
       </button>
 
       <div className="ml-auto flex items-center gap-3">
-        <LiveIndicator className="hidden sm:inline-flex" />
-        <span aria-hidden className="hidden h-6 w-px bg-slate-200 sm:block" />
         <NotificationsMenu className={iconControl} />
       </div>
 

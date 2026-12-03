@@ -1,9 +1,8 @@
 "use client";
 
-import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
+import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { ArrowRight, CalendarClock, CarFront, CircleCheck, ListChecks, Route, UserRound, Users, Lock, Paperclip, ShieldAlert, ShieldCheck, TriangleAlert, Upload, X } from "lucide-react";
 import { exceptionContext } from "@/domain/exceptionContext";
 import { RelatedFields, StageChip } from "@/components/domain/ExceptionContext";
@@ -35,7 +34,7 @@ const sizeText = (kb: number) => (kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : 
  *   1. The exception in full — what, how serious, what it blocks, who raised it, the order it sits on
  *      and what has happened on that order.
  *   2. The resolution note.
- *   3. A confirmation, then a "Resolved" screen.
+ *   3. A confirmation, then a "Resolved" success dialog over the page.
  * Read-only when the exception is already resolved or belongs to another team.
  */
 export function ResolveExceptionPage() {
@@ -81,50 +80,6 @@ export function ResolveExceptionPage() {
       setConfirming(false);
       setDone({ note: text, at: new Date().toISOString(), files: files.length });
     }
-  }
-
-  // Resolved: confirm on the page, with where to go next.
-  if (done) {
-    return (
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mx-auto w-full max-w-xl">
-        <section className={cn(cardSurface, "text-center")}>
-          <div className="px-6 pt-10 pb-8 sm:px-10">
-            <motion.span
-              initial={{ scale: 0.6, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.1 }}
-              className="mx-auto flex size-16 items-center justify-center rounded-full bg-sage-50 text-sage-600 ring-8 ring-sage-50/60"
-            >
-              <CircleCheck className="size-8" />
-            </motion.span>
-            <h2 className="mt-5 text-[22px] font-semibold tracking-[-0.02em] text-ink-900">Exception resolved</h2>
-            <p className="mt-1 text-[13.5px] text-ink-500">{e.reason}</p>
-            <dl className="mx-auto mt-6 max-w-sm divide-y divide-slate-100 rounded-xl border border-slate-200 text-left text-[13.5px]">
-              {[
-                ["Order", o ? `${o.id} · ${vehicleName(o)}` : e.orderId],
-                ["Resolved by", `${userName(db, user.id)} · ${dateTime(done.at)}`],
-                ["Note", done.note],
-                ["Attachments", done.files ? `${done.files} file${done.files === 1 ? "" : "s"}` : "None"],
-                ["Next", e.blocking ? "The block is lifted — the order can move on" : "Nothing else to do"],
-              ].map(([k, v]) => (
-                <div key={k} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-                  <dt className="shrink-0 text-ink-400">{k}</dt>
-                  <dd className="min-w-0 text-right break-words text-ink-800">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <footer className="flex flex-col-reverse items-center justify-center gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row">
-            <Button variant="secondary" size="lg" onClick={() => router.push(orderHref)}>
-              View order
-            </Button>
-            <Button size="lg" rightIcon={<ArrowRight />} onClick={() => router.push("/exceptions")}>
-              Back to exceptions
-            </Button>
-          </footer>
-        </section>
-      </motion.div>
-    );
   }
 
   // Files already linked to this exception (attached when it was raised or resolved).
@@ -421,6 +376,36 @@ export function ResolveExceptionPage() {
           { label: "Attachments", value: files.length ? files.map((f) => f.fileName).join(", ") : "None" },
         ]}
         yesLabel="Resolve exception"
+      />
+
+      {/* Resolved — the same success dialog as every other step, over this page (now showing it resolved) */}
+      <SuccessDialog
+        open={!!done}
+        onClose={() => setDone(null)}
+        title="Exception resolved"
+        body={e.blocking ? "The block is lifted — the order can move on." : "The exception is closed. Nothing else to do."}
+        chip={o?.id ?? e.orderId}
+        facts={
+          done
+            ? [
+                { label: "Exception", value: e.reason },
+                { label: "Order", value: o ? `${o.id} · ${vehicleName(o)}` : e.orderId },
+                { label: "Resolved by", value: `${userName(db, user.id)} · ${dateTime(done.at)}` },
+                { label: "Note", value: done.note },
+                { label: "Attachments", value: done.files ? `${done.files} file${done.files === 1 ? "" : "s"}` : "None" },
+              ]
+            : undefined
+        }
+        actions={
+          <>
+            <Button variant="secondary" size="lg" onClick={() => router.push(orderHref)} className="w-full justify-center">
+              View order
+            </Button>
+            <Button size="lg" rightIcon={<ArrowRight />} onClick={() => router.push("/exceptions")} className="w-full justify-center">
+              Back to exceptions
+            </Button>
+          </>
+        }
       />
     </div>
   );

@@ -59,8 +59,13 @@ export function RelatedFields({ ctx, editHref }: { ctx: ExceptionContext; editHr
   if (!ctx.groups.length) return null;
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      {ctx.groups.map((g) => (
-        <div key={g.title} className="rounded-xl border border-slate-200 bg-white">
+      {ctx.groups.map((g, gi) => {
+        // A group alone on its row (the only one, or the last of an odd number) takes the full width,
+        // with its fields side by side.
+        const full = gi === ctx.groups.length - 1 && ctx.groups.length % 2 === 1;
+        const cols = full && g.fields.length > 1;
+        return (
+        <div key={g.title} className={cn("rounded-xl border border-slate-200 bg-white", full && "md:col-span-2")}>
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3.5 py-2.5">
             <p className="text-[12.5px] font-semibold text-ink-900">
               <span className="text-ink-400">{g.step} › </span>
@@ -72,7 +77,7 @@ export function RelatedFields({ ctx, editHref }: { ctx: ExceptionContext; editHr
               </Link>
             )}
           </div>
-          <dl className="divide-y divide-slate-100">
+          <dl className={cn(cols ? "grid grid-cols-1 md:grid-cols-2 md:gap-x-6 [&>div]:border-b [&>div]:border-slate-100 md:[&>div:nth-last-child(-n+2):nth-child(odd)]:border-b-0 [&>div:last-child]:border-b-0" : "divide-y divide-slate-100")}>
             {g.fields.map((f) => (
               <div key={f.key} className="flex items-baseline justify-between gap-3 px-3.5 py-2 text-[13px]">
                 <dt className="shrink-0 text-ink-500">{f.label}</dt>
@@ -83,7 +88,8 @@ export function RelatedFields({ ctx, editHref }: { ctx: ExceptionContext; editHr
             ))}
           </dl>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -10,21 +10,21 @@ import { motion } from "framer-motion";
 import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, UserPlus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
-import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
+import { EntriesLabel, PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
-import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
+import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { ownerText } from "@/components/domain/OrderProgress";
-import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf, type StatusKey } from "@/domain/workflow";
+import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf } from "@/domain/workflow";
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
-import { ORDER_TABS, ordersPageTabs, queueFor, queueStageLabel } from "@/domain/queue";
+import { ordersPageTabs, queueFor, queueStageLabel } from "@/domain/queue";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -32,15 +32,6 @@ import type { Database, Order, OrderStage } from "@/types/domain";
 
 type Filter = string;
 
-/** The register's step tabs: the order lifecycle (Pricing & PO · Payment · Release request · Clearance · Release). */
-const LIFECYCLE_TABS = ORDER_TABS.filter((t) => t.statuses.length);
-const inLifecycle = (o: Order, id: string) => !!LIFECYCLE_TABS.find((t) => t.id === id)?.statuses.includes(statusOf(o).key);
-
-/** Blocked by an exception, or on hold (payment or clearance). */
-function needsAttention(o: Order, blockedIds: Set<string>) {
-  const k = statusOf(o).key;
-  return blockedIds.has(o.id) || k === "payment_hold" || k === "clearance_hold";
-}
 
 export function OrdersPage() {
   const { db, user } = useWorkspace();
@@ -56,11 +47,9 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
   // Ignore stage links from an older build (unknown stage ids).
   const rawStage = params.get("stage") as OrderStage | null;
   const stageParam = rawStage && rawStage in STAGE_INDEX ? rawStage : null;
-  const [status, setStatus] = useState<StatusKey | "">("");
 
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState(params.get("q") ?? "");
-  const [port, setPort] = useState("");
 
   // Employee and Finance: the orders in their work-queue groups plus finished ones, filtered by
   // those groups (see ordersPageTabs). Other roles: procurement orders only. Admin: the full register.
@@ -80,35 +69,25 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     () => new Set(db.exceptions.filter((e) => e.status === "open" && e.blocking).map((e) => e.orderId)),
     [db],
   );
-  const ports = useMemo(() => [...new Set(orders.map((o) => o.voyage.destinationPort))].sort(), [orders]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
     return [...orders]
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((o) => (stageParam ? o.stage === stageParam : true))
-      .filter((o) =>
-        filter === "all" ? true : filter === "attention" ? needsAttention(o, blockedIds) : employeeView ? tabOf(o)?.id === filter : inLifecycle(o, filter),
-      )
-      .filter((o) => !status || statusOf(o).key === status)
-      .filter((o) => !port || o.voyage.destinationPort === port)
+      // Admin: one Stage filter — the same stage names as the table's Stage column.
+      .filter((o) => (filter === "all" ? true : employeeView ? tabOf(o)?.id === filter : statusOf(o).key === filter))
       .filter(
         (o) =>
           !term ||
           [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.voyage.vessel, o.invoice?.invoiceNo].some((v) => v?.toLowerCase().includes(term)),
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, filter, q, port, status, stageParam, blockedIds, employeeView, pageTabs]);
+  }, [orders, filter, q, stageParam, employeeView, pageTabs]);
   const paged = usePaged(rows);
 
   const count = (f: Filter) =>
-    f === "all"
-      ? orders.length
-      : f === "attention"
-        ? orders.filter((o) => needsAttention(o, blockedIds)).length
-        : employeeView
-          ? orders.filter((o) => tabOf(o)?.id === f).length
-          : orders.filter((o) => inLifecycle(o, f)).length;
+    f === "all" ? orders.length : employeeView ? orders.filter((o) => tabOf(o)?.id === f).length : orders.filter((o) => statusOf(o).key === f).length;
 
   const queueTotal = (id: string) => queueGroups.find((g) => g.id === id)?.orders.length ?? 0;
   const active = orders.filter(isActive);
@@ -190,7 +169,8 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
       <TableCard
         toolbar={
           <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <EntriesLabel count={rows.length} />
               {stageParam && (
                 <button
                   onClick={() => router.replace("/orders")}
@@ -211,7 +191,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     paged.setPage(1);
                   }}
                   items={[
-                    { value: "all" as Filter, label: "All", count: count("all") },
+                    { value: "all" as Filter, label: "All stages", count: count("all") },
                     ...(pageTabs ?? []).map((t) => ({ value: t.id as Filter, label: t.label, count: count(t.id) })),
                   ]}
                 />
@@ -224,32 +204,11 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     paged.setPage(1);
                   }}
                   items={[
-                    { value: "all" as Filter, label: "All steps", count: count("all") },
-                    { value: "attention" as Filter, label: "Needs attention", count: count("attention") },
-                    ...LIFECYCLE_TABS.map((t) => ({ value: t.id as Filter, label: t.label, count: count(t.id) })),
+                    { value: "all" as Filter, label: "All stages", count: count("all") },
+                    ...STATUS_ORDER.map((k) => ({ value: k as Filter, label: STATUS[k].label, count: count(k) })),
                   ]}
                 />
               )}
-              {!procurementOnly && !employeeView && <Select
-                aria-label="Status"
-                className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-48"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as StatusKey | "");
-                  paged.setPage(1);
-                }}
-                options={[{ label: "All statuses", value: "" }, ...STATUS_ORDER.map((k) => ({ label: STATUS[k].label, value: k }))]}
-              />}
-              <Select
-                aria-label="Destination port"
-                className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-40"
-                value={port}
-                onChange={(e) => {
-                  setPort(e.target.value);
-                  paged.setPage(1);
-                }}
-                options={[{ label: "All ports", value: "" }, ...ports.map((p) => ({ label: p, value: p }))]}
-              />
               <TableSearch
                 value={q}
                 onChange={(v) => {

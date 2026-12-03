@@ -263,7 +263,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                   <button type="button" onClick={() => go(i)} aria-current={current ? "step" : undefined} className="group flex shrink-0 items-center gap-2.5 rounded-full focus-visible:shadow-focus focus-visible:outline-none">
                     <span
                       className={cn(
-                        "flex size-9 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums ring-1 transition-all duration-300 ring-inset",
+                        "flex size-9 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums ring-1 transition-all duration-200 ring-inset",
                         current
                           ? "bg-brand-600 text-white shadow-brand ring-brand-600"
                           : bad

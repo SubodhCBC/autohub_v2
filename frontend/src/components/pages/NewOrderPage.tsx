@@ -352,7 +352,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                 >
                   <span
                     className={cn(
-                      "flex size-9 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums ring-1 transition-all duration-300 ring-inset",
+                      "flex size-9 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums ring-1 transition-all duration-200 ring-inset",
                       current
                         ? "bg-brand-600 text-white shadow-brand ring-brand-600"
                         : bad

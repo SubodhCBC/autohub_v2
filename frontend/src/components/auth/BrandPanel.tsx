@@ -6,256 +6,453 @@ import { Logo } from "@/components/layout/Logo";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 /* --------------------------------------------------------------------------
-   Bottom scene — a port at dusk: gantry cranes and container stacks on the
-   quay, a car carrier sailing past, and a road in front where vehicles drive
-   by slowly in both directions. Native SVG (SMIL) motion, slow and calm.
-   Drawn in a 1000×380 box anchored to the bottom of the panel.
+   Bottom scene — vehicle freight by sea and air in front of a city skyline.
+   Autohub-liveried cargo jets cross the sky; on the harbour, car carriers,
+   ro-ro ships with vehicles on deck and container ships sail past at three
+   distances. Clean white line-and-tint
+   silhouettes on the red, native SVG (SMIL) motion, slow and calm.
+   Drawn in a 1000×380 box anchored to the bottom of the panel (the panel is
+   narrower, so roughly x 170–830 is on screen). Reduced motion → a still frame.
    -------------------------------------------------------------------------- */
 
-type Kind = "sedan" | "suv" | "hatch" | "van";
+const HULL = "#4a0904";
+const TINT = { fill: "url(#bs-super)", fillOpacity: 1, stroke: "#fff", strokeOpacity: 0.75, strokeWidth: 1.2, strokeLinejoin: "round" as const };
 
-/** Side profiles in a 120×40 box, nose to the right (wheel bottoms sit at y≈39). */
-const BODY: Record<Kind, { body: string; glass: string; wheels: [number, number][]; r: number }> = {
-  sedan: {
-    body: "M4 30 L4 24 Q5 20 13 19 L34 17 L47 8 Q51 6 57 6 L78 6 Q84 6 88 10 L98 17 L110 19 Q116 20 116 25 L116 30 Z",
-    glass: "M50 16 L56 9.5 L66 9.5 L66 16 Z M70 16 L70 9.5 L79 9.5 Q83 9.5 86 13 L89 16 Z",
-    wheels: [
-      [28, 31],
-      [94, 31],
-    ],
-    r: 7,
-  },
-  suv: {
-    body: "M4 30 L4 18 Q5 14 12 13 L27 12 L37 4 L92 4 Q98 4 102 9 L108 14 Q116 15 116 21 L116 30 Z",
-    glass: "M40 12 L46 7.5 L67 7.5 L67 12 Z M71 12 L71 7.5 L90 7.5 Q94 7.5 97 11 L98 12 Z",
-    wheels: [
-      [26, 31],
-      [95, 31],
-    ],
-    r: 8,
-  },
-  hatch: {
-    body: "M6 30 L6 22 Q7 18 15 17 L35 16 L49 6 L84 6 Q90 6 94 11 L106 21 Q110 22 110 26 L110 30 Z",
-    glass: "M52 15 L59 9.5 L72 9.5 L72 15 Z M76 15 L76 9.5 L84 9.5 Q88 9.5 91 13 L93 15 Z",
-    wheels: [
-      [27, 31],
-      [90, 31],
-    ],
-    r: 7,
-  },
-  van: {
-    body: "M4 30 L4 8 Q4 4 8 4 L82 4 Q90 4 96 10 L108 18 Q116 19 116 24 L116 30 Z",
-    glass: "M84 8 L95 16 L84 16 Z M12 8 H40 V15 H12 Z M46 8 H78 V15 H46 Z",
-    wheels: [
-      [26, 31],
-      [95, 31],
-    ],
-    r: 8,
-  },
-};
+/** The real Autohub artwork as an SVG image. On mirrored (leftward) craft it is flipped back so it always reads. */
+function BrandArt({ src, x, y, w, h, flip }: { src: string; x: number; y: number; w: number; h: number; flip?: boolean }) {
+  return (
+    <g transform={flip ? `translate(${2 * x + w} 0) scale(-1 1)` : undefined}>
+      <image href={src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid meet" />
+    </g>
+  );
+}
 
-function Wheel({ cx, cy, r, spin }: { cx: number; cy: number; r: number; spin: number | null }) {
+/** Small deterministic PRNG so the skyline is identical on server and client. */
+function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type Building = { x: number; w: number; h: number; windows: { x: number; y: number; o: number; twinkle?: number }[] };
+
+function skyline(seed: number, minW: number, maxW: number, minH: number, maxH: number, lit: boolean): Building[] {
+  const r = rng(seed);
+  const out: Building[] = [];
+  for (let x = -20; x < 1020; ) {
+    const w = Math.round(minW + r() * (maxW - minW));
+    // Taller towers toward the middle of the visible panel
+    const centre = 1 - Math.min(1, Math.abs(x + w / 2 - 500) / 420) * 0.45;
+    const h = Math.round((minH + r() * (maxH - minH)) * centre);
+    const windows: Building["windows"] = [];
+    if (lit)
+      for (let wy = 230 - h + 6; wy < 226; wy += 7)
+        for (let wx = x + 4; wx < x + w - 4; wx += 6) {
+          const roll = r();
+          if (roll < 0.42) windows.push({ x: wx, y: wy, o: 0.1 + r() * 0.3, twinkle: roll < 0.012 ? 3 + Math.round(r() * 5) : undefined });
+        }
+    out.push({ x, w, h, windows });
+    x += w + Math.round(r() * 4);
+  }
+  return out;
+}
+
+const FAR_CITY = skyline(7, 14, 30, 22, 72, false);
+const NEAR_CITY = skyline(21, 20, 42, 34, 112, true);
+
+/** City skyline behind the harbour: a hazy far row, a nearer row with lit windows, a needle tower and a spire. */
+function City({ reduce }: { reduce: boolean | null }) {
   return (
     <g>
-      <circle cx={cx} cy={cy} r={r} fill="#a8190f" stroke="#fff" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
-      <circle cx={cx} cy={cy} r={r * 0.45} fill="none" stroke="#fff" strokeOpacity="0.7" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      <g stroke="#fff" strokeOpacity="0.7" strokeWidth="1" vectorEffect="non-scaling-stroke">
-        <path d={`M${cx - r * 0.85} ${cy} H${cx + r * 0.85} M${cx} ${cy - r * 0.85} V${cy + r * 0.85}`} />
-        {spin && (
-          <animateTransform attributeName="transform" type="rotate" from={`0 ${cx} ${cy}`} to={`360 ${cx} ${cy}`} dur={`${spin}s`} repeatCount="indefinite" />
-        )}
+      <g fill="#7d1009" fillOpacity="0.16">
+        {FAR_CITY.map((b) => (
+          <rect key={b.x} x={b.x} y={230 - b.h} width={b.w} height={b.h} />
+        ))}
+      </g>
+
+      {/* Needle tower (left) and a spired high-rise (right of centre) */}
+      <g fill="#7d1009" fillOpacity="0.34" stroke="#fff" strokeOpacity="0.2" strokeWidth="0.8">
+        <path d="M296 230 L299 120 H305 L308 230 Z" />
+        <path d="M290 122 Q302 108 314 122 Q302 130 290 122 Z" />
+        <path d="M296 112 H308 V106 H296 Z" />
+        <path d="M302 106 V62" fill="none" strokeOpacity="0.35" />
+        <path d="M592 230 V112 L604 98 L616 112 V230 Z" />
+        <path d="M604 98 V70" fill="none" strokeOpacity="0.35" />
+      </g>
+
+      <g>
+        {NEAR_CITY.map((b) => (
+          <g key={b.x}>
+            <rect x={b.x} y={230 - b.h} width={b.w} height={b.h} fill="#7d1009" fillOpacity="0.3" />
+            <path d={`M${b.x} ${230 - b.h} H${b.x + b.w}`} stroke="#fff" strokeOpacity="0.16" />
+            {b.windows.map((w, i) => (
+              <rect key={i} x={w.x} y={w.y} width="2.4" height="3" fill="#ffe7d6" fillOpacity={w.o}>
+                {!reduce && w.twinkle && (
+                  <animate attributeName="fill-opacity" values={`${w.o};0.85;${w.o}`} dur={`${w.twinkle}s`} repeatCount="indefinite" />
+                )}
+              </rect>
+            ))}
+          </g>
+        ))}
+      </g>
+      {/* Spire beacon */}
+      <circle cx="604" cy="70" r="1.6" fill="#fff">
+        {!reduce && <animate attributeName="opacity" values="1;0.2;1" dur="2.4s" repeatCount="indefinite" />}
+      </circle>
+    </g>
+  );
+}
+
+/** A vehicle on deck, 22 long, nose right, wheels on y=0. No lamps — just the silhouette. */
+function DeckCar({ x, suv }: { x: number; suv?: boolean }) {
+  const body = suv
+    ? "M1 -2 V-6 Q1 -7 3 -7.2 L6.5 -7.5 L8.5 -10 H18 Q19.8 -10 20.4 -8.4 L21.4 -6.2 Q22 -5.6 22 -4 V-2 Z"
+    : "M1 -2 Q1 -4.6 4 -5 L7.4 -5.6 L10.4 -8.8 H15.6 L18.8 -5.6 L21 -5 Q22 -4.6 22 -2.6 V-2 Z";
+  return (
+    <g transform={`translate(${x} 0)`}>
+      <path d={body} fill="#fff" fillOpacity="0.88" />
+      <circle cx="6" cy="-1.6" r="1.7" fill={HULL} stroke="#fff" strokeWidth="0.6" />
+      <circle cx="17.5" cy="-1.6" r="1.7" fill={HULL} stroke="#fff" strokeWidth="0.6" />
+    </g>
+  );
+}
+
+/** Pure car & truck carrier (PCTC): the tall, boxy vehicle ship. Waterline y=0, bow right, 300 long. */
+function CarCarrier({ brand, flip }: { brand?: boolean; flip?: boolean }) {
+  return (
+    <g>
+      <path d="M0 -14 V-78 Q0 -82 4 -82 H258 Q284 -82 295 -58 Q301 -40 302 -14 Z" {...TINT} {...(brand ? { fill: "url(#bs-livery)" } : {})} />
+      <path d="M0 -14 H302 Q310 -12 312 -6 Q311 0 300 0 H10 Q3 0 1 -6 Z" fill="url(#bs-hull)" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M2 -64 H291 M2 -44 H299 M2 -26 H301" stroke={brand ? "#e5271a" : "#fff"} strokeOpacity={brand ? 0.14 : 0.22} />
+      <path d="M0 -20 H301" stroke="#fff" strokeOpacity="0.5" strokeWidth="2" />
+      {/* Bridge forward, funnel aft */}
+      <path d="M236 -82 V-95 Q236 -97 238 -97 H270 Q274 -97 276 -93 L278 -82" {...TINT} />
+      <path d="M241 -91 H272" stroke="#fff" strokeOpacity="0.7" strokeDasharray="3 2.5" />
+      <path d="M18 -82 V-96 H34 V-82" {...TINT} />
+      {/* Stern ramp */}
+      <path d="M2 -16 L-14 -2" stroke="#fff" strokeOpacity="0.5" />
+      {brand && <BrandArt src="/brand/autohub-logo.png" x={50} y={-62} w={196} h={29} flip={flip} />}
+    </g>
+  );
+}
+
+/** Ro-ro ship with a deck load of vehicles. Waterline y=0, bow right, 264 long. */
+function RoRo() {
+  const cars = [60, 85, 110, 135, 160, 185, 210, 235];
+  return (
+    <g>
+      <path d="M0 -22 H266 L252 -3 Q249 0 242 0 H14 Q6 0 3 -6 Z" fill="url(#bs-hull)" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M4 -12 H258" stroke="#fff" strokeOpacity="0.2" />
+      {/* Bridge aft */}
+      <path d="M8 -22 V-56 Q8 -58 10 -58 H44 V-22" {...TINT} />
+      <path d="M13 -50 H40 M13 -40 H40" stroke="#fff" strokeOpacity="0.55" strokeDasharray="3 2.5" />
+      <path d="M24 -58 V-66" stroke="#fff" strokeOpacity="0.6" />
+      {/* Upper car deck on pillars, cars on both decks */}
+      <path d="M52 -36 H252" stroke="#fff" strokeOpacity="0.6" />
+      <path d="M58 -22 V-36 M150 -22 V-36 M248 -22 V-36" stroke="#fff" strokeOpacity="0.3" />
+      <g transform="translate(0 -22.5)">
+        {cars.map((x, i) => (
+          <DeckCar key={x} x={x} suv={i % 3 === 1} />
+        ))}
+      </g>
+      <g transform="translate(0 -36.5)">
+        {cars.slice(0, 7).map((x, i) => (
+          <DeckCar key={x} x={x + 12} suv={i % 3 === 0} />
+        ))}
       </g>
     </g>
   );
 }
 
-function Vehicle({ kind, spin }: { kind: Kind; spin: number | null }) {
-  const v = BODY[kind];
+/** Container ship. Waterline y=0, bow right, 326 long. */
+function ContainerShip() {
+  const cols = Array.from({ length: 13 }, (_, i) => 58 + i * 19);
+  const tiers = [4, 4, 3, 4, 4, 3, 3, 4, 4, 3, 4, 3, 2];
   return (
     <g>
-      {/* Headlight beam ahead, soft shadow under */}
-      <polygon points="114,20 200,8 200,36" fill="url(#bs-beam)" />
-      <ellipse cx="60" cy="40" rx="58" ry="3" fill="#3a0703" opacity="0.35" />
-      <circle cx="114" cy="21" r="2.2" fill="#fff" />
-      <path d={v.body} fill="#fff" fillOpacity="0.08" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      <path d={v.glass} fill="#fff" fillOpacity="0.18" stroke="#fff" strokeOpacity="0.8" strokeWidth="1" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      {v.wheels.map(([x, y]) => (
-        <Wheel key={x} cx={x} cy={y} r={v.r} spin={spin} />
+      <path d="M0 -18 H328 L315 -3 Q312 0 305 0 H12 Q5 0 2 -6 Z" fill="url(#bs-hull)" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M14 -18 V-62 Q14 -64 16 -64 H46 V-18" {...TINT} />
+      <path d="M19 -56 H42" stroke="#fff" strokeOpacity="0.55" strokeDasharray="3 2.5" />
+      {cols.map((x, c) =>
+        Array.from({ length: tiers[c] }, (_, r) => (
+          <g key={`${c}-${r}`}>
+            <rect x={x} y={-18 - (r + 1) * 9.5} width="18" height="9" rx="0.8" fill={(r + c) % 3 === 0 ? "url(#bs-box-light)" : "url(#bs-super)"} stroke="#fff" strokeOpacity="0.4" strokeWidth="0.7" />
+            <path d={`M${x + 0.8} ${-18 - (r + 1) * 9.5 + 0.8} H${x + 17.2}`} stroke="#fff" strokeOpacity="0.45" strokeWidth="0.7" />
+          </g>
+        )),
+      )}
+    </g>
+  );
+}
+
+/** Wide-body freighter, nose right, ~132 long, centred on y=0, with fading contrails.
+ *  Shaded for volume: lit crown, shadowed belly, far wing/tailplane in shade behind
+ *  the fuselage, near wing angled toward the viewer with round engine nacelles. */
+function CargoJet({ flip }: { flip?: boolean }) {
+  return (
+    <g>
+      <rect x="-280" y="13.4" width="270" height="1.8" fill="url(#bs-contrail)" />
+      <rect x="-240" y="7.8" width="232" height="1.4" fill="url(#bs-contrail)" opacity="0.7" />
+      {/* Far side, in shade behind the fuselage */}
+      <path d="M64 -3 L50 -14 Q50 -15.5 52 -15.5 H57 L86 -4 Z" fill="url(#bs-wing-far)" />
+      <path d="M12 -3 L3 -10 H9 L22 -3 Z" fill="url(#bs-wing-far)" />
+      {/* Fin */}
+      <path d="M6 -4 L-4 -24 Q-3 -26 0 -26 H8 L24 -4 Z" fill="url(#bs-fin)" />
+      <BrandArt src="/brand/autohub-mark.png" x={2} y={-21} w={12} h={7} flip={flip} />
+      {/* Fuselage with the upper-deck hump */}
+      <path d="M2 -1 Q3 -5 12 -5.5 L84 -6 Q96 -6 102 -10 Q110 -14 118 -12 Q128 -9 131 -3 Q132 1 127 2.5 L12 3.5 Q3 3.5 2 -1 Z" fill="url(#bs-fuselage)" />
+      <path d="M14 -5.2 L84 -5.7 Q96 -5.7 102 -9.6 Q110 -13.4 118 -11.6" fill="none" stroke="#fff" strokeWidth="0.9" />
+      <path d="M121 -9.4 Q126.5 -8.4 128.6 -5 H122.5 Z" fill="#3a0703" fillOpacity="0.75" />
+      <path d="M106 -9 H118" stroke="#3a0703" strokeOpacity="0.45" strokeWidth="1.1" strokeDasharray="1.6 1.4" />
+      <path d="M14 1.4 H122" stroke="#e5271a" strokeOpacity="0.9" strokeWidth="1.1" />
+      <BrandArt src="/brand/autohub-logo.png" x={36} y={-5.6} w={52} h={7.6} flip={flip} />
+      {/* Near wing, swept toward the viewer, with two nacelles */}
+      <path d="M54 2 L28 20 Q27 22.5 30.5 22.5 H40 L88 4 Z" fill="url(#bs-wing)" />
+      <path d="M54 2.2 L88 4" stroke="#fff" strokeWidth="0.8" />
+      <rect x="33" y="11.8" width="17" height="5.4" rx="2.7" fill="url(#bs-engine)" />
+      <ellipse cx="50" cy="14.5" rx="1.3" ry="2.5" fill="#3a0703" fillOpacity="0.65" />
+      <rect x="52" y="6.2" width="15" height="4.8" rx="2.4" fill="url(#bs-engine)" />
+      <ellipse cx="67" cy="8.6" rx="1.2" ry="2.2" fill="#3a0703" fillOpacity="0.65" />
+      {/* Near tailplane */}
+      <path d="M6 1 L-6 9 Q-6.5 10 -5 10 H3 L21 2 Z" fill="url(#bs-wing)" />
+    </g>
+  );
+}
+
+type Craft = {
+  kind: "carrier" | "roro" | "container" | "jet";
+  /** Waterline (ships) or flight level (jets). */
+  y: number;
+  scale: number;
+  opacity: number;
+  /** Seconds to cross the box. */
+  dur: number;
+  dir: 1 | -1;
+  /** How far into its crossing it starts (0–1), so the scene is populated at once. */
+  phase: number;
+  brand?: boolean;
+};
+
+/** Back to front, so nearer craft paint over farther ones. */
+const CRAFT: Craft[] = [
+  { kind: "jet", y: 122, scale: 0.6, opacity: 0.7, dur: 52, dir: -1, phase: 0.3 },
+  { kind: "jet", y: 160, scale: 1.05, opacity: 1, dur: 36, dir: 1, phase: 0.42 },
+  { kind: "container", y: 236, scale: 0.26, opacity: 0.55, dur: 150, dir: -1, phase: 0.25 },
+  { kind: "carrier", y: 238, scale: 0.24, opacity: 0.55, dur: 140, dir: 1, phase: 0.3 },
+  { kind: "roro", y: 280, scale: 0.6, opacity: 0.85, dur: 100, dir: -1, phase: 0.26 },
+  { kind: "container", y: 284, scale: 0.46, opacity: 0.8, dur: 110, dir: 1, phase: 0.3 },
+  { kind: "carrier", y: 352, scale: 0.86, opacity: 1, dur: 90, dir: 1, phase: 0.45, brand: true },
+];
+
+const LENGTH = { carrier: 312, roro: 266, container: 328, jet: 132 };
+
+function CraftLane({ c, reduce }: { c: Craft; reduce: boolean | null }) {
+  const len = LENGTH[c.kind] * c.scale;
+  // Enter fully off one side, leave fully off the other (contrails are long, so jets get extra room).
+  const pad = c.kind === "jet" ? 300 * c.scale : 0;
+  const from = c.dir === 1 ? -len - 20 : 1020 + pad;
+  const to = c.dir === 1 ? 1020 + pad : -len - 20;
+  const staticX = from + (to - from) * c.phase;
+  const ship = c.kind !== "jet";
+  const shape =
+    c.kind === "carrier" ? <CarCarrier brand={c.brand} flip={c.dir === -1} /> : c.kind === "roro" ? <RoRo /> : c.kind === "container" ? <ContainerShip /> : <CargoJet flip={c.dir === -1} />;
+
+  return (
+    <g opacity={c.opacity}>
+      <g transform={reduce ? `translate(${staticX} ${c.y})` : undefined}>
+        {!reduce && (
+          <animateTransform
+            attributeName="transform"
+            type="translate"
+            from={`${from} ${c.y}`}
+            to={`${to} ${c.y}`}
+            dur={`${c.dur}s`}
+            begin={`-${(c.dur * c.phase).toFixed(1)}s`}
+            repeatCount="indefinite"
+          />
+        )}
+        {/* Leftward craft are mirrored about their own centre, so the same drawing faces the right way. */}
+        <g transform={c.dir === 1 ? `scale(${c.scale})` : `translate(${len} 0) scale(${-c.scale} ${c.scale})`}>
+          {ship && (
+            <g stroke="#fff" fill="none" strokeLinecap="round">
+              {/* Wake astern and bow wave */}
+              <path d="M-6 -2 Q-60 1 -150 0" strokeOpacity="0.3" strokeWidth="1.4" />
+              <path d="M-6 1 Q-50 4 -110 4" strokeOpacity="0.18" />
+              <path d={`M${LENGTH[c.kind] - 8} 0 Q${LENGTH[c.kind] + 6} -1 ${LENGTH[c.kind] + 16} 2`} strokeOpacity="0.4" />
+            </g>
+          )}
+          {/* Mirror reflection on the water */}
+          {ship && (
+            <g transform="scale(1 -0.5)" opacity="0.16">
+              {shape}
+            </g>
+          )}
+          <g>
+            {!reduce && ship && (
+              <animateTransform attributeName="transform" type="translate" values="0 0;0 -1.6;0 0" dur={`${5 + c.phase * 3}s`} repeatCount="indefinite" />
+            )}
+            {shape}
+          </g>
+          {ship && <ellipse cx={LENGTH[c.kind] / 2} cy="1" rx={LENGTH[c.kind] / 2} ry="3" fill="#3a0703" opacity="0.35" />}
+        </g>
+      </g>
+    </g>
+  );
+}
+
+/** Wave lines in perspective: thin, short and close together at the horizon; longer, bolder and further apart up close. */
+const WAVE_ROWS = Array.from({ length: 10 }, (_, k) => {
+  const t = k / 9;
+  return {
+    y: Math.round((236 + 140 * t ** 1.7) * 10) / 10,
+    w: 0.5 + 1.6 * t,
+    o: 0.07 + 0.15 * t,
+    dash: `${Math.round(8 + 70 * t)} ${Math.round(14 + 60 * t)}`,
+    dur: Math.round(44 - 28 * t),
+  };
+});
+
+/** Sun glitter: a column of short highlights widening toward the viewer, twinkling. */
+const GLITTER = (() => {
+  const r = rng(99);
+  return Array.from({ length: 26 }, (_, i) => {
+    const t = i / 25;
+    const w = 5 + 34 * t;
+    return { x: Math.round(700 - w / 2 + (r() - 0.5) * 60 * t), y: Math.round(236 + 140 * t ** 1.5), w: Math.round(w), o: 0.18 + Math.round(r() * 30) / 100, dur: 1.4 + Math.round(r() * 24) / 10 };
+  });
+})();
+
+function Waves({ reduce }: { reduce: boolean | null }) {
+  return (
+    <g stroke="#fff" strokeLinecap="round">
+      {WAVE_ROWS.map((r) => (
+        <path key={r.y} d={`M-50 ${r.y} H1050`} strokeOpacity={r.o} strokeWidth={r.w} strokeDasharray={r.dash}>
+          {!reduce && <animate attributeName="stroke-dashoffset" from="0" to="-400" dur={`${r.dur}s`} repeatCount="indefinite" />}
+        </path>
+      ))}
+      {GLITTER.map((g, i) => (
+        <path key={i} d={`M${g.x} ${g.y} h${g.w}`} stroke="#ffe7d6" strokeOpacity={g.o} strokeWidth={0.8 + g.w / 30}>
+          {!reduce && <animate attributeName="stroke-opacity" values={`${g.o};0.05;${g.o}`} dur={`${g.dur}s`} repeatCount="indefinite" />}
+        </path>
       ))}
     </g>
   );
 }
 
-type Lane = {
-  /** Road surface the wheels sit on. */
-  base: number;
-  scale: number;
-  opacity: number;
-  /** Seconds to cross the scene — long, for slow motion. */
-  dur: number;
-  dir: 1 | -1;
-  cars: Kind[];
-};
-
-const LANES: Lane[] = [
-  { base: 318, scale: 0.6, opacity: 0.6, dur: 38, dir: 1, cars: ["hatch", "van", "sedan"] },
-  { base: 368, scale: 0.92, opacity: 0.9, dur: 30, dir: -1, cars: ["sedan", "suv", "van"] },
-];
-
-function LaneTraffic({ lane, li, reduce }: { lane: Lane; li: number; reduce: boolean | null }) {
-  const from = lane.dir === 1 ? -220 : 1220;
-  const to = lane.dir === 1 ? 1220 : -220;
-  const y = lane.base - 39 * lane.scale;
-  const spin = reduce ? null : +(lane.dur / 16).toFixed(2);
-
+/** The skyline's silhouette only — used for its reflection in the harbour. */
+function CityReflection() {
   return (
-    <g opacity={lane.opacity}>
-      {lane.cars.map((kind, ci) => {
-        const offset = (lane.dur / lane.cars.length) * ci + li * 4.5;
-        const staticX = 120 + ((ci + 0.5) / lane.cars.length) * 760;
-        return (
-          <g key={ci} transform={reduce ? `translate(${staticX} ${y})` : undefined}>
-            {!reduce && (
-              <animateTransform
-                attributeName="transform"
-                type="translate"
-                from={`${from} ${y}`}
-                to={`${to} ${y}`}
-                dur={`${lane.dur}s`}
-                begin={`-${offset.toFixed(2)}s`}
-                repeatCount="indefinite"
-              />
-            )}
-            <g transform={`scale(${lane.dir * lane.scale} ${lane.scale})`}>
-              <Vehicle kind={kind} spin={spin} />
-            </g>
-          </g>
-        );
-      })}
+    <g mask="url(#bs-refl-mask)">
+      <g transform="translate(0 460) scale(1 -1)" fill="#3a0703" fillOpacity="0.28">
+        {NEAR_CITY.map((b) => (
+          <rect key={b.x} x={b.x} y={230 - b.h} width={b.w} height={b.h} />
+        ))}
+        <path d="M296 230 L299 120 H305 L308 230 Z M592 230 V112 L604 98 L616 112 V230 Z" />
+      </g>
     </g>
   );
 }
 
-/** Ship-to-shore gantry crane standing on the quay at x, top of legs h above it. */
-function Crane({ x, h, boom = 120 }: { x: number; h: number; boom?: number }) {
-  const g = 232;
-  const top = g - h;
-  return (
-    <g stroke="#fff" fill="none" strokeLinecap="round">
-      <path d={`M${x} ${g} V${top} M${x + 36} ${g} V${top}`} strokeOpacity="0.45" strokeWidth="1.6" />
-      <path d={`M${x} ${g - h * 0.45} H${x + 36} M${x} ${g - h * 0.45} L${x + 36} ${top}`} strokeOpacity="0.28" />
-      <path d={`M${x - 26} ${top} H${x + boom}`} strokeOpacity="0.5" strokeWidth="2.2" />
-      <path d={`M${x} ${top} L${x + 18} ${top - 26} L${x + 36} ${top} M${x + 18} ${top - 26} L${x + boom} ${top}`} strokeOpacity="0.32" />
-      <rect x={x + 44} y={top + 2} width="12" height="8" fill="#fff" fillOpacity="0.25" stroke="none" />
-      <path d={`M${x + 50} ${top + 10} V${top + 34}`} strokeOpacity="0.3" />
-    </g>
-  );
-}
-
-/** A stack of containers: cols × rows of 26×11 boxes, alternately shaded. */
-function Containers({ x, cols, rows }: { x: number; cols: number; rows: number }) {
-  const cells = [];
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++)
-      cells.push(
-        <rect
-          key={`${r}-${c}`}
-          x={x + c * 27}
-          y={232 - (r + 1) * 12}
-          width="26"
-          height="11"
-          rx="1"
-          fill="#fff"
-          fillOpacity={(r + c) % 2 ? 0.1 : 0.17}
-          stroke="#fff"
-          strokeOpacity="0.28"
-          strokeWidth="0.8"
-        />,
-      );
-  return <g>{cells}</g>;
-}
-
-/** Car carrier (PCTC) with the waterline at y=0, bow on the left. */
-function Ship() {
-  return (
-    <g strokeWidth="1.2">
-      <path d="M-6 -33 L330 -33 L318 -5 Q315 0 308 0 L18 0 Q8 0 4 -9 Z" fill="#4a0904" fillOpacity="0.45" stroke="#fff" strokeOpacity="0.6" />
-      <path d="M2 -33 L10 -69 Q14 -83 30 -83 L312 -83 Q318 -83 318 -77 L318 -33 Z" fill="#4a0904" fillOpacity="0.32" stroke="#fff" strokeOpacity="0.6" />
-      <path d="M8 -59 H318 M5 -46 H318" stroke="#fff" strokeOpacity="0.2" />
-      <path d="M40 -83 V-101 H86 V-83" fill="#4a0904" fillOpacity="0.45" stroke="#fff" strokeOpacity="0.6" />
-      <path d="M46 -93 H80" stroke="#fff" strokeOpacity="0.55" strokeDasharray="4 3" />
-      <path d="M270 -83 V-99 Q270 -103 274 -103 H288 Q292 -103 292 -99 V-83" fill="#4a0904" fillOpacity="0.45" stroke="#fff" strokeOpacity="0.5" />
-      <path d="M330 -5 Q380 -8 450 -1" stroke="#fff" strokeOpacity="0.28" fill="none" />
-      <path d="M326 1 Q370 1 420 6" stroke="#fff" strokeOpacity="0.16" fill="none" />
-    </g>
-  );
-}
-
-function PortScene() {
+function FreightScene() {
   const reduce = useReducedMotion();
   return (
     <motion.svg
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%] w-full"
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] w-full"
       viewBox="0 0 1000 380"
       preserveAspectRatio="xMidYMax slice"
       aria-hidden
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 1.4, ease: EASE, delay: 0.4 }}
+      transition={{ duration: 1.4, ease: EASE, delay: 0.9 }}
     >
       <defs>
-        <linearGradient id="bs-beam" gradientUnits="userSpaceOnUse" x1="114" y1="0" x2="200" y2="0">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.32" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
         {/* The scene fades up into the red background */}
         <linearGradient id="bs-fade" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.38" stopColor="#fff" stopOpacity="1" />
+          <stop offset="0.3" stopColor="#fff" stopOpacity="1" />
         </linearGradient>
         <mask id="bs-mask">
           <rect width="1000" height="380" fill="url(#bs-fade)" />
         </mask>
-        <linearGradient id="bs-road" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3a0703" stopOpacity="0.18" />
-          <stop offset="1" stopColor="#3a0703" stopOpacity="0.42" />
+        {/* Water: hazy and light at the horizon, deep up close */}
+        <linearGradient id="bs-sea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#e0463a" stopOpacity="0.55" />
+          <stop offset="0.22" stopColor="#a3170e" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#3a0703" stopOpacity="0.78" />
+        </linearGradient>
+        <linearGradient id="bs-haze" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0.16" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="bs-refl" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <mask id="bs-refl-mask" maskUnits="userSpaceOnUse" x="0" y="230" width="1000" height="80">
+          <rect y="230" width="1000" height="80" fill="url(#bs-refl)" />
+        </mask>
+        {/* Volume shading — lit from above */}
+        <linearGradient id="bs-fuselage" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.5" stopColor="#f7efee" />
+          <stop offset="1" stopColor="#b9a3a0" />
+        </linearGradient>
+        <linearGradient id="bs-wing" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f6eeec" />
+          <stop offset="1" stopColor="#c2aaa6" />
+        </linearGradient>
+        <linearGradient id="bs-wing-far" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c4aeaa" />
+          <stop offset="1" stopColor="#957a76" />
+        </linearGradient>
+        <linearGradient id="bs-fin" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#d8c8c5" />
+          <stop offset="1" stopColor="#ffffff" />
+        </linearGradient>
+        <linearGradient id="bs-engine" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.55" stopColor="#e6d9d7" />
+          <stop offset="1" stopColor="#8f7470" />
+        </linearGradient>
+        <linearGradient id="bs-hull" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a1180f" />
+          <stop offset="1" stopColor="#4a0904" />
+        </linearGradient>
+        <linearGradient id="bs-super" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#e8463a" />
+          <stop offset="1" stopColor="#b31a11" />
+        </linearGradient>
+        <linearGradient id="bs-box-light" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f08479" />
+          <stop offset="1" stopColor="#d9564b" />
+        </linearGradient>
+        <linearGradient id="bs-livery" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.6" stopColor="#f3e9e7" />
+          <stop offset="1" stopColor="#cdb9b6" />
+        </linearGradient>
+        <linearGradient id="bs-contrail" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0.5" />
         </linearGradient>
       </defs>
 
       <g mask="url(#bs-mask)">
-        {/* Port on the quay: cranes and container stacks */}
-        <g>
-          <path d="M0 232 H1000" stroke="#fff" strokeOpacity="0.3" />
-          <Containers x={210} cols={4} rows={3} />
-          <Containers x={330} cols={3} rows={2} />
-          <Containers x={640} cols={5} rows={2} />
-          <Containers x={790} cols={3} rows={4} />
-          <Crane x={120} h={92} />
-          <Crane x={460} h={110} boom={140} />
-          <Crane x={880} h={86} boom={100} />
-        </g>
+        <City reduce={reduce} />
 
-        {/* Sea, with the car carrier sailing slowly past */}
-        <rect y="232" width="1000" height="48" fill="#3a0703" fillOpacity="0.12" />
-        <g stroke="#fff" strokeOpacity="0.14" strokeDasharray="30 22">
-          <path d="M0 248 H1000" />
-          <path d="M-26 262 H1000" strokeOpacity="0.09" />
-        </g>
-        <g transform="translate(0 270) scale(0.62)">
-          <g transform={reduce ? "translate(700 0)" : undefined}>
-            {!reduce && <animateTransform attributeName="transform" type="translate" from="1650 0" to="-560 0" dur="110s" begin="-58s" repeatCount="indefinite" />}
-            <Ship />
-          </g>
-        </g>
+        {/* Sea and horizon */}
+        <rect y="230" width="1000" height="150" fill="url(#bs-sea)" />
+        <CityReflection />
+        <rect y="222" width="1000" height="16" fill="url(#bs-haze)" />
+        <path d="M0 230 H1000" stroke="#fff" strokeOpacity="0.32" />
+        <Waves reduce={reduce} />
 
-        {/* Road in front */}
-        <rect y="282" width="1000" height="98" fill="url(#bs-road)" />
-        <path d="M0 282 H1000" stroke="#fff" strokeOpacity="0.25" />
-        <path d="M0 330 H1000" stroke="#fff" strokeOpacity="0.3" strokeDasharray="34 26" />
-        <path d="M0 376 H1000" stroke="#fff" strokeOpacity="0.18" />
-
-        {LANES.map((lane, i) => (
-          <LaneTraffic key={lane.base} lane={lane} li={i} reduce={reduce} />
+        {CRAFT.map((c, i) => (
+          <CraftLane key={i} c={c} reduce={reduce} />
         ))}
       </g>
     </motion.svg>
@@ -321,7 +518,7 @@ export function BrandPanel() {
   return (
     <div className="relative hidden overflow-hidden bg-brand-600 lg:flex lg:w-1/2">
       <Backdrop />
-      <PortScene />
+      <FreightScene />
 
       {/* Lock-up */}
       <div className="relative flex flex-1 flex-col items-center justify-center px-12 pb-[18dvh]">
@@ -329,7 +526,8 @@ export function BrandPanel() {
           className="flex flex-col items-center"
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.9, ease: EASE }}
+          // After the sign-in card (which enters at ~0.05s) so the eye lands there first.
+          transition={{ duration: 0.9, ease: EASE, delay: 0.45 }}
         >
           <Logo tone="brand" size={62} className="items-center drop-shadow-[0_10px_24px_rgb(0_0_0/0.25)]" />
           <span className="mt-6 flex items-center gap-3 text-[13px] font-semibold tracking-[0.28em] text-white/85 uppercase">

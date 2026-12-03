@@ -145,13 +145,10 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const [data, setData] = useState<Record<string, string>>({ ...DEFAULTS, vessel: vessels[0] ?? "" });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** Review › "Mark highest risk": the Checker inspects the order (maker-checker) before Generate PO. */
-  const [highRisk, setHighRisk] = useState(false);
   /** Review › Mark highest risk: the confirmation window. */
   const [confirmRisk, setConfirmRisk] = useState(false);
-  /** The note to the Checker: what's typed in the window, and what was kept once marked. */
+  /** The note to the Checker, typed in the Mark highest risk window. */
   const [riskDraft, setRiskDraft] = useState("");
-  const [riskNote, setRiskNote] = useState("");
   const [created, setCreated] = useState<Created | null>(null);
   /** Create order › the confirmation window. */
   const [confirmCreate, setConfirmCreate] = useState(false);
@@ -211,25 +208,34 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     toast.success("Details filled", "All steps are filled — check them, then create the order.");
   }
 
-  function submit() {
+  /** Every step filled correctly? Otherwise jump to the first step with a problem. */
+  function checkAll() {
     setSubmitted(true);
     const first = SECTIONS.findIndex((sec) => sectionErrors(sec) > 0);
     if (first >= 0) {
       toast.error("Some details are missing", `Check ${SECTION_LABEL[SECTIONS[first]].toLowerCase()}.`);
       go(first);
-      return;
+      return false;
     }
-    setConfirmCreate(true);
+    return true;
   }
 
-  /** Confirmed: create the order. */
-  function create() {
+  function submit() {
+    if (checkAll()) setConfirmCreate(true);
+  }
+
+  /**
+   * Confirmed: create the order. Marked highest risk (`risk`), it's created right away with the risk check
+   * and note sent to the Checker — so it shows at once in Awaiting Checker and the Checker's Pending approvals.
+   */
+  function create(risk?: { note: string }) {
     setConfirmCreate(false);
     setSaving(true);
     const actor = { id: user.id, role: user.role };
-    // The order goes to Price & PO, where the price breakdown is set and the PO generated.
-    const r = captureOrderToPoQueue(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk, highRiskNote: highRisk ? riskNote : undefined });
-    // Marked highest risk: the confirmation says the risk check went to the Checker (Awaiting Checker).
+    const highRisk = !!risk;
+    const riskNote = risk?.note;
+    // The order goes to Price & PO (or, highest risk, to the Checker first).
+    const r = captureOrderToPoQueue(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk, highRiskNote: riskNote });
     // Confirm in a popup over the Review step, instead of a separate screen.
     setCreated({
       id: r.id,
@@ -239,7 +245,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       exceptions: willRaise,
       stopped: r.stopped,
       highRisk,
-      riskNote: highRisk ? riskNote : undefined,
+      riskNote,
     });
     setSaving(false);
   }
@@ -251,8 +257,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     setStep(0);
     setReached(0);
     setTouched(new Set());
-    setHighRisk(false);
-    setRiskNote("");
     setRiskDraft("");
     setCreated(null);
   }
@@ -467,33 +471,6 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                 </div>
               ))}
             </div>
-
-            {/* Marked highest risk (from the footer button): a risk check goes to the Checker before Generate PO. */}
-            {highRisk && (
-              <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3.5">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-                  <ShieldAlert className="size-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-semibold text-amber-900">Marked highest risk</p>
-                  <p className="text-[12.5px] text-amber-800">A risk check (inspection) goes to the Checker when you create the order. Generate PO unlocks once the Checker verifies it.</p>
-                  {riskNote && (
-                    <p className="mt-2 rounded-lg border-l-[3px] border-amber-300 bg-white/80 px-3 py-2 text-[13px] text-ink-700">
-                      <span className="mb-0.5 block text-[10.5px] font-semibold tracking-[0.08em] text-amber-700 uppercase">Note to the Checker</span>
-                      {riskNote}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHighRisk(false);
-                    setRiskNote("");
-                  }} className="shrink-0 text-[12.5px] font-semibold text-amber-800 underline-offset-2 hover:underline">
-                  Undo
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -509,9 +486,9 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
               </Button>
             )}
             {/* Review only: send a risk check to the Checker (asks to confirm first). */}
-            {step === REVIEW && !highRisk && (
+            {step === REVIEW && (
               <Button variant="secondary" leftIcon={<ShieldAlert />} onClick={() => {
-                  setRiskDraft(riskNote);
+                  setRiskDraft("");
                   setConfirmRisk(true);
                 }}
                 className="text-amber-700 hover:text-amber-800"
@@ -547,22 +524,22 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             <Button
               leftIcon={<ShieldAlert />}
               disabled={!riskDraft.trim()}
+              loading={saving}
               onClick={() => {
-                setHighRisk(true);
-                setRiskNote(riskDraft.trim());
                 setConfirmRisk(false);
-                toast.success("Marked highest risk", "The risk check and your note go to the Checker when you create the order.");
+                // Create the order now and send the risk check to the Checker.
+                if (checkAll()) create({ note: riskDraft.trim() });
               }}
             >
-              Mark highest risk
+              Send to Checker
             </Button>
           </>
         }
       >
         <ul className="space-y-2.5 text-[13.5px] text-ink-700">
           {[
-            "A risk check (inspection) is sent to the Checker when the order is created — maker-checker.",
-            "The order goes straight to My work queue › Awaiting Checker — Pricing & PO opens once the risk check passes.",
+            "The order is created now and the risk check (inspection) goes straight to the Checker — maker-checker.",
+            "It shows at once in My work queue › Awaiting Checker and the Checker's Pending approvals. Pricing & PO opens once it passes.",
             "Generate PO stays locked until the Checker passes the inspection. If it fails, a blocking exception comes back to you.",
           ].map((t) => (
             <li key={t} className="flex items-start gap-2.5">
@@ -587,20 +564,15 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       <ConfirmDialog
         open={confirmCreate}
         onClose={() => setConfirmCreate(false)}
-        onYes={create}
+        onYes={() => create()}
         icon={<ClipboardCheck />}
         title="Create this order?"
-        body={
-          highRisk
-            ? "The order is saved and a risk check (inspection) goes to the Checker. Generate PO unlocks once it passes."
-            : "The order is saved with an AH reference and goes to Price & PO, where the price breakdown is set and the PO generated."
-        }
-        to={highRisk ? "Checker · Awaiting Checker" : "Price & PO"}
+        body="The order is saved with an AH reference and goes to Price & PO, where the price breakdown is set and the PO generated."
+        to="Price & PO"
         facts={[
           { label: "Vehicle", value: `${v("year")} ${v("make")} ${v("model")}`.trim() },
           { label: "Chassis / VIN", value: v("vin").toUpperCase(), mono: true },
           { label: "Customer", value: v("customer_name") },
-          ...(highRisk && riskNote ? [{ label: "Note to the Checker", value: riskNote }] : []),
           ...(willRaise.length ? [{ label: "Exceptions", value: willRaise.join(", ") }] : []),
         ]}
         yesLabel="Create order"
@@ -626,7 +598,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         onRaise={(ex) => {
           const actor = { id: user.id, role: user.role };
           try {
-            const id = captureOrderWithException(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk }, ex);
+            const id = captureOrderWithException(actor, buildOrderInput(db, data, actor, "manual"), ex);
             toast.success("Order saved with an exception", `${id} · sent to ${ex.ownerRole === "employee" ? "Employee" : ex.ownerRole === "finance" ? "Finance" : "Checker"}`);
             startNew();
             router.push("/exceptions");

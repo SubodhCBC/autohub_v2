@@ -23,6 +23,7 @@ import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { createdOf, unpaidValue, vehicleName } from "@/domain/selectors";
+import { latestInStage } from "@/domain/queue";
 import { PeopleCells, PeopleHeads, TimeCell } from "@/components/domain/PeopleCells";
 import { downloadCsv } from "@/lib/csv";
 import { moneyCompact, moneyExact } from "@/lib/format";
@@ -69,7 +70,8 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
           ? true
           : [o.id, o.customer.name, o.invoice?.invoiceNo, o.billing?.po?.number, vehicleName(o)].some((v) => v?.toLowerCase().includes(term)),
       )
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      // Latest first, by when the order reached this stage — the same order as the work queues.
+      .sort(latestInStage(db));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, filter, q]);
   const paged = usePaged(rows);

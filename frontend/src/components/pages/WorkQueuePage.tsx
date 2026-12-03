@@ -17,7 +17,7 @@ import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwit
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { NoAccess } from "./NoAccess";
-import { queueFor, type QueueGroup } from "@/domain/queue";
+import { latestInStage, queueFor, type QueueGroup } from "@/domain/queue";
 import { STATUS, statusOf } from "@/domain/workflow";
 import { createdOf, vehicleName } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
@@ -60,12 +60,11 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const isMine = (o: Order) => STATUS[statusOf(o).key].owner === user.role;
-    return g.orders
-      .filter((o) => !term || [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.billing?.po?.number ?? "", o.invoice?.invoiceNo ?? ""].some((v) => v.toLowerCase().includes(term)))
-      // Your turn first, then in flow order, oldest waiting first.
-      .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || g.statuses.indexOf(statusOf(a).key) - g.statuses.indexOf(statusOf(b).key) || a.updatedAt.localeCompare(b.updatedAt));
-  }, [g, q, user.role]);
+    const found = g.orders.filter((o) => !term || [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.billing?.po?.number ?? "", o.invoice?.invoiceNo ?? ""].some((v) => v.toLowerCase().includes(term)));
+    // Latest first — by when the order reached this stage, the same order in every portal
+    // (Awaiting Checker matches the Checker's Pending approvals; Finance's queues match the Employee's).
+    return [...found].sort(latestInStage(db));
+  }, [db, g, q]);
   const paged = usePaged(rows);
   const firstRun = db.orders.length === 0;
   // Price & PO: everything is the employee's own draft/pricing work, so it skips Status and Value (not priced yet).
@@ -165,11 +164,6 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                         <div>
                           <p className="font-medium text-ink-800">{vehicleName(o)}</p>
                           <p className="font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>
-                          {g.id === "checker" && o.riskInspection?.status === "requested" && o.riskInspection.requestNote && (
-                            <p className="mt-0.5 max-w-[260px] truncate text-[12px] whitespace-nowrap text-amber-700 italic" title={o.riskInspection.requestNote}>
-                              “{o.riskInspection.requestNote}”
-                            </p>
-                          )}
                         </div>
                       </div>
                     </TD>

@@ -138,6 +138,53 @@ export function withCheckerIds(db: Database): Set<string> {
   return ids;
 }
 
+/**
+ * When the order last came to the Checker (or, on hold, when it was put on hold) — both lists show the
+ * latest first by this, so Awaiting Checker and Pending approvals keep the same rows in the same order.
+ */
+export function withCheckerAt(db: Database, orderId: string): string {
+  let at = "";
+  for (const a of db.approvals) if (a.orderId === orderId && a.status === "pending" && a.requestedAt > at) at = a.requestedAt;
+  const o = db.orders.find((x) => x.id === orderId);
+  if (o?.stage === "clearance_hold") {
+    const h = o.clearanceHold?.at ?? o.updatedAt;
+    if (h > at) at = h;
+  }
+  return at;
+}
+
+/**
+ * When the order reached the stage it's at now — every portal lists its queues latest first by this,
+ * so Employee, Finance, Checker and Admin show the same orders in the same order:
+ * Price & PO (created / risk check passed) · Generate invoice (PO generated) · Awaiting payment (invoice sent) ·
+ * Payment Completed (paid) · Awaiting Checker (`withCheckerAt`) · cleared / released (last change).
+ */
+export function enteredStageAt(db: Database, o: Order): string {
+  switch (statusOf(o).key) {
+    case "draft":
+    case "pricing":
+      return o.riskInspection?.status === "passed" ? (o.riskInspection.checkedAt ?? o.createdAt) : o.createdAt;
+    case "invoice_pending":
+      return o.billing?.po?.generatedAt ?? o.updatedAt;
+    case "awaiting_payment":
+    case "payment_hold":
+      return o.invoice?.postedAt ?? o.updatedAt;
+    case "payment_received":
+      return o.invoice?.payments?.at(-1)?.at ?? o.updatedAt;
+    case "under_clearance":
+    case "clearance_hold":
+      return withCheckerAt(db, o.id) || o.updatedAt;
+    default:
+      return o.releasedAt ?? o.updatedAt;
+  }
+}
+
+/** Latest first, by `enteredStageAt`. */
+export const latestInStage = (db: Database) => (a: Order, b: Order) => enteredStageAt(db, b).localeCompare(enteredStageAt(db, a));
+
+/** Latest first, by `withCheckerAt`. */
+const latestWithChecker = (db: Database) => (a: string, b: string) => withCheckerAt(db, b).localeCompare(withCheckerAt(db, a));
+
 /** An order the Checker put on hold — back with the Employee, waiting to be resubmitted. */
 export const onCheckerHold = (o: Order) => o.stage === "clearance_hold";
 
@@ -154,12 +201,9 @@ export function checkerPendingRequests(db: Database): Approval[] {
     const pick = open ?? held;
     if (pick) out.push(pick);
   }
-  // Waiting for a decision first (oldest first), then the held ones.
-  return out.sort((a, b) => {
-    const pa = a.status === "pending", pb = b.status === "pending";
-    if (pa !== pb) return pa ? -1 : 1;
-    return a.requestedAt.localeCompare(b.requestedAt);
-  });
+  // Latest first — the same order as Employee › Awaiting Checker.
+  const cmp = latestWithChecker(db);
+  return out.sort((a, b) => cmp(a.orderId, b.orderId));
 }
 
 export function queueFor(db: Database, role: Role): QueueGroup[] {
@@ -179,7 +223,7 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
       g.id === "po" && role === "employee"
         ? base.filter((o) => !withChecker.has(o.id))
         : g.id === "checker" && role === "employee"
-          ? db.orders.filter((o) => withChecker.has(o.id))
+          ? db.orders.filter((o) => withChecker.has(o.id)).sort((a, b) => latestWithChecker(db)(a.id, b.id))
           : base;
     // Waiting on a Checker request isn't the employee's turn; a held order (back with you) is.
     return { ...g, orders, actionable: orders.filter((o) => (g.id === "checker" && role === "employee" ? onCheckerHold(o) : STATUS[statusOf(o).key].owner === role && !waitingOnChecker(o))) };

@@ -1008,7 +1008,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         }
       : {};
   const isCurrent = pricingView || selTab === curTab || (riskWait && selTab === 0);
-  const stepDone = selTab < curTab || o.stage === "released";
+  // Waiting for the risk check: the order is with the Checker — never shown as "Done".
+  const stepDone = !(riskWait && selTab === 0) && (selTab < curTab || o.stage === "released");
   // Whose turn it is on the current step: yours, or the team's that holds it.
   // Order changes and stock checks wait for the checker at any stage — while one is open it's
   // the checker's decision, even though the order itself is with another team.
@@ -2152,6 +2153,24 @@ function AwaitingCheckerPanel({ db, order: o, onEdit }: { db: Database; order: O
           {head.badge}
         </div>
         <p className="mt-1 text-[13px] text-ink-600">{head.text}</p>
+        {/* Your note to the Checker (from Mark highest risk) — with the risk check, and with the release clearance it led to. */}
+        {(() => {
+          const note = kind === "risk" ? risk?.requestNote : kind === "clearance" ? o.highRiskNote : undefined;
+          if (!note) return null;
+          const by = risk?.requestedBy ?? o.riskInspection?.requestedBy;
+          const at = risk?.requestedAt ?? o.riskInspection?.requestedAt;
+          return (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+              <p className="text-overline text-ink-500">Note to the Checker</p>
+              <p className="mt-1 text-[13.5px] font-medium whitespace-pre-line text-ink-900">{note}</p>
+              {by && at && (
+                <p className="text-caption mt-0.5">
+                  {userName(db, by)} · {dateTime(at)} · {relative(at)}
+                </p>
+              )}
+            </div>
+          );
+        })()}
         {hold && (
           <div className="mt-4 rounded-xl border border-red-200 bg-red-50/60 px-4 py-3">
             <p className="text-overline text-red-700">Hold reason</p>

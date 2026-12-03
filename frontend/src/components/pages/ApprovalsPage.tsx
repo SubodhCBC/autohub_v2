@@ -153,11 +153,6 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                     <TD>
                       <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
                       <p className="text-caption">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
-                      {a.kind === "inspection" && a.requestNote && (
-                        <p className="mt-1 max-w-[280px] truncate text-[12px] text-ink-500 italic" title={a.requestNote}>
-                          “{a.requestNote}”
-                        </p>
-                      )}
                     </TD>
                     <TD>
                       {/* The Checker's stage — same pill as the dashboard's "Needs your action". */}

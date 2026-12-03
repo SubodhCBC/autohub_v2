@@ -19,7 +19,7 @@ import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
 import { stampExceptions } from "@/domain/exceptionContext";
-import { audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
+import { ACTIONS, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
@@ -84,6 +84,28 @@ function upgrade(db: Database): boolean {
   // Orders saved at "Payment cleared" (when the employee still requested the release) move on now.
   for (const o of db.orders.filter((x) => x.stage === "payment_cleared")) {
     routeAfterPayment(db, o, "system", new Date().toISOString());
+    changed = true;
+  }
+  // Payments are taken in full, in one go: no holds. Anything saved on hold goes back to Finance —
+  // Awaiting payment (balance still due) or Payment Completed (paid in full) — with a note in the audit trail.
+  for (const o of db.orders.filter((x) => x.paymentStatus === "held")) {
+    o.paymentStatus = o.invoice?.invoiceNo ? (o.invoice.balance <= 0.005 ? "received" : "awaiting") : "not_invoiced";
+    db.audit.unshift({ id: `evt_unhold_${o.id}`, at: new Date().toISOString(), actorId: "system", actorRole: "system", orderId: o.id, action: ACTIONS.resume_payment.label, detail: "Payment hold lifted — payments are now taken in full, in one go" });
+    changed = true;
+  }
+  // Full payments only: no "received short" exceptions and no part payments. Short-payment exceptions are
+  // removed; a part-paid invoice goes back to awaiting the full amount (noted in the audit trail).
+  const shortRe = /received short|short by|part payment|underpaid|balance due/i;
+  const shortCount = db.exceptions.length;
+  db.exceptions = db.exceptions.filter((e) => !(e.type === "payment" && shortRe.test(e.reason)));
+  if (db.exceptions.length !== shortCount) changed = true;
+  for (const o of db.orders) {
+    const inv = o.invoice;
+    if (!inv?.payments?.length || inv.balance <= 0.005 || o.paymentStatus === "cleared") continue;
+    inv.payments = [];
+    inv.balance = inv.total;
+    o.paymentStatus = "awaiting";
+    db.audit.unshift({ id: `evt_nopart_${o.id}`, at: new Date().toISOString(), actorId: "system", actorRole: "system", orderId: o.id, action: ACTIONS.record_payment.label, detail: "Part payment removed — payments are taken in full, in one go" });
     changed = true;
   }
   // Exceptions saved before they carried their My work queue stage and related Create order fields.

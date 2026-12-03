@@ -67,22 +67,20 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
       };
     }
     case "record_payment": {
-      const full = amount >= balance - 0.005;
-      const after = Math.max(0, balance - amount);
+      // Payments are taken in full, in one go.
       const inv = o.invoice?.invoiceNo ?? po;
       return {
-        title: full ? `Record ${moneyExact(amount)} — paid in full?` : `Record a part payment of ${moneyExact(amount)}?`,
-        body: full ? "The balance is paid in full. The order moves to Payment Completed, where you verify the funds and clear it." : "The payment is recorded against the invoice and the rest stays outstanding.",
-        cta: full ? "Record payment" : "Record part payment",
+        title: `Record ${moneyExact(amount)} — paid in full?`,
+        body: "The invoice is paid in full. The order moves to Payment Completed, where you verify the funds and clear it.",
+        cta: "Record payment",
         facts: [
           { label: "Invoice", value: inv },
           { label: "Amount", value: moneyExact(amount) },
           { label: "Reference", value: ctx.reference?.trim() || "—" },
-          { label: "Balance after", value: moneyExact(after) },
         ],
         tone: "success",
-        doneTitle: full ? "Payment received" : "Part payment recorded",
-        doneBody: full ? `${o.id} is paid in full and waiting in Clear payment.` : `${moneyExact(after)} is still outstanding on ${inv}.`,
+        doneTitle: "Payment received",
+        doneBody: `${o.id} is paid in full and waiting in Payment Completed.`,
       };
     }
     case "clear_payment": {

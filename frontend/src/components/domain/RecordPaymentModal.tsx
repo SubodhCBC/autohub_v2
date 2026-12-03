@@ -36,11 +36,6 @@ export function paymentToast(
   orderId: string,
   r: PaymentRecorded,
 ): [string, string] {
-  if (!r.full)
-    return [
-      `Part payment recorded · ${moneyExact(r.amount)}`,
-      `${orderId} stays in Awaiting payment · ${moneyExact(r.balance)} outstanding.`,
-    ];
   return [
     `Payment received · ${moneyExact(r.amount)}`,
     `${orderId} is paid in full and now in Payment Completed — verify the funds and clear it there.`,
@@ -50,9 +45,9 @@ export function paymentToast(
 /**
  * Finance › Record payment (Awaiting payment): the invoice being paid beside the amount and
  * reference, then one button. It only records the payment:
- *  - paid in full → the order moves to Payment Completed (both Finance's and the employee's
- *    queues count it there), where Finance verifies the funds and clears it (ClearPaymentModal);
- *  - part payment → it stays in Awaiting payment with the balance outstanding.
+ * payments are taken in full, in one go (the amount is the outstanding balance), and the order
+ * moves to Payment Completed (both Finance's and the employee's queues count it there), where
+ * Finance verifies the funds and clears it (ClearPaymentModal).
  */
 export function RecordPaymentModal({
   db,
@@ -92,8 +87,8 @@ export function RecordPaymentModal({
 
   const n = Number(amount);
   const ref = reference.trim();
-  const valid = n > 0 && n <= balance + 0.005 && !!ref;
-  const full = valid && n >= balance - 0.005;
+  // Full payment only: the amount is fixed at the outstanding balance.
+  const valid = n > 0 && Math.abs(n - balance) <= 0.005 && !!ref;
 
   function record() {
     const after = Math.max(0, Math.round((balance - n) * 100) / 100);
@@ -134,7 +129,7 @@ export function RecordPaymentModal({
               <span className="font-semibold text-ink-900 tabular-nums">
                 {moneyExact(balance)}
               </span>{" "}
-              outstanding
+              due in full
               {valid && (
                 <>
                   {" "}
@@ -142,7 +137,7 @@ export function RecordPaymentModal({
                   <span className="font-semibold text-ink-900 tabular-nums">
                     {moneyExact(n)}
                   </span>
-                  {full ? " — paid in full, moves to Payment Completed" : " — part payment"}
+                  {" — paid in full, moves to Payment Completed"}
                 </>
               )}
               {hint && (
@@ -188,11 +183,7 @@ export function RecordPaymentModal({
         open={open && !!done}
         onClose={() => done && onRecorded(done)}
         title={
-          !done
-            ? ""
-            : !done.full
-              ? "Part payment recorded"
-              : "Payment received"
+          done ? "Payment received" : ""
         }
         body={done ? paymentToast(o.id, done)[1] : undefined}
         chip={done?.reference}
@@ -205,8 +196,8 @@ export function RecordPaymentModal({
                   value: o.invoice?.invoiceNo ?? "—",
                   mono: true,
                 },
-                { label: "Recorded", value: moneyExact(done.amount) },
-                { label: "Balance", value: moneyExact(done.balance) },
+                { label: "Received", value: moneyExact(done.amount) },
+                { label: "Status", value: "Paid in full" },
               ]
             : undefined
         }

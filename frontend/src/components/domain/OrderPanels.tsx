@@ -14,7 +14,8 @@ import { ACTIONS, pendingApproval, type ActionId } from "@/domain/workflow";
 import { userName } from "@/domain/selectors";
 import { dateTime, moneyExact, relative } from "@/lib/format";
 import type { Role, SessionUser } from "@/types/auth";
-import type { Database, Order } from "@/types/domain";
+import type { Database, Order, OrderException } from "@/types/domain";
+import Link from "@/components/layout/PortalLink";
 
 
 /* --------------------------------------------------------- Pending change */
@@ -66,14 +67,54 @@ export function ClearanceHoldBanner({ db, order }: { db: Database; order: Order 
   );
 }
 
-/** Payment on hold with Finance: the reason given (from the audit trail). */
-export function PaymentHoldBanner({ db, order }: { db: Database; order: Order }) {
-  if (order.stage !== "awaiting_payment" || order.paymentStatus !== "held") return null;
+/** Payment is on hold with Finance (Awaiting payment). */
+export function isPaymentHeld(order: Order) {
+  return order.stage === "awaiting_payment" && order.paymentStatus === "held";
+}
+
+/**
+ * Payment on hold — one card for the whole situation: the hold reason (from the audit trail),
+ * the open Finance exception(s) behind it with their Resolve link, and the next step. The order
+ * page leaves these exceptions out of its "Progress blocked" banner and Exceptions list, so the
+ * same issue never shows three times.
+ */
+export function PaymentHoldBanner({ db, order, exceptions = [], canResolve }: { db: Database; order: Order; exceptions?: OrderException[]; canResolve?: boolean }) {
+  if (!isPaymentHeld(order)) return null;
   const ev = db.audit.find((e) => e.orderId === order.id && e.action === ACTIONS.hold_payment.label);
+  const reason = ev?.detail?.trim();
+  const blocking = exceptions.some((e) => e.blocking);
   return (
     <Banner tone="amber" icon={<PauseCircle />} title="Payment on hold" meta={ev ? `Put on hold by ${userName(db, ev.actorId)} · ${relative(ev.at)}` : "With Finance"}>
-      {ev?.detail && <p className="mt-1.5 text-[13px] font-medium text-ink-800">{ev.detail}</p>}
-      <p className="mt-0.5 text-[12.5px] text-ink-500">Finance resumes the payment once it&apos;s sorted out.</p>
+      {/* The reason once — skipped when it's the exception's own wording, shown just below. */}
+      {reason && !exceptions.some((e) => e.reason.trim() === reason) && <p className="mt-1.5 text-[13px] font-medium text-ink-800">{reason}</p>}
+
+      {exceptions.length > 0 && (
+        <ul className="mt-2.5 space-y-2">
+          {exceptions.map((e) => (
+            <li key={e.id} className="flex items-center gap-3 rounded-xl border border-amber-200/80 bg-white/80 px-3 py-2.5">
+              <span className={cn("size-2 shrink-0 rounded-full", e.blocking ? "bg-red-500" : "bg-amber-400")} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-ink-900">{e.reason}</p>
+                <p className="text-[11.5px] text-ink-500">
+                  Exception · with {e.ownerRole[0].toUpperCase() + e.ownerRole.slice(1)}
+                  {e.blocking && <span className="font-semibold text-red-600"> · Blocking</span>}
+                </p>
+              </div>
+              {canResolve && (
+                <Link href={`/exceptions/${e.id}`} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300">
+                  Resolve
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="mt-2 text-[12.5px] text-ink-500">
+        {blocking
+          ? "Next: resolve the exception, then resume the payment to record the rest and clear it."
+          : "Next: resume the payment once it's sorted out."}
+      </p>
     </Banner>
   );
 }
@@ -278,28 +319,22 @@ export function PoPanel({ db, order }: { db: Database; order: Order }) {
   if (!po) {
     return <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">The PO shows here once the employee generates it from the price breakdown.</p>;
   }
-  const paid = (inv?.payments ?? []).reduce((t, p) => t + p.amount, 0);
+  // Payments are taken in full, in one go: the order is either awaiting the full amount or paid in full.
   const total = inv?.total ?? po.amount;
-  const balance = inv ? inv.balance : po.amount;
-  const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
-  const settled = !!inv && balance <= 0.005;
+  const settled = !!inv && inv.balance <= 0.005 && (inv.payments?.length ?? 0) > 0;
+  const lastPay = inv?.payments?.[inv.payments.length - 1];
   return (
     <div className="space-y-5">
       {/* Amounts at a glance */}
       <div className="rounded-xl border border-slate-200 bg-white">
-        <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           <Amount label="PO amount" sub="incl. GST" value={moneyExact(po.amount)} />
-          <Amount label="Received" sub={`${inv?.payments?.length ?? 0} payment${(inv?.payments?.length ?? 0) === 1 ? "" : "s"}`} value={moneyExact(paid)} tone={paid > 0 ? "sage" : undefined} />
-          <Amount label="Balance due" sub={settled ? "Paid in full" : inv?.invoiceNo ? "Outstanding" : "Invoice not raised yet"} value={moneyExact(Math.max(0, balance))} tone={settled ? "sage" : "amber"} />
-        </div>
-        <div className="border-t border-slate-100 px-4 py-3">
-          <div className="flex items-center justify-between text-[11.5px] font-medium text-ink-500">
-            <span>Paid</span>
-            <span className="tabular-nums">{pct}%</span>
-          </div>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <div className={cn("h-full rounded-full transition-[width] duration-500", settled ? "bg-sage-500" : "bg-brand-600")} style={{ width: `${pct}%` }} />
-          </div>
+          <Amount
+            label="Payment"
+            sub={settled ? `Paid in full${lastPay ? ` · ref ${lastPay.reference}` : ""}` : inv?.invoiceNo ? "Awaiting payment in full" : "Invoice not raised yet"}
+            value={moneyExact(total)}
+            tone={settled ? "sage" : inv?.invoiceNo ? "amber" : undefined}
+          />
         </div>
       </div>
 

@@ -339,18 +339,7 @@ export function createSeed(now = Date.now()): Database {
   };
 
   // Price & PO orders (Draft, Pricing) start clean — no seeded exceptions there.
-  // One PO is part-paid and on hold; one has a remittance query.
-  const held = at("awaiting_payment", 0);
-  if (held?.invoice) {
-    const part = Math.round((held.invoice.total - 412.5) * 100) / 100;
-    held.invoice.payments = [{ amount: part, reference: `TT-${held.id.slice(3)}`, at: held.updatedAt, by: FINANCE[0] }];
-    held.invoice.balance = 412.5;
-    held.paymentStatus = "held";
-    const t = Date.parse(held.updatedAt);
-    audit.push({ id: `evt_${++evt}`, at: held.updatedAt, actorId: FINANCE[0], actorRole: "finance", orderId: held.id, action: ACTIONS.record_payment.label, detail: `Part payment $${part.toLocaleString("en-NZ")} · ref TT-${held.id.slice(3)} · balance $412.5` });
-    audit.push({ id: `evt_${++evt}`, at: iso(Math.min(t + 15 * 60_000, now - 30 * 60_000)), actorId: FINANCE[0], actorRole: "finance", orderId: held.id, action: ACTIONS.hold_payment.label, detail: "Payment received short by $412.50" });
-  }
-  addEx(held, { type: "payment", reason: "Payment received short by $412.50", severity: "high", blocking: true, ownerRole: "finance" });
+  // Payments are taken in full, in one go: no part-paid or on-hold POs are seeded.
   // Two POs still waiting for their invoice.
   for (const o of [at("awaiting_payment", 1), at("awaiting_payment", 3)]) {
     if (!o?.invoice) continue;

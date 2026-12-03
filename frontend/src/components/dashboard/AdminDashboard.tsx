@@ -19,6 +19,7 @@ import {
   TriangleAlert,
   Truck,
   Wallet,
+  ReceiptText,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
@@ -45,6 +46,7 @@ const PAY = [
   { key: "cleared", label: "Payment cleared", color: "#12b76a", icon: CircleCheck },
   { key: "completed", label: "Payment Completed", color: "#0ea5e9", icon: BadgeCheck },
   { key: "awaiting", label: "Awaiting payment", color: "#f59e0b", icon: Clock },
+  { key: "invoice", label: "Awaiting invoice", color: "#94a3b8", icon: ReceiptText },
 ] as const;
 
 /** Orders with a PO, not yet released, split by payment state. */

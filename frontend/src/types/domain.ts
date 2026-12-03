@@ -227,7 +227,7 @@ export type OrderException = {
   contextAuto?: number;
 };
 
-export type ExceptionStage = "create" | "po" | "payment" | "paid" | "checker" | "ready" | "released";
+export type ExceptionStage = "create" | "po" | "invoice" | "payment" | "paid" | "checker" | "ready" | "released";
 
 /**
  * release = the checker's vehicle clearance; order_change = high-risk field edits; stock_check = is the vehicle

@@ -129,19 +129,22 @@ export function paymentPosition(db: Database) {
   // so Awaiting + On hold = Unpaid on every screen (see unpaidValue).
   const balance = (f: (o: Order) => boolean) => open.filter(f).reduce((s, o) => s + (o.invoice?.balance ?? o.invoice?.total ?? 0), 0);
   const owing = (o: Order) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced" || o.paymentStatus === "held";
-  const awaiting = balance((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced");
+  // Awaiting payment = invoice sent (same as the queues); a PO not yet invoiced is "Awaiting invoice".
+  const awaiting = balance((o) => o.paymentStatus === "awaiting");
+  const invoice = balance((o) => o.paymentStatus === "not_invoiced");
   const held = balance((o) => o.paymentStatus === "held");
   // Payment Completed: money in that Finance hasn't cleared yet — paid in full, plus what has come in on part-paid invoices.
-  const completed = sum((o) => o.paymentStatus === "received") + (sum(owing) - awaiting - held);
+  const completed = sum((o) => o.paymentStatus === "received") + (sum(owing) - awaiting - invoice - held);
   const cleared = sum((o) => o.paymentStatus === "cleared");
-  const total = cleared + completed + awaiting + held;
+  const total = cleared + completed + awaiting + invoice + held;
   const count = {
     cleared: open.filter((o) => o.paymentStatus === "cleared").length,
     completed: open.filter((o) => o.paymentStatus === "received").length,
-    awaiting: open.filter((o) => o.paymentStatus === "awaiting" || o.paymentStatus === "not_invoiced").length,
+    awaiting: open.filter((o) => o.paymentStatus === "awaiting").length,
+    invoice: open.filter((o) => o.paymentStatus === "not_invoiced").length,
     held: open.filter((o) => o.paymentStatus === "held").length,
   };
-  return { cleared, completed, awaiting, held, total, count, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
+  return { cleared, completed, awaiting, invoice, held, total, count, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
 }
 
 /** Vessels with active vehicles, soonest ETA first. */
@@ -211,7 +214,8 @@ export function releasedAt(o: Order): string | undefined {
  * for every page, so the dashboard, Orders, Finance and Reconciliation agree.
  */
 /** With Finance and not paid in full yet (invoice to raise, payment owed, or on hold). */
-export const isUnpaid = (o: Order) => o.stage === "awaiting_payment" && o.paymentStatus !== "received";
+/** Awaiting payment — invoice sent, not yet paid: the same orders as the Awaiting payment queue in every portal. */
+export const isUnpaid = (o: Order) => ["awaiting_payment", "payment_hold"].includes(statusOf(o).key);
 export const unpaidOrders = (db: Database) => db.orders.filter(isUnpaid);
 export const unpaidValue = (db: Database) => unpaidOrders(db).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
 

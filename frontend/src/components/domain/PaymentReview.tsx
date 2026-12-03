@@ -130,11 +130,13 @@ export function PaymentReview({
       {/* The payment being recorded */}
       <section className="flex flex-col gap-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <Field label="Amount received (NZD)" required error={over ? `More than the ${moneyExact(balance)} due` : undefined}>
-            <div className={cn("flex items-center rounded-xl border bg-white px-4 transition-shadow focus-within:ring-4", over ? "border-red-300 focus-within:ring-red-100" : "border-slate-300 focus-within:border-brand-400 focus-within:ring-brand-100")}>
+          <Field label="Amount received (NZD)" required hint="The full balance: payments are taken in full, in one go." error={over ? `More than the ${moneyExact(balance)} due` : undefined}>
+            <div className={cn("flex items-center rounded-xl border bg-slate-50 px-4", over ? "border-red-300" : "border-slate-200")}>
               <span className="text-[22px] font-semibold text-ink-400">$</span>
               <input
                 inputMode="decimal"
+                readOnly
+                aria-readonly
                 value={amount}
                 onChange={(e) => onAmount(e.target.value.replace(/[^\d.]/g, ""))}
                 placeholder="0.00"

@@ -213,7 +213,7 @@ export function TaxInvoice({
               </>
             )}
             <div className="flex items-baseline justify-between gap-3 border-t-2 border-ink-900 pt-3">
-              <dt className="text-[14px] font-extrabold text-ink-900">{paid > 0 ? "Balance due" : "Total amount due"}</dt>
+              <dt className="text-[14px] font-extrabold text-ink-900">{balance <= 0.005 && paid > 0 ? "Amount due (paid in full)" : "Total amount due"}</dt>
               <dd className={cn("text-[20px] font-extrabold tracking-[-0.02em] tabular-nums", balance > 0 ? "text-brand-600" : "text-sage-700")}>{moneyExact(balance)}</dd>
             </div>
           </dl>

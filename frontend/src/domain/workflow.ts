@@ -83,8 +83,9 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   generate_invoice: { roles: ["finance"], from: ["awaiting_payment"], label: "Generate invoice" },
   record_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Record payment" },
   clear_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Clear payment" },
-  hold_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Put payment on hold" },
-  resume_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Resume payment" },
+  // Payments are taken in full, in one go: no holds. Kept (with no roles) so older audit entries still read.
+  hold_payment: { roles: [], from: ["awaiting_payment"], label: "Put payment on hold" },
+  resume_payment: { roles: [], from: ["awaiting_payment"], label: "Resume payment" },
   // Shipping details (forwarder, B/L, container…) — saved any time from payment cleared until release; no status change.
   save_shipping: { roles: ["employee"], from: ["payment_cleared", "clearance", "clearance_hold", "cleared"], label: "Shipping details saved" },
   approve_release: { roles: ["checker"], from: ["clearance"], label: "Approve clearance" },
@@ -378,6 +379,9 @@ export function runAction(
   if (action === "record_payment") {
     if (!payload.reference?.trim()) throw new WorkflowError("Enter the payment reference.");
     if (!(payload.amount && payload.amount > 0)) throw new WorkflowError("Enter the amount received.");
+    // Full payment only: the amount must clear the whole outstanding balance.
+    const due = order.invoice?.balance ?? 0;
+    if (Math.abs(payload.amount - due) > 0.005) throw new WorkflowError(`Record the full balance of $${due.toFixed(2)} — payments are taken in full.`);
     if (order.invoice && payload.amount > order.invoice.balance + 0.005) throw new WorkflowError("The amount is more than the outstanding balance.");
   }
   if (action === "raise_exception" && !payload.exception) throw new WorkflowError("Choose the exception type.");
@@ -492,13 +496,9 @@ export function runAction(
       inv.payments = [...(inv.payments ?? []), { amount, reference: ref, ...(note ? { note } : {}), ...(files ? { attachments: files } : {}), at: now, by: actor.id }];
       inv.balance = Math.max(0, Math.round((inv.balance - amount) * 100) / 100);
       order.updatedAt = now;
-      if (inv.balance === 0) {
-        // Paid in full: it waits in Clear payment for Finance to verify and clear it.
-        order.paymentStatus = "received";
-        detail = `${nzd(amount)} received · ref ${ref} · paid in full · ready to clear`;
-      } else {
-        detail = `Part payment ${nzd(amount)} · ref ${ref} · balance ${nzd(inv.balance)}`;
-      }
+      // Paid in full (the only kind of payment): it waits in Payment Completed for Finance to verify and clear it.
+      order.paymentStatus = "received";
+      detail = `${nzd(amount)} received · ref ${ref} · paid in full · ready to clear`;
       if (note) detail += ` · ${note}`;
       if (files) detail += ` · ${files.length} file${files.length === 1 ? "" : "s"} attached (${files.map((f) => f.fileName).join(", ")})`;
       break;

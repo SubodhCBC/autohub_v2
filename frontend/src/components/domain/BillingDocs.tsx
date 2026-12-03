@@ -119,12 +119,10 @@ export function BillingDocModal({ db, order, kind, onClose }: { db: Database; or
     meta.push({ label: "Date", value: inv.postedAt ? date(inv.postedAt) : "—" });
     if (po) meta.push({ label: "PO", value: po.number });
     if (inv.postedBy) meta.push({ label: "Issued by", value: userName(db, inv.postedBy) });
-    const paid = (inv.payments ?? []).reduce((s, p) => s + p.amount, 0);
-    footer = [
-      { label: "Paid", value: moneyExact(paid) },
-      { label: "Balance due", value: moneyExact(inv.balance), strong: true },
-    ];
-    status = inv.balance <= 0 ? { label: "Paid", tone: "success" } : paid > 0 ? { label: "Part paid", tone: "warning" } : { label: "Unpaid", tone: "warning" };
+    // Full payment only: the invoice is either due in full or paid in full.
+    const paidUp = inv.balance <= 0.005;
+    footer = [{ label: paidUp ? "Paid in full" : "Amount due", value: moneyExact(inv.total), strong: true }];
+    status = paidUp ? { label: "Paid", tone: "success" } : { label: "Unpaid", tone: "warning" };
   }
 
   const title = kind ? DOC_TITLE[kind] : "";

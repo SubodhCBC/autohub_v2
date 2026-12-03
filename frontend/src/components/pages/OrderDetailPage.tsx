@@ -59,7 +59,7 @@ import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tab
 import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, type EditStepField } from "@/domain/orders";
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
+import { ClearanceHoldBanner, isPaymentHeld, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
 import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, pendingApproval, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
@@ -794,8 +794,7 @@ function storyOf(db: Database, o: Order): StoryEntry[] {
   const pays = inv?.payments ?? [];
   if (inv && pays.length) {
     const last = pays[pays.length - 1];
-    const part = inv.balance > 0.005;
-    out.push({ key: "paid", icon: <CircleDollarSign />, title: part ? "Part payment received" : "Payment received", text: part ? `${moneyExact(inv.balance)} still due` : "Paid in full", by: userName(db, last.by), at: last.at, value: moneyExact(pays.reduce((n, x) => n + x.amount, 0)) });
+    out.push({ key: "paid", icon: <CircleDollarSign />, title: "Payment received", text: "Paid in full", by: userName(db, last.by), at: last.at, value: moneyExact(pays.reduce((n, x) => n + x.amount, 0)) });
   }
   if (o.paymentStatus === "cleared") {
     const ev = lastBy(ACTIONS.clear_payment.label);
@@ -1038,6 +1037,11 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   // Where this role works on the order, when it has something to do now.
   const workHref = actions.some((a) => !a.blocked) ? (user.role === "checker" ? `/approvals/${o.id}` : can(user.role, "queue.view") ? `/queue/${o.id}` : undefined) : undefined;
   const openEx = exceptions.filter((e) => e.status === "open");
+  // Payment on hold: Finance's open exceptions are shown inside the hold card (with Resolve), so the
+  // "Progress blocked" banner and the Exceptions list below leave them out — one place per issue.
+  const holdEx = isPaymentHeld(o) ? openEx.filter((e) => e.ownerRole === "finance") : [];
+  const otherBlockers = blockers.filter((b) => !holdEx.includes(b));
+  const listedEx = exceptions.filter((e) => !holdEx.includes(e));
   const release = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
   const edited = ["vehicle.model", "vehicle.year", "vehicle.colour", "vehicle.odometerKm", "vehicle.vin", "vehicle.valueNzd", "voyage.vessel", "voyage.voyageNo", "voyage.destinationPort", "voyage.eta", "voyage.arrivedAt"].some((f) => {
     const pr = provenanceOf(o, f);
@@ -1147,7 +1151,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   // Employee › Awaiting Checker: one dedicated panel — what the Checker has (risk check or release
   // clearance), its status, the hold reason and blockers — instead of the step tabs' details and banners.
   const checkerView = user.role === "employee" && workGroup?.id === "checker";
-  const plainActions = user.role === "employee" && !!workGroup && ["po", "payment", "paid", "checker"].includes(workGroup.id);
+  const plainActions = user.role === "employee" && !!workGroup && ["po", "invoice", "payment", "paid", "checker"].includes(workGroup.id);
   // Checker › Approved: nothing left to decide, so no Raise exception (and no ⋯ menu, below) either.
   // Finance › Awaiting payment: Raise exception instead of Put on hold, beside Record payment.
   const financeAwaiting = user.role === "finance" && workGroup?.id === "payment" && o.stage === "awaiting_payment";
@@ -1229,7 +1233,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && (
               <div className="space-y-3 px-5 pt-4 empty:hidden sm:px-7 [&>*]:mt-0">
               {/* Release gate / blockers */}
-              {(releaseGate || blockers.length > 0) && o.stage !== "released" && (
+              {(releaseGate || otherBlockers.length > 0) && o.stage !== "released" && (
                 <motion.div
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -1241,7 +1245,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   <div>
                     <p className="text-sm font-medium text-red-700">{releaseGate ? "Release clearance blocked" : "Progress blocked"}</p>
                     <p className="mt-0.5 text-[13px] text-red-600/90">
-                      {blockers.length} blocking exception{blockers.length === 1 ? "" : "s"} · with {[...new Set(blockers.map((b) => ROLE_LABELS[b.ownerRole]))].join(", ")} — see Exceptions below
+                      {otherBlockers.length} blocking exception{otherBlockers.length === 1 ? "" : "s"} · with {[...new Set(otherBlockers.map((b) => ROLE_LABELS[b.ownerRole]))].join(", ")} — see Exceptions below
                     </p>
                   </div>
                 </motion.div>
@@ -1249,15 +1253,15 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         
               <PendingChangeBanner db={db} order={o} user={user} readOnly={!work} onDecide={(approve) => start({ id: approve ? "approve_change" : "reject_change", label: approve ? "Approve order change" : "Return order change", blocked: null })} />
               <ClearanceHoldBanner db={db} order={o} />
-              <PaymentHoldBanner db={db} order={o} />
+              <PaymentHoldBanner db={db} order={o} exceptions={holdEx} canResolve={!!work && user.role === "finance"} />
               <RiskInspectionBanner db={db} order={o} />
               <StockCheckBanner db={db} order={o} />
               </div>
             )}
-            {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && exceptions.length > 0 && (
-              <Sub title="Exceptions" icon={<TriangleAlert />} action={<Badge variant={openEx.length ? "danger" : "success"}>{openEx.length} open</Badge>}>
+            {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && listedEx.length > 0 && (
+              <Sub title="Exceptions" icon={<TriangleAlert />} action={<Badge variant={listedEx.some((e) => e.status === "open") ? "danger" : "success"}>{listedEx.filter((e) => e.status === "open").length} open</Badge>}>
               <ul className="space-y-3">
-                {exceptions.map((e) => (
+                {listedEx.map((e) => (
                   <li key={e.id} className={cn("rounded-xl border p-3", e.status === "open" ? (e.blocking ? "border-red-200 bg-red-50/50" : "border-amber-200 bg-amber-50/40") : "border-slate-200 bg-slate-50/60")}>
                     <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
                     <ExceptionMeta db={db} exception={e} className="mt-1.5" />

@@ -18,6 +18,7 @@ import { statusOf, type StatusKey } from "./workflow";
 export const STAGE_LABEL: Record<ExceptionStage, string> = {
   create: "Create order",
   po: "Price & PO",
+  invoice: "Awaiting invoice",
   payment: "Awaiting payment",
   paid: "Payment Completed",
   checker: "Awaiting Checker",
@@ -26,13 +27,13 @@ export const STAGE_LABEL: Record<ExceptionStage, string> = {
 };
 
 /** Flow order, for "moved on since" comparisons. */
-const STAGE_ORDER: ExceptionStage[] = ["create", "po", "payment", "paid", "checker", "ready", "released"];
+const STAGE_ORDER: ExceptionStage[] = ["create", "po", "invoice", "payment", "paid", "checker", "ready", "released"];
 
 /** The order's status → its group in the employee's My work queue (same groups as domain/queue). */
 const STATUS_STAGE: Record<StatusKey, ExceptionStage> = {
   draft: "po",
   pricing: "po",
-  invoice_pending: "payment",
+  invoice_pending: "invoice",
   awaiting_payment: "payment",
   payment_hold: "payment",
   payment_received: "paid",
@@ -103,7 +104,7 @@ function inferFields(e: OrderException): string[] {
 }
 
 /** Bump when the inference rules change: auto-filled context is re-derived once, hand-picked context never. */
-export const CONTEXT_RULES_VERSION = 3;
+export const CONTEXT_RULES_VERSION = 4;
 
 /**
  * Fill in `stage` and `fields` wherever they're missing (or were auto-filled by older rules), in place. Runs after every save and on

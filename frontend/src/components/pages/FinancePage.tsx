@@ -3,8 +3,6 @@
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
 import { ClearPaymentModal, clearToast } from "@/components/domain/ClearPaymentModal";
 import { toast } from "@/components/ui/Toast";
-import { ActionFlow } from "@/components/domain/ActionFlow";
-import { stepCopy } from "@/components/domain/stepCopy";
 import { NoAccess } from "./NoAccess";
 import { can } from "@/domain/permissions";
 import { ACTIONS, statusOf } from "@/domain/workflow";
@@ -21,13 +19,13 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusTabs } from "@/components/ui/StatusTabs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { Button, buttonClasses, Field, Textarea } from "@/components/ui/FormControls";
+import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { createdOf, unpaidValue, vehicleName } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, TimeCell } from "@/components/domain/PeopleCells";
 import { downloadCsv } from "@/lib/csv";
-import { money, moneyCompact, moneyExact } from "@/lib/format";
+import { moneyCompact, moneyExact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
@@ -48,9 +46,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   const live = useRecentlyChanged();
   const [filter, setFilter] = useState<Filter>("awaiting");
   const [q, setQ] = useState("");
-  const [holding, setHolding] = useState<Order | null>(null);
-  const [holdReason, setHoldReason] = useState("");
-  const [resuming, setResuming] = useState<Order | null>(null);
 
   // Payment steps are workflow actions — the same table the order page uses.
   const isFinance = ACTIONS.record_payment.roles.includes(user.role);
@@ -88,8 +83,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   const clearing = clearingId ? db.orders.find((x) => x.id === clearingId) : undefined;
 
   // Each step runs review → confirm → done (ActionFlow); the success screen replaces the toast.
-  const confirmHold = () => !!holding && run("hold_payment", holding.id, { reason: holdReason.trim() });
-  const confirmResume = () => !!resuming && run("resume_payment", resuming.id);
 
   function exportCsv() {
     downloadCsv(`autohub-invoices-${filter}.csv`, [
@@ -195,15 +188,8 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                       <Button size="sm" rightIcon={<ArrowRight />} onClick={() => setClearingId(o.id)}>
                         {ACTIONS.clear_payment.label}
                       </Button>
-                    ) : isFinance && o.stage === "awaiting_payment" && o.paymentStatus === "held" ? (
-                      <Button size="sm" onClick={() => setResuming(o)}>
-                        {ACTIONS.resume_payment.label}
-                      </Button>
                     ) : isFinance && o.stage === "awaiting_payment" ? (
                       <div className="flex justify-end gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => setHolding(o)}>
-                          Put on hold
-                        </Button>
                         <Button size="sm" variant="success" onClick={() => openPay(o)}>
                           Record payment
                         </Button>
@@ -249,38 +235,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
         />
       )}
 
-      <ActionFlow
-        open={!!resuming}
-        onClose={() => setResuming(null)}
-        title="Resume payment"
-        description={resuming ? `${resuming.billing?.po?.number ?? resuming.id} · ${resuming.customer.name} · ${money(resuming.invoice?.balance ?? total(resuming))} outstanding` : undefined}
-        icon={<ReceiptText />}
-        reviewLabel="Resume payment"
-        copy={resuming ? stepCopy("resume_payment", resuming) : null}
-        onConfirm={confirmResume}
-      >
-        <p className="text-[13.5px] text-ink-700">The hold is lifted and the PO is back in Awaiting payment, ready to record the payment.</p>
-      </ActionFlow>
-
-      <ActionFlow
-        open={!!holding}
-        onClose={() => {
-          setHolding(null);
-          setHoldReason("");
-        }}
-        title="Put payment on hold"
-        description={holding ? `${holding.id} · ${holding.customer.name} · ${money(holding.invoice?.balance ?? total(holding))}` : undefined}
-        icon={<ReceiptText />}
-        reviewLabel="Put on hold"
-        reviewVariant="danger"
-        reviewDisabled={!holdReason.trim()}
-        copy={holding ? stepCopy("hold_payment", holding, { reason: holdReason }) : null}
-        onConfirm={confirmHold}
-      >
-        <Field label="Reason" required hint="Recorded in the audit trail with your name and the time. Resume the payment once it is sorted out.">
-          <Textarea value={holdReason} onChange={(e) => setHoldReason(e.target.value)} placeholder="e.g. Payment received short" />
-        </Field>
-      </ActionFlow>
     </>
   );
 }

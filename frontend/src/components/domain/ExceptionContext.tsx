@@ -1,4 +1,4 @@
-import { CircleDollarSign, Clock3, FilePen, FilePlus2, Hourglass, PackageCheck, PencilLine, Truck, type LucideIcon } from "lucide-react";
+import { CircleDollarSign, Clock3, FilePen, FilePlus2, Hourglass, PackageCheck, PencilLine, ReceiptText, Truck, type LucideIcon } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { exceptionContext, STAGE_LABEL, type ExceptionContext } from "@/domain/exceptionContext";
@@ -8,6 +8,7 @@ import type { Database, ExceptionStage, OrderException } from "@/types/domain";
 const STAGE_ICON: Record<ExceptionStage, LucideIcon> = {
   create: FilePen,
   po: FilePlus2,
+  invoice: ReceiptText,
   payment: Clock3,
   paid: CircleDollarSign,
   checker: Hourglass,

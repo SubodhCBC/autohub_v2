@@ -73,7 +73,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
   // Employee › Awaiting payment / Awaiting Checker / Ready for release and Finance › Generate invoice,
   // Awaiting payment, Payment Completed: shows which stage it is at instead of Status and Value
   // (both stay on the order page's card). Every group shows Created by · Requested by · Updated by · Created at · Requested at.
-  const isStageQueue = (user.role === "employee" && ["payment", "checker", "ready"].includes(g.id)) || (user.role === "finance" && ["invoice", "payment", "clear"].includes(g.id));
+  const isStageQueue = (user.role === "employee" && ["invoice", "payment", "checker", "ready"].includes(g.id)) || (user.role === "finance" && ["invoice", "payment", "clear"].includes(g.id));
   const showStatus = !isPoQueue && !isStageQueue;
   const showValue = !isPoQueue && !isStageQueue;
 

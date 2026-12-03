@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "framer-motion";
 import { cardSurface } from "@/lib/surfaces";
 import { maybeCountUp } from "@/components/motion/CountUp";
 import { can, type Permission } from "@/domain/permissions";
@@ -32,7 +33,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, FormSection, Input, Select } from "@/components/ui/FormControls";
+import { Button, Field, Input } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { RoleBadge, UserStatusBadge } from "@/components/domain/badges";
@@ -74,6 +75,180 @@ const EMPTY_INVITE = {
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const PHONE_RE = /^\+?[\d\s()-]{7,20}$/;
 
+/** The user's fields — one form for Invite a user and Edit user, so both always ask for the same things. */
+type UserForm = typeof EMPTY_INVITE;
+
+/** Required: name, a valid work email and phone, street, city, postcode and country. */
+const userFormValid = (v: UserForm) =>
+  !!v.name.trim() && EMAIL_RE.test(v.email.trim()) && PHONE_RE.test(v.phone.trim()) && !!v.street.trim() && !!v.city.trim() && !!v.postcode.trim() && !!v.country.trim();
+
+/** A saved user as form values (Edit user starts from these). */
+const formOf = (u: StaffUser): UserForm => ({
+  name: u.name,
+  email: u.email,
+  phone: u.phone ?? "",
+  role: u.role,
+  title: u.title,
+  street: u.address?.street ?? "",
+  suburb: u.address?.suburb ?? "",
+  city: u.address?.city ?? "",
+  region: u.address?.region ?? "",
+  postcode: u.address?.postcode ?? "",
+  country: u.address?.country ?? "New Zealand",
+});
+
+/** The dialogs' cool-grey canvas behind the white section cards (bleeds to the modal edges). */
+const CANVAS = "-mx-5 -my-6 space-y-4 bg-[#f2f4f7] px-4 py-5 sm:-mx-7 sm:px-6";
+
+/** A white section card with an icon header — the same look in Invite, Edit and View user. */
+function UserSection({ icon, title, caption, aside, children, className }: { icon: ReactNode; title: string; caption?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cn("overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_4px_12px_-8px_rgb(16_24_40/0.08)]", className)}>
+      <header className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset [&_svg]:size-4">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13.5px] font-semibold text-ink-900">{title}</p>
+          {caption && <p className="text-caption">{caption}</p>}
+        </div>
+        {aside}
+      </header>
+      <div className="px-4 py-4 sm:px-5">{children}</div>
+    </section>
+  );
+}
+
+/** A role as a card: tone icon tile, name and what the role does. */
+function RoleCard({ role, active, locked, onClick }: { role: Role; active: boolean; locked?: boolean; onClick?: () => void }) {
+  const tone = ROLE_TONE[role];
+  const body = (
+    <>
+      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[18px]", tone.chip)}>{ROLE_CARDS[role]?.icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px] font-semibold text-ink-900">{ROLE_LABELS[role]}</span>
+        <span className="text-caption mt-0.5 block">{ROLE_CARDS[role]?.blurb}</span>
+      </span>
+      {locked ? (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-ink-500">
+          <KeyRound className="size-3" /> Fixed
+        </span>
+      ) : (
+        <span
+          aria-hidden
+          className={cn(
+            "flex size-5 shrink-0 items-center justify-center rounded-full ring-1 ring-inset transition-colors duration-200",
+            active ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-transparent ring-slate-300 group-hover:ring-slate-400",
+          )}
+        >
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      )}
+    </>
+  );
+  const cls = cn(
+    "group relative flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-[border-color,box-shadow,background-color] duration-200",
+    active ? "border-brand-300 bg-white shadow-[0_0_0_3px_rgb(229_39_26/0.08),0_6px_16px_-10px_rgb(16_24_40/0.2)]" : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]",
+  );
+  return locked ? (
+    <div className={cls}>{body}</div>
+  ) : (
+    <button type="button" role="radio" aria-checked={active} onClick={onClick} className={cn(cls, "active:scale-[0.99]")}>
+      {body}
+    </button>
+  );
+}
+
+/**
+ * Role · Personal & contact · Address — the same section cards, fields and order in Invite and Edit user.
+ * `lockedRole` (Edit user): only the user's own role, as in the listing; it isn't changed here.
+ */
+function UserFormFields({ value, onChange, lockedRole }: { value: UserForm; onChange: (v: UserForm) => void; lockedRole?: boolean }) {
+  const set = (k: keyof UserForm) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
+  return (
+    <>
+      <UserSection icon={<Shield />} title="Role" caption={lockedRole ? "Set when the user was invited" : "What they can do in Autohub"}>
+        {lockedRole ? (
+          <RoleCard role={value.role} active locked />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Role">
+            {INVITABLE.map((r) => (
+              <RoleCard key={r} role={r} active={value.role === r} onClick={() => onChange({ ...value, role: r })} />
+            ))}
+          </div>
+        )}
+      </UserSection>
+
+      <UserSection icon={<User />} title="Personal & contact" caption="How the team reaches them">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Full name" required>
+            <Input leftIcon={<User />} value={value.name} onChange={set("name")} placeholder="e.g. Kahu Mitchell" autoComplete="name" />
+          </Field>
+          <Field label="Job title">
+            <Input leftIcon={<Briefcase />} value={value.title} onChange={set("title")} placeholder="e.g. Logistics Coordinator" />
+          </Field>
+          <Field label="Work email" required>
+            <Input leftIcon={<Mail />} type="email" value={value.email} onChange={set("email")} placeholder="name@autohub.test" autoComplete="email" />
+          </Field>
+          <Field label="Phone" required>
+            <Input leftIcon={<Phone />} type="tel" value={value.phone} onChange={set("phone")} placeholder="+64 21 555 0142" autoComplete="tel" />
+          </Field>
+        </div>
+      </UserSection>
+
+      <UserSection icon={<MapPin />} title="Address" caption="Work address">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Street address" required className="sm:col-span-2 lg:col-span-3">
+            <Input leftIcon={<MapPin />} value={value.street} onChange={set("street")} placeholder="e.g. 24 Quay Street, Level 3" autoComplete="street-address" />
+          </Field>
+          <Field label="Suburb">
+            <Input value={value.suburb} onChange={set("suburb")} placeholder="e.g. Auckland CBD" />
+          </Field>
+          <Field label="City" required>
+            <Input value={value.city} onChange={set("city")} placeholder="e.g. Auckland" autoComplete="address-level2" />
+          </Field>
+          <Field label="Region">
+            <Input value={value.region} onChange={set("region")} placeholder="e.g. Auckland" autoComplete="address-level1" />
+          </Field>
+          <Field label="Postcode" required>
+            <Input value={value.postcode} onChange={set("postcode")} placeholder="e.g. 1010" autoComplete="postal-code" inputMode="numeric" />
+          </Field>
+          <Field label="Country" required>
+            <Input value={value.country} onChange={set("country")} autoComplete="country-name" />
+          </Field>
+        </div>
+      </UserSection>
+    </>
+  );
+}
+
+/** Who the dialog is about: avatar, name, title, employee ID and badges. */
+function UserIdentity({ u, me }: { u: StaffUser; me?: SessionUser }) {
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_4px_12px_-8px_rgb(16_24_40/0.08)] sm:p-5">
+      <Avatar name={u.name} size="lg" />
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-[18px] leading-tight font-bold tracking-[-0.02em] text-ink-900">
+          {u.name} {me && u.id === me.id && <span className="text-caption font-sans font-normal">(you)</span>}
+        </p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-500">
+          {u.title}
+          <span className="rounded-md bg-slate-100 px-1.5 py-px font-mono text-[11px] font-semibold text-ink-600">{u.employeeId}</span>
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <RoleBadge role={u.role} />
+          <UserStatusBadge status={u.status} />
+          {u.mfa ? (
+            <Badge variant="success" icon={<ShieldCheck />}>
+              MFA enrolled
+            </Badge>
+          ) : (
+            <Badge variant="neutral">MFA pending</Badge>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Areas shown in the access table — read straight from domain/permissions. */
 const AREA_ROWS: [string, Permission][] = [
   ["Work queue", "queue.view"],
@@ -101,20 +276,12 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   const [q, setQ] = useState("");
   const [inviting, setInviting] = useState(false);
   const [form, setForm] = useState(EMPTY_INVITE);
-  const setField = (k: keyof typeof EMPTY_INVITE) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const inviteValid =
-    !!form.name.trim() &&
-    EMAIL_RE.test(form.email.trim()) &&
-    PHONE_RE.test(form.phone.trim()) &&
-    !!form.street.trim() &&
-    !!form.city.trim() &&
-    !!form.postcode.trim() &&
-    !!form.country.trim();
+  const inviteValid = userFormValid(form);
   const [invited, setInvited] = useState<StaffUser | null>(null);
   const [editing, setEditing] = useState<StaffUser | null>(null);
   /** The user whose details are open (click a row). */
   const [viewing, setViewing] = useState<StaffUser | null>(null);
-  const [edit, setEdit] = useState({ name: "", title: "", role: "employee" as Role });
+  const [edit, setEdit] = useState<UserForm>(EMPTY_INVITE);
 
   const actor = { id: me.id, role: me.role };
   const lastActive = (id: string) => db.audit.find((e) => e.actorId === id)?.at;
@@ -178,26 +345,50 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   }
 
   function openEdit(u: StaffUser) {
-    setEdit({ name: u.name, title: u.title, role: u.role });
+    setEdit(formOf(u));
     setEditing(u);
   }
 
   function saveEdit() {
     if (!editing) return;
-    const changes = [
-      edit.role !== editing.role && `role ${ROLE_LABELS[editing.role]} → ${ROLE_LABELS[edit.role]}`,
-      edit.title.trim() !== editing.title && `title → ${edit.title.trim()}`,
-      edit.name.trim() !== editing.name && `name → ${edit.name.trim()}`,
-    ].filter(Boolean);
+    const email = edit.email.trim().toLowerCase();
+    if (email !== editing.email && db.users.some((u) => u.id !== editing.id && u.email === email)) {
+      toast.error("Email already in use", email);
+      return;
+    }
+    const before = formOf(editing);
+    const after: UserForm = { ...edit, email };
+    const LABEL: Record<keyof UserForm, string> = {
+      name: "name", email: "email", phone: "phone", role: "role", title: "title",
+      street: "street", suburb: "suburb", city: "city", region: "region", postcode: "postcode", country: "country",
+    };
+    const changes = (Object.keys(LABEL) as (keyof UserForm)[])
+      .filter((k) => String(after[k]).trim() !== String(before[k]).trim())
+      .map((k) => (k === "role" ? `role ${ROLE_LABELS[before.role]} → ${ROLE_LABELS[after.role]}` : `${LABEL[k]} → ${String(after[k]).trim() || "—"}`));
     if (!changes.length) {
       setEditing(null);
       return;
     }
-    update(actor, edit.role !== editing.role ? "Role changed" : "User updated", `${editing.name}: ${changes.join(", ")}`, (d) => {
+    update(actor, after.role !== before.role ? "Role changed" : "User updated", `${editing.name}: ${changes.join(", ")}`, (d) => {
       const t = d.users.find((x) => x.id === editing.id);
-      if (t) Object.assign(t, { name: edit.name.trim(), title: edit.title.trim(), role: edit.role });
+      if (!t) return;
+      Object.assign(t, {
+        name: after.name.trim(),
+        email,
+        title: after.title.trim() || ROLE_LABELS[after.role],
+        role: after.role,
+        phone: after.phone.trim(),
+        address: {
+          street: after.street.trim(),
+          suburb: after.suburb.trim() || undefined,
+          city: after.city.trim(),
+          region: after.region.trim() || undefined,
+          postcode: after.postcode.trim(),
+          country: after.country.trim(),
+        },
+      });
     }, "users.manage");
-    toast.success("User updated", changes.join(" · "));
+    toast.success("User updated", changes.length > 3 ? `${changes.length} changes saved` : changes.join(" · "));
     setEditing(null);
   }
 
@@ -229,30 +420,57 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         }
       />
 
-      {/* Users · Roles */}
-      <div role="tablist" aria-label="Users and roles" className="mb-5 inline-flex rounded-xl bg-slate-100/80 p-1 ring-1 ring-slate-200/70 ring-inset">
+      {/* Users · Roles — page tabs with icon tiles, counts and a sliding underline */}
+      <div role="tablist" aria-label="Users and roles" className="mb-6 flex gap-2 border-b border-slate-200">
         {(
           [
-            { id: "users", label: "Users", icon: <Users />, count: db.users.length },
-            { id: "roles", label: "Roles", icon: <KeyRound />, count: ROLES.length },
+            { id: "users", label: "Users", sub: "People & access", icon: <Users />, count: db.users.length },
+            { id: "roles", label: "Roles", sub: "Permissions by role", icon: <KeyRound />, count: ROLES.length },
           ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={cn(
-              "inline-flex h-9 items-center gap-2 rounded-lg px-4 text-[13.5px] font-semibold transition-all [&_svg]:size-4",
-              tab === t.id ? "bg-white text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.08),0_4px_12px_-6px_rgb(16_24_40/0.18)]" : "text-ink-500 hover:text-ink-800",
-            )}
-          >
-            {t.icon}
-            {t.label}
-            <span className={cn("rounded-md px-1.5 text-[11px] leading-[18px] tabular-nums", tab === t.id ? "bg-brand-50 text-brand-700" : "bg-white/70 text-ink-500")}>{t.count}</span>
-          </button>
-        ))}
+        ).map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(t.id)}
+              className="group relative flex items-center gap-3 rounded-t-xl px-3 pt-1 pb-3.5 text-left transition-colors duration-200 hover:bg-slate-50/70 sm:px-4"
+            >
+              <span
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors duration-200 [&_svg]:size-[18px]",
+                  active ? "bg-brand-50 text-brand-600 ring-brand-100" : "bg-white text-ink-400 ring-slate-200 group-hover:text-ink-600",
+                )}
+              >
+                {t.icon}
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-2">
+                  <span className={cn("text-[14px] font-semibold tracking-[-0.01em] transition-colors duration-200", active ? "text-ink-900" : "text-ink-500 group-hover:text-ink-800")}>{t.label}</span>
+                  <span
+                    className={cn(
+                      "min-w-6 rounded-full px-1.5 text-center text-[11px] leading-[18px] font-semibold tabular-nums ring-1 ring-inset transition-colors duration-200",
+                      active ? "bg-brand-600 text-white ring-brand-600" : "bg-slate-100 text-ink-500 ring-slate-200",
+                    )}
+                  >
+                    {t.count}
+                  </span>
+                </span>
+                <span className="hidden text-[11.5px] text-ink-400 sm:block">{t.sub}</span>
+              </span>
+              {active && (
+                <motion.span
+                  layoutId="users-roles-tab"
+                  aria-hidden
+                  className="absolute inset-x-2 -bottom-px h-[2.5px] rounded-full bg-brand-600"
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {tab === "roles" ? (
@@ -380,77 +598,8 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
           </>
         }
       >
-        <div className="space-y-6">
-          <FormSection title="Role">
-            <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3" role="radiogroup" aria-label="Role">
-              {INVITABLE.map((r) => {
-                const active = form.role === r;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setForm((f) => ({ ...f, role: r }))}
-                    className={cn(
-                      "group relative flex items-start gap-3 rounded-xl border p-3.5 text-left transition",
-                      active ? "border-brand-500 bg-brand-50/60 ring-2 ring-brand-500/20" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex size-9 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[18px]",
-                        active ? "bg-brand-600 text-white" : "bg-slate-100 text-ink-600",
-                      )}
-                    >
-                      {ROLE_CARDS[r]?.icon}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13.5px] font-semibold text-ink-900">{ROLE_LABELS[r]}</span>
-                      <span className="text-caption mt-0.5 block">{ROLE_CARDS[r]?.blurb}</span>
-                    </span>
-                    {active && <Check className="absolute top-3 right-3 size-4 text-brand-600" aria-hidden />}
-                  </button>
-                );
-              })}
-            </div>
-          </FormSection>
-
-          <FormSection title="Personal & contact">
-            <Field label="Full name" required>
-              <Input leftIcon={<User />} value={form.name} onChange={setField("name")} placeholder="e.g. Kahu Mitchell" autoComplete="name" />
-            </Field>
-            <Field label="Job title">
-              <Input leftIcon={<Briefcase />} value={form.title} onChange={setField("title")} placeholder="e.g. Logistics Coordinator" />
-            </Field>
-            <Field label="Work email" required>
-              <Input leftIcon={<Mail />} type="email" value={form.email} onChange={setField("email")} placeholder="name@autohub.test" autoComplete="email" />
-            </Field>
-            <Field label="Phone" required>
-              <Input leftIcon={<Phone />} type="tel" value={form.phone} onChange={setField("phone")} placeholder="+64 21 555 0142" autoComplete="tel" />
-            </Field>
-          </FormSection>
-
-          <FormSection title="Address" columns={3}>
-            <Field label="Street address" required className="sm:col-span-2 lg:col-span-3">
-              <Input leftIcon={<MapPin />} value={form.street} onChange={setField("street")} placeholder="e.g. 24 Quay Street, Level 3" autoComplete="street-address" />
-            </Field>
-            <Field label="Suburb">
-              <Input value={form.suburb} onChange={setField("suburb")} placeholder="e.g. Auckland CBD" />
-            </Field>
-            <Field label="City" required>
-              <Input value={form.city} onChange={setField("city")} placeholder="e.g. Auckland" autoComplete="address-level2" />
-            </Field>
-            <Field label="Region">
-              <Input value={form.region} onChange={setField("region")} placeholder="e.g. Auckland" autoComplete="address-level1" />
-            </Field>
-            <Field label="Postcode" required>
-              <Input value={form.postcode} onChange={setField("postcode")} placeholder="e.g. 1010" autoComplete="postal-code" inputMode="numeric" />
-            </Field>
-            <Field label="Country" required>
-              <Input value={form.country} onChange={setField("country")} autoComplete="country-name" />
-            </Field>
-          </FormSection>
+        <div className={CANVAS}>
+          <UserFormFields value={form} onChange={setForm} />
         </div>
       </Modal>
 
@@ -493,46 +642,45 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         )}
       </Modal>
 
-      {/* Edit user */}
+      {/* Edit user — the same form as Invite a user, plus Security */}
       <Modal
         open={!!editing}
         onClose={() => setEditing(null)}
         title="Edit user"
-        description={editing?.email}
+        description={editing ? `${editing.employeeId} · ${editing.email}` : undefined}
         icon={<Pencil />}
+        size="xl"
         footer={
           <>
             <Button variant="secondary" onClick={() => setEditing(null)}>
               Cancel
             </Button>
-            <Button onClick={saveEdit} disabled={!edit.name.trim()}>
+            <Button leftIcon={<Check />} onClick={saveEdit} disabled={!userFormValid(edit)}>
               Save changes
             </Button>
           </>
         }
       >
         {editing && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Full name" required>
-                <Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-              </Field>
-              <Field label="Job title">
-                <Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
-              </Field>
-              <Field label="Role" hint="Takes effect immediately, including open sessions." className="sm:col-span-2">
-                <Select value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value as Role })} options={INVITABLE.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
-              </Field>
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5">
-              <div>
-                <p className="text-[13px] font-semibold text-ink-900">Authenticator</p>
-                <p className="text-caption">{editing.mfa ? "Enrolled. Reset if the device is lost or replaced." : "Not enrolled yet."}</p>
+          <div className={CANVAS}>
+            <UserIdentity u={editing} />
+            <UserFormFields value={edit} onChange={setEdit} lockedRole />
+            <UserSection icon={<KeyRound />} title="Security" caption="Sign-in and authenticator">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className={cn("flex size-9 items-center justify-center rounded-full", editing.mfa ? "bg-sage-50 text-sage-600" : "bg-slate-100 text-ink-400")}>
+                    <ShieldCheck className="size-[18px]" />
+                  </span>
+                  <div>
+                    <p className="text-[13px] font-semibold text-ink-900">Authenticator</p>
+                    <p className="text-caption">{editing.mfa ? "Enrolled. Reset if the device is lost or replaced." : "Not enrolled yet."}</p>
+                  </div>
+                </div>
+                <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => resetMfa(editing)} disabled={!editing.mfa}>
+                  Reset MFA
+                </Button>
               </div>
-              <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => resetMfa(editing)} disabled={!editing.mfa}>
-                Reset MFA
-              </Button>
-            </div>
+            </UserSection>
           </div>
         )}
       </Modal>
@@ -604,77 +752,58 @@ function UserDetails({ db, user: u, me, onClose, onEdit }: { db: Database; user:
         </>
       }
     >
-      <div className="space-y-5">
+      <div className={CANVAS}>
         {/* Who */}
-        <div className="flex items-center gap-4 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-100 ring-inset">
-          <Avatar name={u.name} size="lg" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900">
-              {u.name} {u.id === me.id && <span className="text-caption font-normal">(you)</span>}
-            </p>
-            <p className="text-[13px] text-ink-500">{u.title}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <RoleBadge role={u.role} />
-              <UserStatusBadge status={u.status} />
-              {u.mfa ? (
-                <Badge variant="success" icon={<ShieldCheck />}>
-                  MFA enrolled
-                </Badge>
-              ) : (
-                <Badge variant="neutral">MFA pending</Badge>
-              )}
-            </div>
-          </div>
-        </div>
+        <UserIdentity u={u} me={me} />
 
         {/* Workflow at a glance */}
-        <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-2xl border border-slate-200">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {facts.map((f) => (
-            <div key={f.label} className="px-4 py-3.5">
-              <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{maybeCountUp(f.value)}</p>
-              <p className="text-caption mt-1.5">{f.label}</p>
+            <div key={f.label} className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-200 hover:border-slate-300 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]">
+              <p className="text-[10.5px] font-semibold tracking-[0.08em] text-ink-400 uppercase">{f.label}</p>
+              <p className="font-display mt-1.5 text-[24px] leading-none font-bold tracking-[-0.02em] text-ink-900 tabular-nums">{maybeCountUp(f.value)}</p>
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
-          <div>
-            <p className="text-overline mb-1">Contact</p>
-            <dl className="divide-y divide-slate-100">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <UserSection icon={<Mail />} title="Contact">
+            <dl className="-my-1 divide-y divide-slate-100">
               {row("Employee ID", u.employeeId, true)}
               {row("Email", u.email)}
               {row("Phone", u.phone || <span className="text-ink-300">—</span>)}
               {row("Address", addr || <span className="text-ink-300">—</span>)}
             </dl>
-          </div>
-          <div>
-            <p className="text-overline mb-1">Account</p>
-            <dl className="divide-y divide-slate-100">
-              {row("Role", ROLE_LABELS[u.role])}
+          </UserSection>
+          <UserSection icon={<KeyRound />} title="Account">
+            <dl className="-my-1 divide-y divide-slate-100">
+              {row("Role", <RoleBadge role={u.role} />)}
               {row("Status", <UserStatusBadge status={u.status} />)}
               {row("Invited", u.invitedAt ? `${dateTime(u.invitedAt)}${u.invitedBy ? ` · by ${db.users.find((x) => x.id === u.invitedBy)?.name ?? "—"}` : ""}` : <span className="text-ink-300">Set up with the workspace</span>)}
               {row("Last active", last ? `${dateTime(last)} · ${relative(last)}` : <span className="text-ink-300">Not yet</span>)}
             </dl>
-          </div>
+          </UserSection>
         </div>
 
         {/* Latest activity */}
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-overline">Latest activity</p>
-            {events.length > 0 && (
-              <Link href="/audit" className="text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+        <UserSection
+          icon={<Users />}
+          title="Latest activity"
+          aside={
+            events.length > 0 ? (
+              <Link href="/audit" className="shrink-0 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
                 Audit trail →
               </Link>
-            )}
-          </div>
+            ) : undefined
+          }
+        >
           {events.length === 0 ? (
-            <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">No activity yet.</p>
+            <p className="text-[13px] text-ink-400">No activity yet.</p>
           ) : (
-            <ol className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-              {events.slice(0, 6).map((e) => (
-                <li key={e.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <span className="size-2 shrink-0 rounded-full bg-slate-300" />
+            <ol className="relative space-y-3 before:absolute before:top-1.5 before:bottom-1.5 before:left-[4px] before:w-px before:bg-slate-200">
+              {events.slice(0, 6).map((e, i) => (
+                <li key={e.id} className="relative flex items-start gap-3 pl-5">
+                  <span className={cn("absolute top-1.5 left-0 size-[9px] rounded-full ring-2 ring-white", i === 0 ? "bg-brand-500" : "bg-slate-300")} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-medium text-ink-800">
                       {e.action}
@@ -689,7 +818,7 @@ function UserDetails({ db, user: u, me, onClose, onEdit }: { db: Database; user:
               ))}
             </ol>
           )}
-        </div>
+        </UserSection>
       </div>
     </Modal>
   );

@@ -3,7 +3,6 @@
 import { useRef } from "react";
 import { FileText, Printer } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/FormControls";
 import { docBreakdown, invoiceDueAt, type BillingDocKind } from "@/domain/pricing";
 import { StatusPill, TaxInvoice, type InvoiceStatus } from "./TaxInvoice";
@@ -104,7 +103,6 @@ export function BillingDocModal({ db, order, kind, onClose }: { db: Database; or
   const meta: { label: string; value: string }[] = [];
   let number = "";
   let status: { label: string; tone: "success" | "info" | "danger" | "warning" } | null = null;
-  let footer: { label: string; value: string; strong?: boolean }[] | undefined;
 
   if (kind === "po" && po) {
     number = po.number;
@@ -121,11 +119,12 @@ export function BillingDocModal({ db, order, kind, onClose }: { db: Database; or
     if (inv.postedBy) meta.push({ label: "Issued by", value: userName(db, inv.postedBy) });
     // Full payment only: the invoice is either due in full or paid in full.
     const paidUp = inv.balance <= 0.005;
-    footer = [{ label: paidUp ? "Paid in full" : "Amount due", value: moneyExact(inv.total), strong: true }];
     status = paidUp ? { label: "Paid", tone: "success" } : { label: "Unpaid", tone: "warning" };
   }
 
   const title = kind ? DOC_TITLE[kind] : "";
+  // The PO's status pill: with Finance until the payment clears, then Paid.
+  const poStatus: InvoiceStatus = status ? { label: status.label, tone: status.tone === "success" ? "success" : status.tone === "danger" ? "danger" : "warning" } : { label: "Issued", tone: "draft" };
   const inv = order.invoice;
   const paidSoFar = (inv?.payments ?? []).reduce((s, p) => s + p.amount, 0);
   const invStatus: InvoiceStatus =
@@ -147,20 +146,25 @@ export function BillingDocModal({ db, order, kind, onClose }: { db: Database; or
             <span className="font-mono">{inv.invoiceNo}</span>
             <StatusPill status={invStatus} />
           </span>
+        ) : kind === "po" && po ? (
+          <span className="flex flex-wrap items-center gap-2.5">
+            <span className="font-mono">{po.number}</span>
+            <StatusPill status={poStatus} />
+          </span>
         ) : (
           `${title} ${number}`
         )
       }
-      description={kind === "invoice" ? `Official Autohub GST tax invoice · ${order.id} · ${order.customer.name}` : `${order.id} · ${order.customer.name}`}
+      description={kind === "invoice" ? `Official Autohub GST tax invoice · ${order.id} · ${order.customer.name}` : `Autohub purchase order · ${order.id} · ${order.customer.name}`}
       icon={<FileText />}
-      size={kind === "invoice" ? "xl" : "lg"}
+      size="xl"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
           <Button leftIcon={<Printer />} onClick={() => ref.current && printNode(ref.current, `${title} ${number}`)}>
-            {kind === "invoice" ? "Print invoice" : "Print / PDF"}
+            {kind === "invoice" ? "Print invoice" : "Print PO"}
           </Button>
         </>
       }
@@ -170,50 +174,18 @@ export function BillingDocModal({ db, order, kind, onClose }: { db: Database; or
           <TaxInvoice order={order} breakdown={breakdown} invoiceNo={inv.invoiceNo} issuedAt={inv.postedAt} dueAt={inv.dueAt ?? invoiceDueAt(inv.postedAt)} status={invStatus} paid={paidSoFar} />
         </div>
       )}
-      {breakdown && kind === "po" && (
-        <div ref={ref} className="space-y-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.14em] text-ink-400 uppercase">Autohub · {title}</p>
-              <p className="mt-1 font-mono text-[18px] text-ink-900">{number}</p>
-            </div>
-            {status && <Badge variant={status.tone}>{status.label}</Badge>}
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 text-[13px] sm:grid-cols-2">
-            <div>
-              <p className="text-overline mb-1">Bill to</p>
-              <p className="font-medium text-ink-800">{order.customer.name}</p>
-              <p className="text-ink-600">{order.customer.contact}</p>
-              <p className="text-ink-600">{order.customer.email}</p>
-              <p className="text-ink-600">{order.customer.region}</p>
-            </div>
-            <dl className="space-y-1">
-              {meta.map((m) => (
-                <div key={m.label} className="flex justify-between gap-4">
-                  <dt className="text-ink-400">{m.label}</dt>
-                  <dd className="text-right text-ink-800">{m.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          <div className="rounded-xl bg-slate-50/80 px-4 py-3 text-[13px] ring-1 ring-slate-100 ring-inset">
-            <p className="font-medium text-ink-800">
-              {order.vehicle.year} {order.vehicle.make} {order.vehicle.model}
-              {order.vehicle.colour && order.vehicle.colour !== "Not recorded" ? ` · ${order.vehicle.colour}` : ""}
-            </p>
-            <p className="font-mono text-[12px] text-ink-500">{order.vehicle.vin}</p>
-            <p className="text-caption">
-              {order.voyage.vessel} {order.voyage.voyageNo} · {order.voyage.originPort} → {order.voyage.destinationPort}
-            </p>
-          </div>
-
-          <div className="rounded-xl ring-1 ring-slate-200 ring-inset">
-            <BreakdownTable breakdown={breakdown} footer={footer} />
-          </div>
-
-          <p className="text-caption">Prices in NZD. GST at 15% added on the subtotal.</p>
+      {breakdown && kind === "po" && po && (
+        <div ref={ref} className="-mx-5 -my-6 bg-slate-100/70 px-4 py-6 sm:-mx-7 sm:px-8">
+          <TaxInvoice
+            variant="po"
+            order={order}
+            breakdown={breakdown}
+            invoiceNo={po.number}
+            issuedAt={po.generatedAt}
+            generatedBy={userName(db, po.generatedBy)}
+            status={poStatus}
+            paid={order.paymentStatus === "cleared" ? breakdown.total : 0}
+          />
         </div>
       )}
     </Modal>

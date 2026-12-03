@@ -81,6 +81,19 @@ function upgrade(db: Database): boolean {
     for (const u of db.users) if (!u.employeeId) u.employeeId = nextEmployeeId(db);
     changed = true;
   }
+  // Sample staff saved before phone and address were captured: fill them in, so Edit user
+  // (the same required fields as Invite a user) can be saved straight away.
+  const OFFICES = [
+    { street: "24 Quay Street, Level 3", suburb: "Auckland CBD", city: "Auckland", region: "Auckland", postcode: "1010" },
+    { street: "155 Lambton Quay, Level 6", suburb: "Wellington Central", city: "Wellington", region: "Wellington", postcode: "6011" },
+    { street: "12 The Strand", suburb: "Tauranga", city: "Tauranga", region: "Bay of Plenty", postcode: "3110" },
+  ];
+  db.users.forEach((u, i) => {
+    if (u.phone && u.address) return;
+    if (!u.phone) u.phone = `+64 21 555 ${String(140 + i).padStart(4, "0")}`;
+    if (!u.address) u.address = { ...OFFICES[i % OFFICES.length], country: "New Zealand" };
+    changed = true;
+  });
   // Orders saved at "Payment cleared" (when the employee still requested the release) move on now.
   for (const o of db.orders.filter((x) => x.stage === "payment_cleared")) {
     routeAfterPayment(db, o, "system", new Date().toISOString());

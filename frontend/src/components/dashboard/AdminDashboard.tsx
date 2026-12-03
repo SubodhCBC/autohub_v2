@@ -17,7 +17,6 @@ import {
   CircleDollarSign,
   ClipboardList,
   Clock,
-  ScrollText,
   TriangleAlert,
   Truck,
   Wallet,
@@ -210,9 +209,6 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <DatasetSwitch />
-          <Link href="/audit" className={buttonClasses("secondary", "md")}>
-            <ScrollText /> Audit trail
-          </Link>
           <Link href="/exceptions" className={buttonClasses("primary", "md")}>
             <TriangleAlert /> Review exceptions
           </Link>

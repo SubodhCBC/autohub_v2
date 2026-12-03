@@ -128,17 +128,33 @@ export function stampExceptions(db: Database): boolean {
 }
 
 /**
- * Older sample exceptions that weren't about a Create order field, restated on the field they concern
- * (same owner, stage and blocking). Used by the seed and by the on-load upgrade, so every exception in
- * the Exceptions table names the order field(s) it relates to.
+ * Exceptions are only ever about the Create order fields the team captured — never about documents the
+ * business doesn't take (biosecurity clearances, export certificates, auction sheets, remittance advice).
+ * Older wording is restated on the field it concerns (same owner, stage, blocking and status).
+ * Used by the seed and by the on-load upgrade, so every portal shows the same, field-based exceptions.
  */
 export const FIELD_RESTATEMENTS: Record<string, { reason: string; fields: string[] }> = {
-  "Biosecurity clearance document pending": { reason: "Document consignee name differs from the biosecurity clearance", fields: ["consignee_name"] },
-  "Remittance reference doesn't match the PO": { reason: "Buyer name on the remittance doesn't match the order", fields: ["customer_name"] },
-  "Bank reference unmatched": { reason: "Buyer email on the remittance advice doesn't match the order", fields: ["email"] },
+  "Biosecurity clearance document pending": { reason: "Document consignee name doesn't match the buyer", fields: ["consignee_name"] },
+  "Document consignee name differs from the biosecurity clearance": { reason: "Document consignee name doesn't match the buyer", fields: ["consignee_name"] },
+  "Biosecurity clearance certificate doesn't match the chassis number": { reason: "Chassis number doesn't match the vehicle make and model", fields: ["vin"] },
+  "Odometer reading on the export certificate differs from the auction sheet": { reason: "Mileage entered doesn't match the vehicle's odometer", fields: ["odometer_km"] },
+  "Remittance reference doesn't match the PO": { reason: "Buyer name doesn't match the registered company name", fields: ["customer_name"] },
+  "Buyer name on the remittance doesn't match the order": { reason: "Buyer name doesn't match the registered company name", fields: ["customer_name"] },
+  "Bank reference unmatched": { reason: "Buyer email bounced — check the address", fields: ["email"] },
+  "Buyer email on the remittance advice doesn't match the order": { reason: "Buyer email bounced — check the address", fields: ["email"] },
 };
 
-/** Restate exceptions from FIELD_RESTATEMENTS in place; returns true when anything changed. */
+/** Replace any old wording inside a longer text (audit details, hold reasons). */
+function restateText(text: string): string {
+  let out = text;
+  for (const [from, to] of Object.entries(FIELD_RESTATEMENTS)) if (out.includes(from)) out = out.split(from).join(to.reason);
+  return out;
+}
+
+/**
+ * Restate exceptions from FIELD_RESTATEMENTS in place — plus the same wording wherever it was copied
+ * (clearance-hold reasons, checker decisions, audit entries). Returns true when anything changed.
+ */
 export function restateExceptions(db: Database): boolean {
   let changed = false;
   for (const e of db.exceptions) {
@@ -146,8 +162,43 @@ export function restateExceptions(db: Database): boolean {
     if (!r) continue;
     e.reason = r.reason;
     e.fields = r.fields;
+    if (e.type === "missing_evidence" || e.type === "other") e.type = "validation";
     e.contextManual = true;
     changed = true;
+  }
+  for (const o of db.orders) {
+    if (o.clearanceHold?.reason) {
+      const next = restateText(o.clearanceHold.reason);
+      if (next !== o.clearanceHold.reason) {
+        o.clearanceHold.reason = next;
+        changed = true;
+      }
+    }
+  }
+  for (const a of db.approvals) {
+    if (a.reason) {
+      const next = restateText(a.reason);
+      if (next !== a.reason) {
+        a.reason = next;
+        changed = true;
+      }
+    }
+  }
+  for (const n of db.notices ?? []) {
+    const next = restateText(n.subject);
+    if (next !== n.subject) {
+      n.subject = next;
+      changed = true;
+    }
+  }
+  for (const ev of db.audit) {
+    if (ev.detail) {
+      const next = restateText(ev.detail);
+      if (next !== ev.detail) {
+        ev.detail = next;
+        changed = true;
+      }
+    }
   }
   return changed;
 }

@@ -181,7 +181,7 @@ const STEP_INTO: Partial<Record<OrderStage, { action: ActionId; pool: string[] }
   released: { action: "release_vehicle", pool: EMPLOYEES },
 };
 const OWNER_STEPS: ActionId[] = ["validate", "generate_po", "release_vehicle"];
-const HOLD_REASON = "Biosecurity clearance certificate doesn't match the chassis number";
+const HOLD_REASON = "Chassis number doesn't match the vehicle make and model";
 
 const HISTORY_COUNT = 72;
 const HOUR = 3_600_000;
@@ -357,14 +357,14 @@ export function createSeed(now = Date.now()): Database {
     received.updatedAt = iso(t);
     audit.push({ id: `evt_${++evt}`, at: iso(t), actorId: FINANCE[0], actorRole: "finance", orderId: received.id, action: ACTIONS.record_payment.label, detail: "Paid in full · ready to clear" });
   }
-  addEx(at("awaiting_payment", 2), { type: "payment", reason: "Buyer name on the remittance doesn't match the order", severity: "low", blocking: false, ownerRole: "finance", fields: ["customer_name"], contextManual: true });
+  addEx(at("awaiting_payment", 2), { type: "payment", reason: "Buyer name doesn't match the registered company name", severity: "low", blocking: false, ownerRole: "finance", fields: ["customer_name"], contextManual: true });
   // Raised by the checker during clearance — blocks approval until the employee fixes it.
   const flagged = at("clearance", 1);
-  addEx(flagged, { type: "missing_evidence", reason: "Document consignee name differs from the biosecurity clearance", severity: "high", blocking: true, ownerRole: "employee", raisedBy: CHECKERS[0], fields: ["consignee_name"], contextManual: true });
-  addEx(at("clearance_hold", 0), { type: "missing_evidence", reason: HOLD_REASON, severity: "high", blocking: true, ownerRole: "employee", raisedBy: CHECKERS[0], fields: ["vin"], contextManual: true });
+  addEx(flagged, { type: "validation", reason: "Document consignee name doesn't match the buyer", severity: "high", blocking: true, ownerRole: "employee", raisedBy: CHECKERS[0], fields: ["consignee_name"], contextManual: true });
+  addEx(at("clearance_hold", 0), { type: "validation", reason: HOLD_REASON, severity: "high", blocking: true, ownerRole: "employee", raisedBy: CHECKERS[0], fields: ["vin"], contextManual: true });
   addEx(at("released", 0), { type: "validation", reason: "Odometer reading missing on capture", severity: "low", blocking: false, ownerRole: "employee", fields: ["odometer_km"], stage: "create", contextManual: true }, true);
-  addEx(at("released", 3), { type: "payment", reason: "Buyer email on the remittance advice doesn't match the order", severity: "medium", blocking: true, ownerRole: "finance", fields: ["email"], contextManual: true }, true);
-  addEx(at("cleared", 1), { type: "missing_evidence", reason: "Document consignee name differs from the biosecurity clearance", severity: "high", blocking: true, ownerRole: "employee", fields: ["consignee_name"], contextManual: true }, true);
+  addEx(at("released", 3), { type: "payment", reason: "Buyer email bounced — check the address", severity: "medium", blocking: true, ownerRole: "finance", fields: ["email"], contextManual: true }, true);
+  addEx(at("cleared", 1), { type: "validation", reason: "Document consignee name doesn't match the buyer", severity: "high", blocking: true, ownerRole: "employee", fields: ["consignee_name"], contextManual: true }, true);
 
   for (const e of exceptions) {
     audit.push({ id: `evt_${++evt}`, at: e.createdAt, actorId: "system", actorRole: "system", orderId: e.orderId, action: "Exception raised", detail: e.reason });

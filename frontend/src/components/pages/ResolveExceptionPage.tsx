@@ -351,7 +351,7 @@ export function ResolveExceptionPage() {
               <>
                 <div className="px-5 py-4">
                   <Field label="Resolution note" required hint="Recorded with your name and the time.">
-                    <Textarea rows={6} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="e.g. Biosecurity clearance document received and filed against the order" />
+                    <Textarea rows={6} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="e.g. Chassis number corrected on the order and checked against the vehicle" />
                   </Field>
                   <Field label="Attachments (optional)" hint="Supporting documents — PDF, image, Word or Excel." className="mt-4">
                     <div className="space-y-2">

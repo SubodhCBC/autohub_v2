@@ -17,6 +17,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight,
   CalendarDays,
+  Gavel,
+  Hourglass,
+  MapPin,
+  Route,
+  UserRound,
   ChevronDown,
   History,
   Layers,
@@ -410,15 +415,18 @@ const STEP_CARD_ICON: Partial<Record<OrderFieldSection, ReactNode>> = { customer
  * groups, labels and order as Create order and Edit order (one list: EDIT_STEPS + STEP_GROUPS).
  */
 /** One Create order step's fields (Buyer, Vehicle or Shipping) as spec groups — inside a card or an accordion. */
+/** A Create order field's value as shown on the order: option labels, dates and numbers formatted, "—" when empty. */
+function fieldShown(o: Order, f: EditStepField): ReactNode {
+  const raw = f.get(o).trim();
+  if (!raw) return <span className="text-ink-300">—</span>;
+  if (f.options) return f.options.find((x) => x.value === raw)?.label ?? raw;
+  if (f.type === "date" && !Number.isNaN(Date.parse(raw))) return date(raw);
+  if (f.type === "number" && f.column.key !== "year" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString("en-NZ");
+  return raw;
+}
+
 function StepFieldsBody({ db, order: o, step, filledOnly, columns, uniform }: { db: Database; order: Order; step: (typeof EDIT_STEPS)[number]; filledOnly?: boolean; columns?: boolean; uniform?: boolean }) {
-  const show = (f: EditStepField) => {
-    const raw = f.get(o).trim();
-    if (!raw) return <span className="text-ink-300">—</span>;
-    if (f.options) return f.options.find((x) => x.value === raw)?.label ?? raw;
-    if (f.type === "date" && !Number.isNaN(Date.parse(raw))) return date(raw);
-    if (f.type === "number" && f.column.key !== "year" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString("en-NZ");
-    return raw;
-  };
+  const show = (f: EditStepField) => fieldShown(o, f);
   return (
     <div className={cn(columns ? "grid grid-cols-1 gap-4 md:grid-cols-2" : "space-y-4")}>
       {groupFields(step.section, filledOnly ? step.fields.filter((f) => f.get(o).trim()) : step.fields, (f) => f.column.key).map((g) => (
@@ -2205,20 +2213,76 @@ const REQUEST_ORIGIN: Record<"inspection" | "release", string> = {
 
 const EVIDENCE_NAME: Record<string, string> = { export_certificate: "Export certificate", biosecurity: "Biosecurity", remittance: "Remittance", other: "Document" };
 
-/** A numbered section of the order, as it stood at that stage. */
-function RequestSection({ n, title, icon, aside, children }: { n: number; title: string; icon: ReactNode; aside?: ReactNode; children: ReactNode }) {
+/** A numbered section of the order, as it stood at that stage — brand number chip, icon tile, title and a short caption. */
+function RequestSection({ n, title, sub, icon, aside, children }: { n: number; title: string; sub?: string; icon: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-      <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-3.5 sm:px-6">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11.5px] font-semibold text-ink-600 tabular-nums">{n}</span>
-        <h3 className="flex items-center gap-2 text-[14.5px] font-semibold text-ink-900 [&_svg]:size-4 [&_svg]:text-ink-400">
-          {icon}
-          {title}
-        </h3>
-        {aside && <span className="ml-auto">{aside}</span>}
+      <header className="flex items-center gap-3.5 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-bold text-ink-700 ring-1 ring-slate-200 ring-inset tabular-nums">{n}</span>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset [&_svg]:size-[18px]">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">{title}</h3>
+          {sub && <p className="text-caption">{sub}</p>}
+        </div>
+        {aside && <span className="shrink-0">{aside}</span>}
       </header>
       {children}
     </section>
+  );
+}
+
+/** A fact tile in the request hero's band: icon chip + label, value, quiet sub-line. */
+function HeroFact({ icon, label, value, sub }: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-200 hover:border-slate-300/80 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]">
+      <p className="flex items-center gap-2 text-[10.5px] font-semibold tracking-[0.08em] text-ink-400 uppercase">
+        <span className="flex size-6 items-center justify-center rounded-md bg-slate-50 text-ink-500 ring-1 ring-slate-200 ring-inset [&_svg]:size-3.5">{icon}</span>
+        {label}
+      </p>
+      <p className="mt-2 truncate text-[14px] font-semibold text-ink-900">{value}</p>
+      {sub && <p className="truncate text-[12px] text-ink-400">{sub}</p>}
+    </div>
+  );
+}
+
+/** A white card on the grey canvas with an icon header — no cards nested inside it. */
+function DetailCard({ icon, title, tag, children }: { icon: ReactNode; title: string; tag?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_4px_12px_-8px_rgb(16_24_40/0.08)]">
+      <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset [&_svg]:size-4">{icon}</span>
+        <p className="min-w-0 flex-1 text-[14px] font-semibold text-ink-900">{title}</p>
+        {tag}
+      </div>
+      <div className="px-4 py-2 sm:px-5">{children}</div>
+    </div>
+  );
+}
+
+/** Groups side by side, divided by a hairline; a single group spreads its lines over two columns. */
+function GroupColumns({ groups }: { groups: { title?: string; rows: { key: string; label: string; value: ReactNode; mono?: boolean }[] }[] }) {
+  const single = groups.length === 1;
+  return (
+    <div className={cn("grid grid-cols-1 md:grid-cols-2", !single && "md:divide-x md:divide-slate-100")}>
+      {single
+        ? [groups[0].rows.slice(0, Math.ceil(groups[0].rows.length / 2)), groups[0].rows.slice(Math.ceil(groups[0].rows.length / 2))].map((rows, i) => (
+            <dl key={i} className={cn("divide-y divide-slate-100", i === 1 && "md:pl-8", i === 0 && "md:pr-8")}>
+              {rows.map((r) => (
+                <Spec dense key={r.key} label={r.label} value={r.value} mono={r.mono} />
+              ))}
+            </dl>
+          ))
+        : groups.map((g, i) => (
+            <div key={g.title ?? i} className={cn("min-w-0 py-1", i % 2 === 0 ? "md:pr-8" : "md:pl-8", i > 1 && "border-t border-slate-100 pt-3 md:mt-1")}>
+              {g.title && <p className="pt-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">{g.title}</p>}
+              <dl className="divide-y divide-slate-100">
+                {g.rows.map((r) => (
+                  <Spec dense key={r.key} label={r.label} value={r.value} mono={r.mono} />
+                ))}
+              </dl>
+            </div>
+          ))}
+    </div>
   );
 }
 
@@ -2270,84 +2334,115 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
   // One decision for both request types: no inspection fields or figures on this page.
   const inspectionCols = new Set(INSPECTION_FIELDS.map(columnOf));
   const recordWithoutInspection = o.record && Object.fromEntries(Object.entries(o.record).filter(([k]) => !inspectionCols.has(k)));
+  const added = recordGroups(recordWithoutInspection);
   const nowAt = ORDER_TABS[currentTab(ORDER_TABS, o)].label;
+  const approved = a.status === "approved";
   const decisionBadge = (
-    <Badge variant={a.status === "approved" ? "success" : "danger"} dot>
-      {a.status === "approved" ? "Approved" : "Not approved"}
+    <Badge variant={approved ? "success" : "danger"} dot>
+      {approved ? "Approved" : "Not approved"}
     </Badge>
   );
+  const reason = kind === "inspection" ? (a.requestNote ?? "Marked highest risk — needs your approval before the PO is generated") : requestReason(a, o);
 
   return (
     <div>
       <BackLink href={backTo.href}>{backTo.label}</BackLink>
 
       {/* The request at a glance */}
-      <section className={cn(cardSurface, "mb-5 flex flex-col gap-4 px-5 py-4 hover:translate-y-0 sm:flex-row sm:items-center sm:justify-between sm:px-6")}>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink-900">{o.id}</h2>
-            <CheckerRequestBadge kind={a.kind} />
-            {waiting ? (
-              <Badge variant="warning" dot pulse>
-                Pending
-              </Badge>
-            ) : (
-              decisionBadge
-            )}
+      <section className={cn(cardSurface, "mb-5 hover:translate-y-0")}>
+        <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-start sm:px-6">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset [&_svg]:size-[22px]">
+            {kind === "inspection" ? <ShieldAlert /> : <ShieldCheck />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">Checker request · raised from {origin}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-[24px] leading-tight font-bold tracking-[-0.02em] text-ink-900">{o.id}</h2>
+              <CheckerRequestBadge kind={a.kind} />
+              {waiting ? (
+                <Badge variant="warning" dot pulse>
+                  Pending
+                </Badge>
+              ) : (
+                decisionBadge
+              )}
+            </div>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-ink-500">
+              <span className="inline-flex items-center gap-1.5">
+                <CarFront className="size-4 text-ink-400" />
+                <span className="font-medium text-ink-800">{vehicleName(o)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Building2 className="size-4 text-ink-400" />
+                {o.customer.name}
+              </span>
+              <span className="rounded-md bg-slate-100 px-1.5 py-px font-mono text-[11.5px] font-semibold text-ink-600">{o.vehicle.vin}</span>
+            </p>
+            <p className="mt-3 rounded-lg border-l-[3px] border-slate-300 bg-slate-50 px-3 py-2 text-[13px] text-ink-700">{reason}</p>
           </div>
-          <p className="mt-1 truncate text-[13px] text-ink-500">
-            {vehicleName(o)} · {o.customer.name} · <span className="font-mono text-[12px]">{o.vehicle.vin}</span>
-          </p>
-          <p className="mt-2 text-[13px] text-ink-700">{kind === "inspection" ? (a.requestNote ?? "Marked highest risk — needs your approval before the PO is generated") : requestReason(a, o)}</p>
         </div>
-        <dl className="grid shrink-0 grid-cols-2 gap-x-8 gap-y-0.5 text-[12.5px] sm:text-right">
-          <dt className="text-ink-400">Raised by</dt>
-          <dt className="text-ink-400">Raised from</dt>
-          <dd className="font-medium text-ink-800">
-            {userName(db, a.requestedBy)}
-            <span className="block text-[11px] font-normal text-ink-400">{[roleOf(a.requestedBy), relative(a.requestedAt)].filter(Boolean).join(" · ")}</span>
-          </dd>
-          <dd className="font-medium text-ink-800">
-            {origin}
-            <span className="block text-[11px] font-normal text-ink-400">{dateTime(a.requestedAt)}</span>
-          </dd>
-          {!waiting && (
+
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-[#f6f7f9] p-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
+          <HeroFact icon={<UserRound />} label="Raised by" value={userName(db, a.requestedBy)} sub={[roleOf(a.requestedBy), relative(a.requestedAt)].filter(Boolean).join(" · ")} />
+          <HeroFact icon={<Route />} label="Raised from" value={origin} sub={dateTime(a.requestedAt)} />
+          {waiting ? (
             <>
-              <dt className="mt-2 text-ink-400">Now at</dt>
-              <dt className="mt-2 text-ink-400">{a.status === "approved" ? "Approved" : "Decided"}</dt>
-              <dd className="font-medium text-ink-800">
-                {nowAt}
-                <span className="block text-[11px] font-normal text-ink-400">{statusOf(o).label}</span>
-              </dd>
-              <dd className="font-medium text-ink-800">
-                {a.decidedBy ? (a.decidedBy === user.id ? "You" : userName(db, a.decidedBy)) : "—"}
-                <span className="block text-[11px] font-normal text-ink-400">{a.decidedAt ? dateTime(a.decidedAt) : ""}</span>
-              </dd>
+              <HeroFact icon={<MapPin />} label="Now at" value={nowAt} sub={statusOf(o).label} />
+              <HeroFact icon={<Hourglass />} label="Status" value="Awaiting your decision" sub={`Open for ${relative(a.requestedAt).replace(" ago", "")}`} />
+            </>
+          ) : (
+            <>
+              <HeroFact icon={<MapPin />} label="Now at" value={nowAt} sub={statusOf(o).label} />
+              <HeroFact
+                icon={approved ? <CircleCheck /> : <TriangleAlert />}
+                label={approved ? "Approved" : "Decided"}
+                value={a.decidedBy ? (a.decidedBy === user.id ? "You" : userName(db, a.decidedBy)) : "—"}
+                sub={a.decidedAt ? dateTime(a.decidedAt) : undefined}
+              />
             </>
           )}
-        </dl>
+        </div>
       </section>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         {/* Left: the order up to the stage the request was raised from */}
         <div className="min-w-0 space-y-5">
-          <p className="text-overline px-1">Order details up to {origin}</p>
+          <div className="flex items-center gap-3 px-1">
+            <p className="text-[11px] font-bold tracking-[0.12em] text-ink-500 uppercase">Order details</p>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-600 ring-1 ring-slate-200 ring-inset">
+              <Route className="size-3.5" /> Up to {origin}
+            </span>
+            <span aria-hidden className="h-px flex-1 bg-slate-200" />
+          </div>
 
-          <RequestSection n={1} title="Order" icon={<ClipboardList />}>
-            {/* Buyer · Vehicle · Shipping: one full-width card each, built the same way — every group (titled) side by side, no tags. */}
-            <div className="space-y-4 bg-slate-50/50 p-4 sm:p-5">
+          <RequestSection n={1} title="Order" sub="Buyer · Vehicle · Shipping — as captured at Create order" icon={<ClipboardList />}>
+            <div className="space-y-4 bg-[#f2f4f7] p-4 sm:p-5">
               {EDIT_STEPS.map((step) => (
-                <InfoCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]}>
-                  <StepFieldsBody db={db} order={o} step={step} columns uniform />
-                </InfoCard>
+                <DetailCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]} tag={stepTag(o, step.section)}>
+                  <GroupColumns
+                    groups={groupFields(step.section, step.fields, (f) => f.column.key).map((g) => ({
+                      title: groupFields(step.section, step.fields, (f) => f.column.key).length > 1 ? g.title : undefined,
+                      rows: [
+                        ...g.fields.map((f) => ({ key: f.key, label: f.label, value: fieldShown(o, f), mono: f.column.key === "vin" || f.column.key === "voyage_no" || f.column.key === "booking_no" })),
+                        // Arrival is worked out from the voyage, not entered — shown under the route.
+                        ...(g.title === "Route & dates" ? [{ key: "arrival", label: "Arrival", value: o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span> }] : []),
+                      ],
+                    }))}
+                  />
+                </DetailCard>
               ))}
-              <RecordCard record={recordWithoutInspection} />
+              {added.length > 0 && (
+                <DetailCard icon={<ClipboardList />} title="Added after creation">
+                  <GroupColumns groups={added.map((g) => ({ title: SECTION_LABEL[g.sec], rows: g.fields.map((f) => ({ key: f.label, label: f.label, value: f.value })) }))} />
+                </DetailCard>
+              )}
             </div>
           </RequestSection>
 
           <RequestSection
             n={2}
             title="Price & PO"
+            sub="The price breakdown behind the purchase order"
             icon={<ReceiptText />}
             aside={o.billing?.po ? <Badge variant="success">{o.billing.po.number}</Badge> : <Badge variant="neutral">PO not generated yet</Badge>}
           >
@@ -2360,25 +2455,37 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
 
           {kind === "release" && (
             <>
-              <RequestSection n={3} title="Payment" icon={<CircleDollarSign />} aside={<PaymentBadge status={o.paymentStatus} />}>
-                <div className="px-5 pb-5 sm:px-6">
+              <RequestSection n={3} title="Payment" sub="Invoice and payment in full" icon={<CircleDollarSign />} aside={<PaymentBadge status={o.paymentStatus} />}>
+                <div className="px-5 py-5 sm:px-6">
                   <PoPanel db={db} order={o} />
                   <PaymentsList db={db} order={o} />
                 </div>
               </RequestSection>
 
-              <RequestSection n={4} title="Payment confirmed" icon={<Truck />}>
-                <div className="grid gap-5 px-5 py-4 sm:grid-cols-2 sm:px-6">
-                  <SpecGroup title="Shipping details">
+              <RequestSection n={4} title="Payment confirmed" sub="Shipping details and documents on file" icon={<Truck />}>
+                <div className="grid gap-4 bg-[#f2f4f7] p-4 sm:grid-cols-2 sm:p-5">
+                  <DetailCard icon={<Ship />} title="Shipping details">
                     {shipping.length ? (
-                      shipping.map((f) => <Spec dense key={f.key} label={f.label} value={f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)]} />)
+                      <dl className="divide-y divide-slate-100">
+                        {shipping.map((f) => (
+                          <Spec dense key={f.key} label={f.label} value={f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)]} />
+                        ))}
+                      </dl>
                     ) : (
                       <p className="py-2 text-[13px] text-ink-400">None added yet</p>
                     )}
-                  </SpecGroup>
-                  <SpecGroup title="Documents">
-                    {docs.length ? docs.map((d) => <Spec dense key={d.id} label={EVIDENCE_NAME[d.kind] ?? "Document"} value={d.fileName} />) : <p className="py-2 text-[13px] text-ink-400">No documents</p>}
-                  </SpecGroup>
+                  </DetailCard>
+                  <DetailCard icon={<FileText />} title="Documents">
+                    {docs.length ? (
+                      <dl className="divide-y divide-slate-100">
+                        {docs.map((d) => (
+                          <Spec dense key={d.id} label={EVIDENCE_NAME[d.kind] ?? "Document"} value={d.fileName} />
+                        ))}
+                      </dl>
+                    ) : (
+                      <p className="py-2 text-[13px] text-ink-400">No documents</p>
+                    )}
+                  </DetailCard>
                 </div>
               </RequestSection>
             </>
@@ -2387,21 +2494,26 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
 
         {/* Right: the decision */}
         <aside className={cn(cardSurface, "overflow-hidden hover:translate-y-0 lg:sticky lg:top-24")}>
-          <header className="border-b border-slate-100 px-5 py-3.5">
-            <h3 className="text-[14.5px] font-semibold text-ink-900">{waiting ? "Your decision" : "Decision"}</h3>
-            <p className="text-caption mt-0.5">{waiting ? "Approve the request, or raise an exception back to the employee." : "Signed off — read only."}</p>
+          <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset [&_svg]:size-5">
+              <Gavel />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">{waiting ? "Your decision" : "Decision"}</h3>
+              <p className="text-caption">{waiting ? "Approve, or raise an exception back to the employee." : "Signed off — read only."}</p>
+            </div>
           </header>
 
           {!waiting ? (
-            <div className="space-y-4 px-5 py-4 text-[13px]">
+            <div className="space-y-5 px-5 py-5 text-[13px]">
               {/* Who approved it and when */}
-              <div className={cn("flex items-start gap-3 rounded-xl px-3.5 py-3 ring-1 ring-inset", a.status === "approved" ? "bg-sage-50/70 ring-sage-200" : "bg-red-50/70 ring-red-200")}>
-                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", a.status === "approved" ? "bg-sage-100 text-sage-700" : "bg-red-100 text-red-600")}>
-                  {a.status === "approved" ? <CircleCheck className="size-4" /> : <TriangleAlert className="size-4" />}
+              <div className={cn("flex items-start gap-3 rounded-xl px-4 py-3.5 ring-1 ring-inset", approved ? "bg-sage-50/70 ring-sage-200" : "bg-red-50/70 ring-red-200")}>
+                <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", approved ? "bg-sage-500 text-white" : "bg-red-500 text-white")}>
+                  {approved ? <CircleCheck className="size-[18px]" /> : <TriangleAlert className="size-[18px]" />}
                 </span>
                 <div className="min-w-0">
-                  <p className={cn("font-semibold", a.status === "approved" ? "text-sage-800" : "text-red-700")}>
-                    {a.status === "approved" ? (kind === "inspection" ? "High Risk approved" : "Release approved") : "Not approved"}
+                  <p className={cn("text-[14px] font-semibold", approved ? "text-sage-800" : "text-red-700")}>
+                    {approved ? (kind === "inspection" ? "High Risk approved" : "Release approved") : "Not approved"}
                   </p>
                   <p className="text-caption mt-0.5">
                     {a.decidedBy ? (a.decidedBy === user.id ? "By you" : `By ${userName(db, a.decidedBy)}`) : ""}
@@ -2410,44 +2522,56 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
                 </div>
               </div>
 
-              <div>
-                <p className="text-overline">Note</p>
-                <p className="mt-1 text-ink-800">{a.reason || <span className="text-ink-400">No note</span>}</p>
-              </div>
-
-              <div>
-                <p className="text-overline">Documents</p>
-                {a.attachments?.length ? (
-                  <ul className="mt-1.5 space-y-1.5">
-                    {a.attachments.map((f, i) => (
-                      <li key={i} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-[12.5px]">
-                        <FileText className="size-4 shrink-0 text-ink-400" />
-                        <span className="min-w-0 flex-1 truncate text-ink-800">{f.fileName}</span>
-                        <span className="shrink-0 text-ink-400 tabular-nums">{f.sizeKb} KB</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-1 text-ink-400">None attached</p>
-                )}
-              </div>
+              <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                <div className="px-4 py-3">
+                  <dt className="text-[10.5px] font-semibold tracking-[0.1em] text-ink-400 uppercase">Note</dt>
+                  <dd className="mt-1 text-ink-800">{a.reason || <span className="text-ink-400">No note</span>}</dd>
+                </div>
+                <div className="px-4 py-3">
+                  <dt className="text-[10.5px] font-semibold tracking-[0.1em] text-ink-400 uppercase">Documents</dt>
+                  <dd className="mt-1">
+                    {a.attachments?.length ? (
+                      <ul className="space-y-1.5">
+                        {a.attachments.map((f, i) => (
+                          <li key={i} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-[12.5px]">
+                            <FileText className="size-4 shrink-0 text-ink-400" />
+                            <span className="min-w-0 flex-1 truncate text-ink-800">{f.fileName}</span>
+                            <span className="shrink-0 text-ink-400 tabular-nums">{f.sizeKb} KB</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="text-ink-400">None attached</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
 
               {/* Where the order went after the sign-off */}
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-overline">What happened next</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <Badge variant={o.stage === "released" ? "success" : "info"} dot>
-                    {nowAt}
-                  </Badge>
-                  <span className="text-ink-600">{statusOf(o).label}</span>
-                </div>
-                <p className="text-caption mt-1.5">{statusOf(o).todo}</p>
+              <div>
+                <p className="text-[10.5px] font-semibold tracking-[0.1em] text-ink-400 uppercase">What happened next</p>
+                <ol className="mt-2 space-y-2.5 border-l-2 border-slate-100 pl-4">
+                  <li className="relative">
+                    <span className="absolute top-1 -left-[21px] size-2.5 rounded-full bg-sage-500 ring-2 ring-white" />
+                    <p className="text-[12.5px] font-medium text-ink-800">{approved ? "Signed off" : "Sent back"}</p>
+                  </li>
+                  <li className="relative">
+                    <span className={cn("absolute top-1 -left-[21px] size-2.5 rounded-full ring-2 ring-white", o.stage === "released" ? "bg-sage-500" : "bg-slate-400")} />
+                    <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-medium text-ink-800">
+                      {nowAt}
+                      <Badge variant={o.stage === "released" ? "success" : "info"} dot>
+                        {statusOf(o).label}
+                      </Badge>
+                    </p>
+                    <p className="text-caption mt-0.5">{statusOf(o).todo}</p>
+                  </li>
+                </ol>
               </div>
             </div>
           ) : ownRequest ? (
-            <p className="px-5 py-4 text-[13px] text-ink-600">You raised this request — another Checker must decide it.</p>
+            <p className="px-5 py-5 text-[13px] text-ink-600">You raised this request — another Checker must decide it.</p>
           ) : (
-            <div className="space-y-4 px-5 py-4">
+            <div className="space-y-5 px-5 py-5">
               <Field label="Note" hint="Optional · kept with the decision and in the audit trail.">
                 <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Order details verified, no issues found" />
               </Field>
@@ -2461,7 +2585,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
                         <FileText className="size-4 shrink-0 text-ink-400" />
                         <span className="min-w-0 flex-1 truncate text-ink-800">{f.fileName}</span>
                         <span className="shrink-0 text-ink-400 tabular-nums">{f.sizeKb} KB</span>
-                        <button type="button" aria-label={`Remove ${f.fileName}`} onClick={() => setFiles(files.filter((_, j) => j !== i))} className="shrink-0 text-ink-400 hover:text-red-600">
+                        <button type="button" aria-label={`Remove ${f.fileName}`} onClick={() => setFiles(files.filter((_, j) => j !== i))} className="shrink-0 rounded-md text-ink-400 hover:text-red-600">
                           <X className="size-4" />
                         </button>
                       </li>
@@ -2470,21 +2594,23 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
                 )}
                 <FilePickButton
                   onPick={(file) => setFiles([...files, { fileName: file.name, sizeKb: Math.max(1, Math.round(file.size / 1024)), mime: file.type || undefined }])}
-                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 text-[13px] font-medium text-ink-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                  className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 text-[13px] font-medium text-ink-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
                 >
                   <FilePlus2 className="size-4" /> {files.length ? "Attach another file" : "Attach a file"}
                 </FilePickButton>
               </div>
 
-              <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)} label="I've reviewed this order" description={`The order details up to ${origin} are correct.`} />
+              <div className={cn("rounded-xl border px-3.5 py-3 transition-colors duration-200", ack ? "border-sage-200 bg-sage-50/60" : "border-slate-200 bg-white")}>
+                <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)} label="I've reviewed this order" description={`The order details up to ${origin} are correct.`} />
+              </div>
 
-              {blocked && <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800 ring-1 ring-amber-200 ring-inset">{blocked}</p>}
+              {blocked && <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800 ring-1 ring-amber-200 ring-inset">{blocked}</p>}
 
-              <div className="space-y-2 pt-1">
-                <Button className="w-full" leftIcon={<CircleCheck />} disabled={!ack || !!blocked} onClick={approve}>
+              <div className="space-y-2.5 border-t border-slate-100 pt-4">
+                <Button size="lg" className="w-full" leftIcon={<CircleCheck />} disabled={!ack || !!blocked} onClick={approve}>
                   Approve
                 </Button>
-                <Button className="w-full" variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)}>
+                <Button size="lg" className="w-full" variant="secondary" leftIcon={<TriangleAlert />} onClick={() => setRaising(true)}>
                   Raise exception
                 </Button>
                 <p className="text-caption text-center">Something missing? Send it back to the employee — the request stays open until it is fixed.</p>

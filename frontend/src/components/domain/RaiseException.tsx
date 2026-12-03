@@ -134,7 +134,7 @@ export function RaiseExceptionModal({
         )}
 
         <Field label="Reason" required htmlFor="rx-reason" error={tried && !reason.trim() ? "Tell the team what's wrong" : undefined}>
-          <Textarea id="rx-reason" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What's wrong, and what needs to happen — e.g. Odometer on the export certificate doesn't match the auction sheet" />
+          <Textarea id="rx-reason" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What's wrong, and what needs to happen — e.g. Mileage entered doesn't match the vehicle's odometer" />
         </Field>
 
         {/* Where it was raised (My work queue stage) */}

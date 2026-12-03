@@ -14,7 +14,6 @@ import type { FlowCopy } from "./ActionFlow";
 export type StepContext = {
   /** Generate PO: the breakdown being sent. */
   total?: number;
-  lines?: number;
   /** Record payment. */
   amount?: number;
   reference?: string;
@@ -42,7 +41,6 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
         to: "Finance team",
         facts: [
           { label: "Purchase order", value: po },
-          { label: "Lines", value: ctx.lines ?? 0 },
           { label: "Total (incl. GST)", value: moneyExact(total) },
         ],
         doneTitle: "PO sent to Finance",

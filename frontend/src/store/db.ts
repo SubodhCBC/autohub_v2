@@ -68,6 +68,53 @@ function load(): Database {
  * Small in-place upgrades for data saved by an earlier build (no reseed, so
  * nobody loses their work). Returns true when something changed.
  */
+/**
+ * Employee › Awaiting Checker and Checker › Pending approvals are one list (domain/queue `withCheckerIds`).
+ * An open Checker request that can't be trusted to show the same on both sides is cleared, so neither
+ * portal ever lists an entry the other doesn't:
+ *  - its order is gone or already released;
+ *  - its order isn't at the stage the request belongs to (release clearance → Clearance; risk check → before the PO);
+ *  - a second open request of the same kind on the same order (the newest one stays).
+ * A "requested" risk check or stock check left without its open request is cleared too.
+ */
+function clearStaleCheckerEntries(db: Database): boolean {
+  const orders = new Map(db.orders.map((o) => [o.id, o]));
+  const fits = (a: Database["approvals"][number]) => {
+    const o = orders.get(a.orderId);
+    if (!o || o.stage === "released") return false;
+    if (a.kind === "release") return o.stage === "clearance";
+    if (a.kind === "inspection") return o.stage === "draft" || o.stage === "pricing";
+    return true;
+  };
+  const newest = new Map<string, Database["approvals"][number]>();
+  for (const a of db.approvals) {
+    if (a.status !== "pending" || !fits(a)) continue;
+    const k = `${a.orderId}|${a.kind}`;
+    const cur = newest.get(k);
+    if (!cur || a.requestedAt > cur.requestedAt) newest.set(k, a);
+  }
+  const stale = db.approvals.filter((a) => a.status === "pending" && newest.get(`${a.orderId}|${a.kind}`) !== a);
+  const now = new Date().toISOString();
+  for (const a of stale) {
+    db.approvals.splice(db.approvals.indexOf(a), 1);
+    if (orders.has(a.orderId))
+      db.audit.unshift({ id: `evt_stale_${a.id}`, at: now, actorId: "system", actorRole: "system", orderId: a.orderId, action: "Checker request cleared", detail: "Out of sync between Awaiting Checker and Pending approvals — cleared" });
+  }
+  let changed = stale.length > 0;
+  const open = (id: string, kind: string) => db.approvals.some((a) => a.orderId === id && a.kind === kind && a.status === "pending");
+  for (const o of db.orders) {
+    if (o.riskInspection?.status === "requested" && !open(o.id, "inspection")) {
+      o.riskInspection = undefined;
+      changed = true;
+    }
+    if (o.stock?.status === "requested" && !open(o.id, "stock_check")) {
+      o.stock = undefined;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function upgrade(db: Database): boolean {
   let changed = false;
   // CSV intake shipped switched off; open it once (Mock). An admin's later "Disabled" sticks.
@@ -131,6 +178,7 @@ function upgrade(db: Database): boolean {
     Object.assign(req, { status: "approved", decidedAt: now, reason: "Applied — the order was on hold; the Checker reviews it on resubmission" });
     changed = true;
   }
+  if (clearStaleCheckerEntries(db)) changed = true;
   // Exceptions not tied to a Create order field are restated on the field they concern.
   if (restateExceptions(db)) changed = true;
   // Exceptions saved before they carried their My work queue stage and related Create order fields.

@@ -93,18 +93,18 @@ export function TaxInvoice({
     <article className="@container overflow-hidden rounded-2xl border border-slate-200/80 bg-white text-[12px] text-ink-700 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_16px_36px_-18px_rgb(11_22_40/0.28)]">
       {/* Letterhead — white with the red Autohub wordmark, edged in signal red */}
       <span aria-hidden className="block h-[3px] bg-gradient-to-r from-brand-500 via-brand-600 to-brand-800" />
-      <header className="relative flex items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-b from-brand-50/60 to-white px-5 py-4 @xl:px-7">
+      <header className="relative flex items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-b from-brand-50/60 to-white px-4 py-4 @sm:gap-4 @sm:px-5 @xl:px-7">
         <div className="min-w-0">
           <Logo tone="dark" size={20} />
           <p className="mt-1.5 text-[9px] font-semibold tracking-[0.2em] text-ink-400 uppercase">{ISSUER.tagline}</p>
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[9.5px] font-bold tracking-[0.24em] text-brand-600 uppercase">{isPo ? "Purchase order" : "Tax invoice"}</p>
-          <p className="font-display mt-0.5 text-[20px] leading-none font-bold tracking-[-0.01em] text-ink-900 tabular-nums">{invoiceNo}</p>
+          <p className="font-display mt-0.5 text-[17px] leading-none font-bold tracking-[-0.01em] text-ink-900 tabular-nums @sm:text-[20px]">{invoiceNo}</p>
         </div>
       </header>
 
-      <div className="space-y-4 px-5 py-5 @xl:px-7">
+      <div className="space-y-4 px-4 py-4 @sm:px-5 @sm:py-5 @xl:px-7">
         {/* Issuer · invoice facts */}
         <section className="grid grid-cols-1 gap-4 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-6">
           <div className="min-w-0 text-[11.5px] leading-relaxed text-ink-500">
@@ -117,7 +117,7 @@ export function TaxInvoice({
               {ISSUER.email} · {ISSUER.phone}
             </p>
           </div>
-          <div className="min-w-[200px]">
+          <div className="min-w-0 @lg:min-w-[200px]">
             <dl className="space-y-1 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11.5px] ring-1 ring-slate-200/70 ring-inset">
               <FactRow label="Issued">{date(issuedAt)}</FactRow>
               {isPo ? (
@@ -253,7 +253,7 @@ export function TaxInvoice({
       </div>
 
       {/* Footer strip */}
-      <footer className="flex items-center justify-between gap-3 border-t border-dashed border-slate-200 bg-slate-50/70 px-5 py-2 text-[10px] text-ink-400 @xl:px-7">
+      <footer className="flex items-center justify-between gap-3 border-t border-dashed border-slate-200 bg-slate-50/70 px-4 py-2 text-[10px] text-ink-400 @sm:px-5 @xl:px-7">
         <span className="truncate">{isPo ? `Purchase order · ${ISSUER.legalName}` : "Thank you for your business"}</span>
         <span className="shrink-0 font-mono">GST {ISSUER.gstNo}</span>
       </footer>
@@ -283,16 +283,20 @@ export function InvoicePreview({
 }) {
   const [issuedAt] = useState(() => new Date().toISOString());
   const dueAt = invoiceDueAt(issuedAt, dueDays);
+  // Sized by the space it's given, not the screen: it sits full width on the Generate invoice page
+  // but inside a narrow step panel on the order page. Side by side only when the invoice keeps ~500px;
+  // otherwise the invoice goes on top and the summary cards tile underneath it.
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="@container">
+    <div className="grid grid-cols-1 gap-5 @4xl:grid-cols-[minmax(0,1fr)_300px] @6xl:grid-cols-[minmax(0,1fr)_360px]">
       <TaxInvoice order={o} breakdown={breakdown} invoiceNo={invoiceNo} issuedAt={issuedAt} dueAt={dueAt} status={{ label: "Draft", tone: "draft" }} />
 
-      <aside className="flex flex-col gap-4">
+      <aside className="grid grid-cols-1 content-start gap-4 @xl:grid-cols-2 @4xl:grid-cols-1">
         <div className="rounded-2xl bg-brand-700 p-5 text-white shadow-[0_12px_30px_-12px_rgb(229_39_26/0.6)]">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-white/70 uppercase">Amount due</p>
           <p className="mt-1 text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{moneyExact(breakdown.total)}</p>
           <p className="mt-2 text-[12.5px] text-white/80">
-            {breakdown.lines.length} {breakdown.lines.length === 1 ? "line" : "lines"} · incl. {moneyExact(breakdown.gst)} GST
+            Incl. {moneyExact(breakdown.gst)} GST
           </p>
           <p className="mt-3 flex items-center gap-1.5 border-t border-white/15 pt-3 text-[12.5px] text-white/90">
             <Clock3 className="size-3.5" /> Due {date(dueAt)}
@@ -315,13 +319,16 @@ export function InvoicePreview({
           ))}
         </ol>
 
-        <Field label="Note (optional)" hint="Recorded in the audit trail with your name and the time.">
-          <Textarea value={comment} onChange={(e) => onComment(e.target.value)} placeholder="Anything the team should know?" rows={3} />
-        </Field>
-        <p className="flex items-start gap-2 text-[12px] text-ink-400">
+        <div className="@xl:col-span-2 @4xl:col-span-1">
+          <Field label="Note (optional)" hint="Recorded in the audit trail with your name and the time.">
+            <Textarea value={comment} onChange={(e) => onComment(e.target.value)} placeholder="Anything the team should know?" rows={3} />
+          </Field>
+        </div>
+        <p className="flex items-start gap-2 text-[12px] text-ink-400 @xl:col-span-2 @4xl:col-span-1">
           <Mail className="mt-0.5 size-3.5 shrink-0" /> The customer gets this invoice by email as soon as you confirm.
         </p>
       </aside>
+    </div>
     </div>
   );
 }

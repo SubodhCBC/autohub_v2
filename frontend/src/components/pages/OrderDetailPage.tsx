@@ -3,6 +3,7 @@
 import { ExceptionMeta } from "@/components/domain/ExceptionContext";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
+import { SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
 import { ClearPaymentModal, clearToast } from "@/components/domain/ClearPaymentModal";
 import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
@@ -531,8 +532,10 @@ function SpecGroup({ title, children, card }: { title?: string; children: ReactN
 function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Order; breakdown: ReturnType<typeof chargesOnlyBreakdown>; by: string; comment: string; onComment: (v: string) => void }) {
   const lines = breakdown.lines;
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <section className={cardSurface}>
+    // Sized by its container (it opens in a popup), not the screen.
+    <div className="@container">
+    <div className="grid grid-cols-1 gap-5 @3xl:grid-cols-[minmax(0,1fr)_280px]">
+      <section className={cn(cardSurface, "min-w-0 overflow-hidden")}>
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.14em] text-ink-400 uppercase">Purchase order</p>
@@ -593,12 +596,12 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
         </dl>
       </section>
 
-      <aside className="flex flex-col gap-4">
+      <aside className="grid grid-cols-1 content-start gap-4 @xl:grid-cols-2 @3xl:grid-cols-1">
         <div className="rounded-2xl bg-brand-700 p-5 text-white shadow-[0_12px_30px_-12px_rgb(229_39_26/0.6)]">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-white/70 uppercase">PO total</p>
           <p className="mt-1 text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{moneyExact(breakdown.total)}</p>
           <p className="mt-2 text-[12.5px] text-white/80">
-            {lines.length} {lines.length === 1 ? "line" : "lines"} · incl. {moneyExact(breakdown.gst)} GST
+            Incl. {moneyExact(breakdown.gst)} GST
           </p>
         </div>
         <ol className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-[13px]">
@@ -616,10 +619,13 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
             </li>
           ))}
         </ol>
-        <Field label="Comment (optional)" hint="Kept in the audit trail.">
-          <Textarea rows={3} value={comment} onChange={(e) => onComment(e.target.value)} placeholder="Anything Finance should know?" />
-        </Field>
+        <div className="@xl:col-span-2 @3xl:col-span-1">
+          <Field label="Comment (optional)" hint="Kept in the audit trail.">
+            <Textarea rows={3} value={comment} onChange={(e) => onComment(e.target.value)} placeholder="Anything Finance should know?" />
+          </Field>
+        </div>
       </aside>
+    </div>
     </div>
   );
 }
@@ -943,6 +949,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const [raising, setRaising] = useState(false);
   /** Finance › Generate invoice on this page: what was sent (keeps the "Sent" step after the order moves on). */
   const [invoiceSent, setInvoiceSent] = useState<InvoiceSent | null>(null);
+  /** The "Invoice sent" confirmation popup. */
+  const [invoiceDone, setInvoiceDone] = useState(false);
   /** Awaiting payment › Record payment window. */
   const [recording, setRecording] = useState(false);
   /** Payment Completed › Clear payment window. */
@@ -1100,7 +1108,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
   /** Confirmation + success words for each step (shared with Invoices & payments and Approvals). */
   const flowCopy = (id: ActionId) =>
-    stepCopy(id, o, { total: draftBreakdown.total, lines: draftBreakdown.lines.length, reason: input });
+    stepCopy(id, o, { total: draftBreakdown.total, reason: input });
 
   const need = pending ? NEEDS_INPUT[pending.id] : undefined;
   // Opened from My work queue: the group the order sits in now (Price & PO, Awaiting payment…).
@@ -1164,7 +1172,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       </div>
 
       {/* From the work queue: the queue card beside the step (one row). Elsewhere: the step tabs on top. */}
-      <div className={cn(queueGroup && (fullView ? "space-y-5" : "grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start"))}>
+      <div className={cn(queueGroup && (fullView ? "space-y-5" : "grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start 2xl:grid-cols-[300px_minmax(0,1fr)]"))}>
       {queueGroup ? (
         <div className={cn("space-y-5", !fullView && "lg:sticky lg:top-24")}>
           <QueueOrderCard db={db} wide={fullView} group={queueGroup} order={o} mine={decisionMine || st.owner === user.role} blocked={blockers.length > 0 && !sideTask} />
@@ -1286,10 +1294,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   order={o}
                   run={(a, id, payload) => run(a, id, payload)}
                   onSent={(sent) => {
-                    // Sent: the order is now in Awaiting payment — go there.
+                    // Sent: show the "Invoice sent" popup; closing it goes back to the list.
                     setInvoiceSent(sent);
-                    toast.success(`${sent.invoiceNo} sent · ${moneyExact(sent.total)}`, `${o.id} has moved to Awaiting payment.`);
-                    backToQueue();
+                    setInvoiceDone(true);
                   }}
                 />
               ) : (
@@ -1470,6 +1477,28 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
       >
         {null}
       </ActionFlow>
+
+      {/* Finance › Generate invoice: confirmation once it's sent. */}
+      <SuccessDialog
+        open={invoiceDone && !!invoiceSent}
+        onClose={() => {
+          setInvoiceDone(false);
+          backToQueue();
+        }}
+        title="Invoice sent"
+        body={`Posted to the ledger and emailed to ${o.customer.name}. ${o.id} is now in Awaiting payment.`}
+        chip={invoiceSent?.invoiceNo}
+        facts={
+          invoiceSent
+            ? [
+                { label: "Order", value: `${o.id} · ${vehicleName(o)}` },
+                { label: "Emailed to", value: o.customer.email },
+                { label: "Amount due", value: moneyExact(invoiceSent.total) },
+                { label: "Payment due", value: date(invoiceSent.dueAt) },
+              ]
+            : undefined
+        }
+      />
 
       {/* Every other step: review → confirm → done (see ActionFlow). */}
       <ActionFlow
@@ -2186,7 +2215,20 @@ function AwaitingCheckerPanel({ db, order: o, onEdit }: { db: Database; order: O
       <dl className="grid grid-cols-2 sm:grid-cols-3 sm:divide-x sm:divide-slate-100">
         {cell("Requested by", request ? userName(db, request.requestedBy) : "—", request ? employeeIdOf(db, request.requestedBy) || undefined : undefined)}
         {cell("Requested at", request ? dateTime(request.requestedAt) : "—", request ? relative(request.requestedAt) : undefined)}
-        {cell("Payment", <PaymentBadge status={o.paymentStatus} />, o.invoice?.invoiceNo ?? (o.billing?.po ? o.billing.po.number : "No PO yet"))}
+        {/* Where the order is now — the Checker's step. Payment was an earlier step, so it's only a note here. */}
+        {cell(
+          "Status",
+          hold ? (
+            <Badge variant="danger" dot>
+              Back with you
+            </Badge>
+          ) : (
+            <Badge variant="violet" dot>
+              Awaiting Checker
+            </Badge>
+          ),
+          kind === "risk" ? "Before the PO · no invoice yet" : o.paymentStatus === "cleared" ? `Earlier step: payment cleared${o.invoice?.invoiceNo ? ` · ${o.invoice.invoiceNo}` : ""}` : undefined,
+        )}
       </dl>
 
 

@@ -39,14 +39,14 @@ export function InvoiceSteps({ order: o, run, onSent }: { order: Order; run: Run
 
   return (
     <div>
-      <div className="px-5 py-5 sm:px-7 sm:py-6">
+      <div className="px-3 py-4 sm:px-7 sm:py-6">
         <InvoicePreview order={preview} breakdown={breakdown} invoiceNo={invoiceNo} dueDays={dueDays} comment={note} onComment={setNote} />
       </div>
       <footer className="flex flex-col gap-3 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
         <p className="text-[13px] text-ink-600">
           Raised from <span className="font-medium text-ink-800">{o.billing?.po?.number ?? "the PO"}</span> · check the lines and totals.
         </p>
-        <Button size="lg" leftIcon={<ReceiptText />} onClick={() => setConfirming(true)}>
+        <Button size="lg" leftIcon={<ReceiptText />} onClick={() => setConfirming(true)} className="w-full justify-center sm:w-auto">
           Generate invoice
         </Button>
       </footer>

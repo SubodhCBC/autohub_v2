@@ -140,7 +140,7 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
 
         {/* The money at a glance */}
         <dl className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-[#f6f7f9] p-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
-          <HeroFact icon={<Banknote />} label="Amount" value={moneyExact(inv?.total ?? po.amount)} sub={`NZD · incl. GST · ${plural(breakdown?.lines.length ?? 0, "line")}`} />
+          <HeroFact icon={<Banknote />} label="Amount" value={moneyExact(inv?.total ?? po.amount)} sub="NZD · incl. GST" />
           <HeroFact
             icon={paidUp ? <CircleCheck /> : <Clock3 />}
             label="Payment"
@@ -170,7 +170,7 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
 
           <Panel
             title={inv?.invoiceNo ? "Price invoiced" : "Price on the PO"}
-            action={breakdown ? <span className="rounded-md bg-white px-2 py-0.5 text-[11.5px] font-medium text-ink-500 ring-1 ring-slate-200 ring-inset">{plural(breakdown.lines.length, "line")} · NZD</span> : undefined}
+            action={breakdown ? <span className="rounded-md bg-white px-2 py-0.5 text-[11.5px] font-medium text-ink-500 ring-1 ring-slate-200 ring-inset">NZD</span> : undefined}
             flush
           >
             {breakdown ? <PriceInvoiced breakdown={breakdown} /> : <p className="px-5 py-4 text-[13px] text-ink-400">No price breakdown recorded.</p>}

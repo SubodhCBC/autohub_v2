@@ -468,7 +468,7 @@ export function runAction(
       order.paymentStatus = "not_invoiced";
       move("awaiting_payment");
       notify(draft, orderId, "Finance team", "in_app", `${po.number} received for ${order.id} — generate the invoice`);
-      detail = `${po.number} · ${nzd(po.amount)} incl. GST · ${breakdown.lines.length} lines · sent to Finance`;
+      detail = `${po.number} · ${nzd(po.amount)} incl. GST · sent to Finance`;
       break;
     }
     case "generate_invoice": {

@@ -36,6 +36,9 @@ export function StatCard({ label, value, icon, tone = "brand", href, note }: Sta
         <span
           className={cn(
             "flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset sm:size-10 [&_svg]:size-[17px] sm:[&_svg]:size-[18px]",
+            // Icon tile pops and tilts on hover; the glyph settles a beat later.
+            "transition-[scale,rotate,box-shadow] duration-300 ease-spring group-hover:scale-110 group-hover:-rotate-6 group-hover:shadow-[0_6px_14px_-6px_currentColor]",
+            "[&_svg]:transition-transform [&_svg]:duration-500 [&_svg]:ease-spring group-hover:[&_svg]:rotate-6",
             t.tile,
           )}
         >

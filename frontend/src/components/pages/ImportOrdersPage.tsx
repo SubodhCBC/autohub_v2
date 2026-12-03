@@ -244,7 +244,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
 
   return (
     <div className="space-y-5">
-      <section className={cn(cardSurface, cardPadding, "hover:translate-y-0 sm:p-6")}>
+      <section className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>
         <CsvDropZone open={open} busy={busy} onPick={upload} className="py-12" />
       </section>
       {problem && <UploadProblemCard problem={problem} onClose={clearProblem} />}

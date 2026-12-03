@@ -34,8 +34,9 @@ type GroupDef = {
 
 /**
  * The employee's order statuses after the PO, by group — shared by My work queue and the Orders page tabs.
- * Invoice, payment and paid use exactly Finance's statuses (Generate invoice · Awaiting payment · Payment
- * Completed), so the two portals always show the same counts.
+ * Awaiting payment and Payment Completed use exactly Finance's statuses, so both portals always show the
+ * same counts. Invoice pending (Finance's "Generate invoice") is Finance's own step: it isn't a group in
+ * the employee's queue, and those orders are on the employee's Orders page ("Invoice & payment" tab).
  */
 const EMPLOYEE_STATUSES = {
   invoice: ["invoice_pending"],
@@ -60,7 +61,6 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
     // Orders created in the app get their PO at creation; this holds the ones that still need one
     // (bulk-imported orders to price, or orders stopped by a blocking exception).
     { id: "po", label: "Price & PO", hint: "Set the price breakdown and generate the PO. Highest-risk orders wait for the Checker's risk check before the PO", statuses: ["draft", "pricing"], cleanOnly: true },
-    { id: "invoice", label: "Awaiting invoice", hint: "With Finance — the PO is in; Finance generates the invoice and sends it to the customer (Finance: Generate invoice)", statuses: EMPLOYEE_STATUSES.invoice },
     { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice sent, waiting for the customer's payment in full", statuses: EMPLOYEE_STATUSES.payment },
     { id: "paid", label: "Payment Completed", hint: "Customer has paid in full — Finance is verifying and clearing the payment", statuses: EMPLOYEE_STATUSES.paid },
     {

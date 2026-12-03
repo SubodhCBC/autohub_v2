@@ -62,9 +62,9 @@
   --radius-control: 0.625rem;
 
   /* Elevation */
-  /* Cards: hairline contact shadow + soft ambient layer; hover deepens the ambient layer. */
-  --shadow-card: 0 1px 2px 0 rgb(16 24 40 / 0.04), 0 2px 6px -2px rgb(16 24 40 / 0.04), 0 8px 24px -12px rgb(16 24 40 / 0.08);
-  --shadow-card-hover: 0 1px 2px 0 rgb(16 24 40 / 0.05), 0 4px 10px -4px rgb(16 24 40 / 0.06), 0 16px 36px -14px rgb(16 24 40 / 0.16);
+  /* Cards: one soft wide shadow; hover spreads and deepens it (see cardSurface in lib/surfaces.ts). */
+  --shadow-card: 0 6px 32px rgb(0 0 0 / 0.06);
+  --shadow-card-hover: 0 10px 40px rgb(0 0 0 / 0.1);
   --shadow-modal: 0 24px 48px -12px rgb(17 19 24 / 0.25);
   --shadow-focus: 0 0 0 4px rgb(229 39 26 / 0.14);
   --shadow-brand: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(159 28 19 / 0.3), 0 8px 18px -6px rgb(229 39 26 / 0.55);
@@ -300,6 +300,58 @@
     animation: var(--animate-fade-in-down);
   }
 }
+
+/* ==========================================================================
+   Micro-interactions
+   ========================================================================== */
+
+/* Card hover glow: a soft red light that follows the pointer (position from
+   <PointerSpotlight>). Painted as the card's own background image, so it sits under
+   the content and needs no pseudo-element. Cards with their own background image
+   (utilities layer) keep theirs. */
+@property --spot-o {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@layer components {
+  .card-surface {
+    background-image: radial-gradient(
+      560px circle at var(--mx, 50%) var(--my, -20%),
+      rgb(229 39 26 / calc(var(--spot-o) * 0.045)),
+      rgb(229 39 26 / calc(var(--spot-o) * 0.015)) 35%,
+      transparent 60%
+    );
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card-surface:hover {
+      --spot-o: 1;
+    }
+  }
+}
+
+/* Cards waiting to scroll into view (see useCardReveal in PageTransition). */
+[data-reveal] {
+  opacity: 0;
+}
+
+/* Table rows cascade in when a table mounts or a page / filter brings new rows. */
+@keyframes row-in {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.data-table > tbody > tr {
+  animation: row-in 380ms var(--ease-spring) both;
+}
+.data-table > tbody > tr:nth-child(2) { animation-delay: 25ms; }
+.data-table > tbody > tr:nth-child(3) { animation-delay: 50ms; }
+.data-table > tbody > tr:nth-child(4) { animation-delay: 75ms; }
+.data-table > tbody > tr:nth-child(5) { animation-delay: 100ms; }
+.data-table > tbody > tr:nth-child(6) { animation-delay: 125ms; }
+.data-table > tbody > tr:nth-child(7) { animation-delay: 150ms; }
+.data-table > tbody > tr:nth-child(8) { animation-delay: 175ms; }
+.data-table > tbody > tr:nth-child(9) { animation-delay: 200ms; }
+.data-table > tbody > tr:nth-child(n + 10) { animation-delay: 220ms; }
 
 /* Accessibility: honour the OS "reduce motion" setting for every CSS animation and
    transition (framer animations are handled by <MotionProvider reducedMotion="user">). */

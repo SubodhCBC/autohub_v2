@@ -1,6 +1,8 @@
 "use client";
 
+import { motion } from "framer-motion";
 import { CountUp, maybeCountUp } from "@/components/motion/CountUp";
+import { chartTransition } from "@/lib/motion";
 import { cardSurface } from "@/lib/surfaces";
 import Link from "@/components/layout/PortalLink";
 import {
@@ -100,8 +102,17 @@ function PaymentPosition({ db }: { db: Database }) {
           <span className="text-[15px] font-semibold text-ink-900 tabular-nums">{money(pay.total)}</span>
         </div>
         <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100">
-          {PAY.map(({ key, color }) =>
-            pay[key] > 0 ? <span key={key} className="h-full" style={{ width: `${(pay[key] / Math.max(1, pay.total)) * 100}%`, background: color }} /> : null,
+          {PAY.map(({ key, color }, i) =>
+            pay[key] > 0 ? (
+              <motion.span
+                key={key}
+                className="h-full"
+                style={{ background: color }}
+                initial={{ width: 0 }}
+                animate={{ width: `${(pay[key] / Math.max(1, pay.total)) * 100}%` }}
+                transition={chartTransition(0.15 + i * 0.08)}
+              />
+            ) : null,
           )}
         </div>
       </div>

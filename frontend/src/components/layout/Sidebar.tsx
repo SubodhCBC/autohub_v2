@@ -18,28 +18,24 @@ import { approvalGroupOf, checkerApprovalGroups, queueCount, queueFor, type Appr
 import { myOpenExceptions } from "@/domain/selectors";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 
-/** Hairline divider at the top or bottom edge. */
-function SweepLine({ edge }: { edge: "top" | "bottom"; reverse?: boolean; delay?: number }) {
-  return <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 h-px bg-[#1c2c4a]", edge === "top" ? "top-0" : "bottom-0")} />;
-}
-
 /**
  * Sidebar head: a darker navy panel that frames the rail (the footer matches).
  * Red stays an accent — a hairline along the top edge and a soft glow behind the mark.
  */
 function SidebarHead({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("relative z-10 flex h-[72px] shrink-0 items-center overflow-hidden bg-[#060e1b] px-5 shadow-[0_10px_20px_-14px_rgb(0_0_0/0.8)]", className)}>
-      <SweepLine edge="bottom" />
+    <div
+      className={cn(
+        "relative z-10 flex h-[72px] shrink-0 items-center border-b border-white/[0.07] bg-[#08111f]/85 px-5 shadow-[0_10px_22px_-14px_rgb(0_0_0/0.9)] backdrop-blur-sm",
+        className,
+      )}
+    >
       <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-brand-600" />
+      {/* Faint highlight along the header's lower edge, so it reads as its own band */}
+      <span aria-hidden className="pointer-events-none absolute inset-x-5 -bottom-px h-px bg-gradient-to-r from-transparent via-white/[0.14] to-transparent" />
       {children}
     </div>
   );
-}
-
-/** "Finance portal", "Admin portal"… under the wordmark. */
-function portalCaption(user?: SessionUser) {
-  return user ? `${ROLE_LABELS[user.role]} portal` : "Continuity";
 }
 
 function badgeCount(db: Database | null, key: BadgeKey | undefined, role?: Role) {
@@ -88,9 +84,9 @@ function LiveCount({ value, className, title }: { value: number; className: stri
 /** Row classes for every sidebar link (top-level and inside folding sections). */
 function navItemClass(active: boolean, nested = false) {
   return cn(
-    "group relative flex items-center rounded-xl tracking-[-0.005em] transition-colors",
-    nested ? "h-10 gap-2.5 px-2 text-[13px]" : "h-11 gap-3 px-2.5 text-[13.5px]",
-    active ? "font-semibold text-white" : "font-medium text-[#b7c3d9] hover:bg-white/[0.04] hover:text-white",
+    "group relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] tracking-[-0.005em] transition-colors duration-200",
+    nested && "pl-2.5",
+    active ? "font-semibold text-white" : "font-medium text-[#a3b0c8] hover:text-white",
   );
 }
 
@@ -98,36 +94,39 @@ function navItemClass(active: boolean, nested = false) {
  * Selected-item highlight: a frosted glass pill with a glowing red edge on the
  * left. It glides between items (shared layoutId) as you navigate.
  */
-function ActivePill() {
+function ActivePill({ nested = false }: { nested?: boolean }) {
   return (
     <motion.span
       layoutId="sidebar-active"
-      className="absolute inset-0 rounded-xl bg-white/[0.11] shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_10px_24px_-12px_rgb(0_0_0/0.6)] ring-1 ring-white/[0.08] ring-inset"
+      className={cn(
+        "absolute inset-0 rounded-lg bg-brand-500/[0.2] shadow-[inset_0_1px_0_rgb(255_255_255/0.07),0_8px_20px_-12px_rgb(229_39_26/0.55)]",
+        // Inside a sub-menu panel the panel already draws the outline, so no second ring.
+        !nested && "ring-1 ring-brand-400/[0.35] ring-inset",
+      )}
       transition={{ type: "spring", stiffness: 420, damping: 34 }}
     >
-      <span className="absolute top-1/2 -left-3 h-6 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-500 shadow-[0_0_12px_2px_rgb(244_66_52/0.55)]" />
+      {/* Red edge: on the rail's left edge at the top level, on the sub-menu panel's border inside a section. */}
+      <span className={cn("absolute top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-500 shadow-[0_0_12px_2px_rgb(244_66_52/0.6)]", nested ? "-left-1" : "-left-3")} />
     </motion.span>
   );
 }
 
-/** Icon in a small tile — tinted red when its item is selected. */
-function NavIcon({ icon: Icon, active, nested = false }: { icon: LucideIcon; active: boolean; nested?: boolean }) {
+/** Line icon: brightens and nudges on hover; glows red on the active page. */
+function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean; nested?: boolean }) {
   return (
-    <span
-      className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-lg transition-colors duration-300",
-        nested ? "size-6" : "size-7",
-        active
-          ? "bg-brand-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_4px_12px_-2px_rgb(229_39_26/0.6)]"
-          : "text-[#7d8db0] group-hover:bg-white/[0.06] group-hover:text-[#d4dcea]",
-      )}
-    >
-      <Icon className={nested ? "size-[15px]" : "size-[17px]"} strokeWidth={active ? 2.2 : 1.9} />
+    <span className="relative flex size-5 shrink-0 items-center justify-center">
+      <Icon
+        className={cn(
+          "size-[17px] transition-[color,transform,filter] duration-300 ease-spring",
+          active ? "text-brand-400 drop-shadow-[0_0_6px_rgb(244_66_52/0.55)]" : "text-[#6f80a3] group-hover:translate-x-[1px] group-hover:scale-110 group-hover:text-[#dbe3f0]",
+        )}
+        strokeWidth={active ? 2.2 : 1.85}
+      />
     </span>
   );
 }
 
-const countBase = "relative ml-auto min-w-[22px] rounded-full px-1.5 py-0.5 text-center text-[11px] leading-4 font-bold tabular-nums transition-colors";
+const countBase = "relative ml-auto min-w-[20px] rounded-md px-1.5 text-center text-[11px] leading-[18px] font-semibold tabular-nums transition-colors";
 
 /** Icon per work-queue group. */
 const GROUP_ICON: Record<string, LucideIcon> = {
@@ -176,7 +175,7 @@ function SectionLink({
         title={title}
         className={navItemClass(active, true)}
       >
-        {active && <ActivePill />}
+        {active && <ActivePill nested />}
         <NavIcon icon={Icon} active={active} nested />
         <span className="relative truncate">{label}</span>
         {count !== undefined && (
@@ -184,7 +183,7 @@ function SectionLink({
             value={count}
             className={cn(
               countBase,
-              hot ? "bg-brand-600 text-white shadow-[0_2px_8px_-2px_rgb(229_39_26/0.7)]" : active ? "bg-white/[0.14] text-white" : "bg-white/[0.06] text-[#8494b2]",
+              hot ? "bg-brand-500/15 text-brand-300 ring-1 ring-brand-500/30 ring-inset" : active ? "text-white/80" : "text-[#5f7092]",
             )}
             title={countTitle}
           />
@@ -205,11 +204,10 @@ function SectionHeader({ label, open, total, hot, current, onToggle }: { label: 
       onClick={onToggle}
       aria-expanded={open}
       title={open ? `Collapse ${label}` : `Expand ${label}`}
-      className="group/sec flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-white/[0.05]"
+      className="group/sec flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors duration-200 hover:bg-white/[0.04]"
     >
-      {/* Red only on the section that holds the page you're on; the others stay neutral. */}
-      <span className={cn("h-3.5 w-[3px] shrink-0 rounded-full transition-colors", current ? "bg-brand-500/90" : open ? "bg-[#4a5d82]" : "bg-[#3a4c70] group-hover/sec:bg-[#5d6f92]")} />
-      <span className={cn("truncate text-[11.5px] font-bold tracking-[0.1em] uppercase transition-colors", open ? "text-[#e3e9f3]" : "text-[#9aa8c2] group-hover/sec:text-[#e3e9f3]")}>{label}</span>
+      <span className={cn("truncate text-[10.5px] font-bold tracking-[0.16em] uppercase transition-colors duration-200", current ? "text-white" : "text-[#e3e9f3] group-hover/sec:text-white")}>{label}</span>
+      {current && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand-500 shadow-[0_0_8px_rgb(244_66_52/0.8)]" />}
       <AnimatePresence initial={false}>
         {!open && total > 0 && (
           <motion.span
@@ -222,21 +220,23 @@ function SectionHeader({ label, open, total, hot, current, onToggle }: { label: 
           </motion.span>
         )}
       </AnimatePresence>
-      <span className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md bg-white/[0.04] text-[#8494b2] ring-1 ring-white/[0.06] transition-colors ring-inset group-hover/sec:bg-white/[0.08] group-hover/sec:text-white">
-        <ChevronDown className={cn("size-3.5 transition-transform duration-300 ease-spring", !open && "-rotate-90")} strokeWidth={2.4} />
-      </span>
+      <ChevronDown
+        className={cn("ml-auto size-4 shrink-0 text-[#e3e9f3] transition-[transform,color] duration-300 ease-spring group-hover/sec:text-white", !open && "-rotate-90", current && "text-white")}
+        strokeWidth={2.4}
+      />
     </button>
   );
 }
 
-/** Sub-items of a section: indented on a thin guide rail, so they read as children of the header. */
-const SECTION_RAIL = "relative mt-1 ml-[15px] space-y-0.5 pl-3 before:absolute before:top-1 before:bottom-1 before:left-0 before:w-px before:rounded-full before:bg-white/[0.09]";
+/** Sub-items of a section: grouped in a faint raised panel with a hairline outline, so they read as children of the header. */
+const SECTION_RAIL =
+  "relative mt-1 space-y-px rounded-xl bg-white/[0.03] p-1 ring-1 ring-white/[0.07] ring-inset shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]";
 
 /**
  * Divider above each titled section — the same in every portal: a hairline inset to line up with
  * the items, with equal space above (the nav's gap-4 / mt-4) and below (pt-4).
  */
-const SECTION_WRAP = "relative pt-4 before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-white/[0.07]";
+const SECTION_WRAP = "relative pt-3";
 
 /**
  * A folding menu section whose items are work groups (My work queue, Approvals).
@@ -254,18 +254,19 @@ function FoldingNavSection({ label, holdsCurrent, total, hot, children }: { labe
       <SectionHeader label={label} open={open} total={total} hot={hot} current={holdsCurrent} onToggle={() => setClosed(label, open)} />
       <AnimatePresence initial={false}>
         {open && (
-          <motion.ul
+          <motion.div
             key="groups"
-            aria-label={label}
-            className={SECTION_RAIL}
             style={{ overflow: "hidden" }}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } }}
             exit={{ height: 0, opacity: 0, overflow: "hidden" }}
             transition={reduce ? { duration: 0 } : SLIDE}
           >
-            {children}
-          </motion.ul>
+            {/* The panel sits inside the folding wrapper so its padding folds away smoothly too. */}
+            <ul aria-label={label} className={SECTION_RAIL}>
+              {children}
+            </ul>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
@@ -370,11 +371,11 @@ function NavLink({
       aria-current={active ? "page" : undefined}
       className={cn(navItemClass(active, nested), collapsed && "justify-center px-0")}
     >
-      {active && <ActivePill />}
+      {active && <ActivePill nested={nested} />}
       <NavIcon icon={Icon} active={active} nested={nested} />
       {!collapsed && <span className="relative truncate">{item.label}</span>}
       {!collapsed && count > 0 && (
-        <LiveCount value={count} className={cn(countBase, "bg-brand-600 text-white shadow-[0_2px_8px_-2px_rgb(229_39_26/0.7)]")} />
+        <LiveCount value={count} className={cn(countBase, "bg-brand-500/15 text-brand-300 ring-1 ring-brand-500/30 ring-inset")} />
       )}
       {collapsed && count > 0 && (
         <span className="absolute top-1.5 right-3 size-2 rounded-full bg-brand-500 shadow-[0_0_8px_rgb(244_66_52/0.8)] ring-2 ring-shell" />
@@ -528,7 +529,7 @@ function SidebarBody({
   const { closed, setClosed } = useClosedSections();
   return (
     <>
-      <nav className="scrollbar-none relative flex-1 space-y-4 overflow-y-auto px-3 py-5" aria-label="Main">
+      <nav className="scrollbar-none relative flex-1 space-y-3 overflow-y-auto px-3 pt-5 pb-5" aria-label="Main">
         {navigationFor(user?.role).map((section, i) => (
           <NavGroup
             key={section.title ?? i}
@@ -545,8 +546,7 @@ function SidebarBody({
       </nav>
 
       {/* Footer panel — matches the head so the menu sits framed between them */}
-      <div className="relative z-10 bg-[#060e1b] p-3 shadow-[0_-10px_20px_-14px_rgb(0_0_0/0.8)]">
-        <SweepLine edge="top" reverse delay={4.75} />
+      <div className="relative z-10 border-t border-white/[0.06] bg-[#0a1528]/60 p-3 backdrop-blur-sm">
         {!collapsed && (
           <div className="mb-2.5 flex items-center gap-2 px-2 text-[11.5px] text-[#5d6f92] [@media(max-height:760px)]:hidden">
             <ShieldCheck className="size-3.5 text-brand-400/80" />
@@ -559,9 +559,25 @@ function SidebarBody({
   );
 }
 
+
 /** Flat navy rail with a hairline right edge (shared by desktop rail and mobile drawer). */
 const railSurface =
-  "overflow-hidden bg-[#0f1d35] shadow-[inset_-1px_0_0_rgb(255_255_255/0.06)]";
+  "overflow-hidden bg-[linear-gradient(180deg,#111f38_0%,#0d1a30_55%,#0a1528_100%)] shadow-[inset_-1px_0_0_rgb(255_255_255/0.06)]";
+
+/** Texture behind the rail: fine dots fading down, and a soft red glow behind the logo. */
+function RailTexture() {
+  return (
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent_55%)]"
+        style={{ backgroundImage: "radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px)", backgroundSize: "14px 14px" }}
+      />
+      <div aria-hidden className="pointer-events-none absolute -top-24 -left-16 size-64 rounded-full bg-brand-600/[0.12] blur-3xl" />
+    </>
+  );
+}
+
 
 
 export function Sidebar({ user }: { user?: SessionUser }) {
@@ -576,8 +592,9 @@ export function Sidebar({ user }: { user?: SessionUser }) {
         transition={{ type: "spring", stiffness: 320, damping: 34 }}
         className={cn("sticky top-0 z-20 hidden h-dvh shrink-0 flex-col lg:flex", railSurface)}
       >
+        <RailTexture />
         <SidebarHead className={cn(collapsed && "justify-center px-0")}>
-          <Logo className="relative" compact={collapsed} tone="light" size={32} caption={portalCaption(user)} />
+          <Logo className="relative" compact={collapsed} tone="light" size={32} caption={user ? `${ROLE_LABELS[user.role]} portal` : "Continuity"} />
         </SidebarHead>
         <SidebarBody user={user} collapsed={collapsed} />
       </motion.aside>
@@ -600,8 +617,9 @@ export function Sidebar({ user }: { user?: SessionUser }) {
               exit={{ x: "-100%" }}
               transition={{ type: "spring", stiffness: 380, damping: 38 }}
             >
+              <RailTexture />
               <SidebarHead className="justify-between">
-                <Logo className="relative" tone="light" size={28} caption={portalCaption(user)} />
+                <Logo className="relative" tone="light" size={28} caption={user ? `${ROLE_LABELS[user.role]} portal` : "Continuity"} />
                 <button
                   onClick={() => setMobileOpen(false)}
                   aria-label="Close menu"

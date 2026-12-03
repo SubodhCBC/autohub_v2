@@ -48,10 +48,6 @@ export function TopBar() {
       >
         <Search className="size-[18px] shrink-0 text-ink-400 transition-colors duration-300 group-hover:text-brand-600" />
         <span className="min-w-0 flex-1 truncate px-3 text-[13.5px] text-ink-400">Search orders, chassis, customers…</span>
-        <span className="hidden items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-bold tracking-[0.08em] text-ink-400 sm:flex">
-          <Globe className="size-3" />
-          GLOBAL
-        </span>
         <kbd className="ml-1 hidden items-center rounded-lg border border-slate-200 bg-white px-2 py-1 font-sans text-[10.5px] font-semibold text-ink-500 shadow-[0_1px_0_rgb(16_24_40/0.08)] sm:flex">
           Ctrl K
         </kbd>

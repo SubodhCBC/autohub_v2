@@ -9,6 +9,7 @@ import { chartTransition } from "@/lib/motion";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { useNow } from "@/hooks/useWorkspace";
 import { money } from "@/lib/format";
+import { unpaidOrders } from "@/domain/selectors";
 import type { Database } from "@/types/domain";
 
 const BUCKETS = [
@@ -21,10 +22,11 @@ const BUCKETS = [
 /** Open receivables in the interim ledger, by days since the invoice was posted. */
 export function ReceivablesAgeing({ db }: { db: Database }) {
   const now = useNow();
-  const open = db.orders.filter((o) => o.invoice?.postedAt && (o.paymentStatus === "awaiting" || o.paymentStatus === "held"));
+  // The same orders as Awaiting payment (invoice sent, unpaid — on hold included), so the total matches it.
+  const open = unpaidOrders(db);
   const rows = BUCKETS.map((b) => {
     const inBucket = open.filter((o) => {
-      const days = Math.floor((now - Date.parse(o.invoice!.postedAt!)) / 86_400_000);
+      const days = Math.max(0, Math.floor((now - Date.parse(o.invoice?.postedAt ?? o.updatedAt)) / 86_400_000));
       return days >= b.min && days <= b.max;
     });
     return { ...b, count: inBucket.length, amount: inBucket.reduce((s, o) => s + (o.invoice?.balance ?? 0), 0) };

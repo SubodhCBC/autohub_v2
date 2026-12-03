@@ -39,7 +39,18 @@ export function EditOrderPage() {
   const { db, user } = useWorkspace();
   if (!db || !user) return null;
   const order = db.orders.find((o) => o.id === id);
-  if (!order || !can(user.role, "orders.edit")) return <NoAccess />;
+  if (!can(user.role, "orders.edit")) return <NoAccess />;
+  if (!order) {
+    return (
+      <div className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>
+        <p className="text-[14px] font-semibold text-ink-900">Order not found</p>
+        <p className="mt-1 text-[13px] text-ink-500">We couldn&apos;t find {id}.</p>
+        <Link href="/orders" className="mt-3 inline-flex text-[13px] font-medium text-brand-600">
+          Back to orders
+        </Link>
+      </div>
+    );
+  }
   if (order.stage === "released") {
     return (
       <div className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>

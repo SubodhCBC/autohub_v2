@@ -283,8 +283,9 @@ function QueueNavSection({ db, role, label, onNavigate }: { db: Database; role: 
   const pathname = stripPortal(usePathname());
   const current = useSearchParams().get("group");
   const groups = queueFor(db, role);
-  // Folded, the title shows the sum of the group counts below (each = its page's "All").
-  const total = groups.reduce((n, g) => n + g.orders.length, 0);
+  // Folded, the title shows the orders in the groups below, each once (an order with an open Checker
+  // request can sit in Awaiting payment and Awaiting Checker at the same time).
+  const total = new Set(groups.flatMap((g) => g.orders.map((o) => o.id))).size;
   const anyMine = groups.some((g) => g.actionable.length > 0);
   const holdsCurrent = pathname === "/queue" || pathname.startsWith("/queue/");
   // On an order opened from the queue (/queue/AH-…), the group holding it stays lit.

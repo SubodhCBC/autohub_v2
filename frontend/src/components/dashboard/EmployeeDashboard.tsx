@@ -37,7 +37,8 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
     const at = releasedAt(o);
     return !!at && now - Date.parse(at) < 7 * 86_400_000;
   }).length;
-  const inFlight = groups.reduce((n, g) => n + g.orders.length, 0);
+  // Distinct orders: one with an open Checker request can also sit in Awaiting payment / Payment Completed.
+  const inFlight = new Set(groups.flatMap((g) => g.orders.map((o) => o.id))).size;
   const firstRun = db.orders.length === 0;
   const today = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
 

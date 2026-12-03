@@ -24,7 +24,7 @@ import { ownerText } from "@/components/domain/OrderProgress";
 import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf } from "@/domain/workflow";
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
-import { ordersPageTabs, queueFor, queueStageLabel } from "@/domain/queue";
+import { ordersPageTabs, queueFor, queueStageLabel, withCheckerIds } from "@/domain/queue";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -54,12 +54,16 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
   // Employee and Finance: the orders in their work-queue groups plus finished ones, filtered by
   // those groups (see ordersPageTabs). Other roles: procurement orders only. Admin: the full register.
   const pageTabs = useMemo(() => ordersPageTabs(user.role), [user.role]);
-  const tabOf = (o: Order) => pageTabs?.find((t) => t.statuses.includes(statusOf(o).key));
+  // Employee › Awaiting Checker is the same list as My work queue › Awaiting Checker and the Checker's
+  // Pending approvals (`withCheckerIds`) — incl. a risk check before the PO and an order change on a paid order.
+  const withChecker = useMemo(() => (user.role === "employee" ? withCheckerIds(db) : new Set<string>()), [db, user.role]);
+  const tabOf = (o: Order) => (withChecker.has(o.id) ? pageTabs?.find((t) => t.id === "checker") : undefined) ?? pageTabs?.find((t) => t.statuses.includes(statusOf(o).key));
   const employeeView = !!pageTabs;
   const procurementOnly = user.role !== "admin" && !employeeView;
   const orders = useMemo(
-    () => (pageTabs ? db.orders.filter((o) => pageTabs.some((t) => t.statuses.includes(statusOf(o).key))) : procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders),
-    [db, procurementOnly, pageTabs],
+    () => (pageTabs ? db.orders.filter((o) => !!tabOf(o)) : procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [db, procurementOnly, pageTabs, withChecker],
   );
 
   // Stage names follow the viewer's own work queue (e.g. Employee: "Awaiting payment").

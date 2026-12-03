@@ -30,7 +30,8 @@ function itemsFor(db: Database, user: SessionUser): Item[] {
         title: e.reason,
         detail: `${e.orderId}${e.blocking ? " · blocks release" : ""}`,
         at: e.createdAt,
-        href: `/orders/${e.orderId}`,
+        // Straight to the exception, where it can be reviewed and resolved.
+        href: `/exceptions/${e.id}`,
       }));
 
   let list: Item[] = [];

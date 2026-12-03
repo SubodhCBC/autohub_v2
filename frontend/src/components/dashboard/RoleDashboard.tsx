@@ -32,7 +32,7 @@ import { queueStageRows, StageCard, type StageRow } from "./StageCard";
 import { useRecentlyChanged } from "@/store/live";
 import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
 import { useNow } from "@/hooks/useWorkspace";
-import { greeting, moneyCompact, relative } from "@/lib/format";
+import { greeting, relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database } from "@/types/domain";
 
@@ -66,12 +66,11 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
   // Exceptions live on their own page; the tile counts the orders with one this role owns.
   // Same number as the sidebar's Exceptions badge (open exceptions your team owns).
   const withExceptions = myOpenExceptions(db, user.role).length;
-  const sum = (ids: string[]) => db.orders.filter((o) => ids.includes(o.id)).reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
 
   const kpis =
     user.role === "employee"
       ? [
-          { label: "Price & PO", value: groups.find((g) => g.id === "po")?.actionable.length ?? 0, icon: <ClipboardList />, tone: "neutral" as const },
+          { label: "Price & PO", value: count("po"), icon: <ClipboardList />, tone: "neutral" as const },
           { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           { label: "Ready for release", value: count("ready"), icon: <BadgeCheck />, tone: "brand" as const },
           { label: "Released · 7 days", value: db.orders.filter((o) => days7(releasedAt(o))).length, icon: <Truck />, tone: "sage" as const },
@@ -79,9 +78,10 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
       : user.role === "finance"
         ? [
             { label: "Generate invoice", value: count("invoice"), icon: <ReceiptText />, tone: "neutral" as const, href: "/queue?group=invoice" },
+            // A count, like the queue, sidebar and Orders page; the money owed is in Receivables ageing below.
             {
               label: "Awaiting payment",
-              value: moneyCompact(sum(groups.find((g) => g.id === "payment")?.orders.map((o) => o.id) ?? [])),
+              value: count("payment"),
               icon: <CircleDollarSign />,
               tone: "amber" as const,
               href: "/queue?group=payment",
@@ -91,7 +91,8 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           ]
         : [
             { label: "Pending approvals", value: pendingApprovals.length, icon: <Clock />, tone: "brand" as const, href: "/approvals?group=pending" },
-            { label: "Release clearance", value: pendingApprovals.filter((a) => a.kind === "release").length, icon: <BadgeCheck />, tone: "neutral" as const, href: "/approvals?group=pending" },
+            // Open release requests only — an order on hold is back with the employee, not waiting for clearance.
+            { label: "Release clearance", value: pendingApprovals.filter((a) => a.kind === "release" && a.status === "pending").length, icon: <BadgeCheck />, tone: "neutral" as const, href: "/approvals?group=pending" },
             { label: "Approved · 7 days", value: (approvals.find((g) => g.id === "approved")?.approvals ?? []).filter((a) => days7(a.decidedAt)).length, icon: <Activity />, tone: "sage" as const, href: "/approvals?group=approved" },
             { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ];

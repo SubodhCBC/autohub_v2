@@ -90,8 +90,9 @@ export function assertCan(role: Role | undefined, permission: Permission) {
 }
 
 /**
- * Page access by path (portal prefix removed). Longest matching prefix wins;
- * a path with no entry is open to every signed-in role.
+ * Page access by path (portal prefix removed). The most specific matching prefix
+ * wins (`*` stands for one segment, e.g. an order id); a path with no entry is
+ * open to every signed-in role.
  */
 const ROUTES: { path: string; permission: Permission }[] = [
   { path: "/dashboard", permission: "dashboard.view" },
@@ -99,6 +100,7 @@ const ROUTES: { path: string; permission: Permission }[] = [
   { path: "/orders", permission: "orders.view" },
   { path: "/orders/new", permission: "orders.capture" },
   { path: "/orders/import", permission: "orders.import" },
+  { path: "/orders/*/edit", permission: "orders.edit" },
   { path: "/exceptions", permission: "exceptions.view" },
   { path: "/approvals", permission: "approvals.view" },
   { path: "/invoices", permission: "finance.view" },
@@ -106,10 +108,18 @@ const ROUTES: { path: string; permission: Permission }[] = [
   { path: "/users", permission: "users.manage" },
 ];
 
+const segments = (p: string) => p.split(/[?#]/)[0].split("/").filter(Boolean);
+
 export function permissionForPath(path: string): Permission | undefined {
-  let best: (typeof ROUTES)[number] | undefined;
+  const parts = segments(path);
+  let best: { permission: Permission; depth: number } | undefined;
   for (const r of ROUTES) {
-    if ((path === r.path || path.startsWith(`${r.path}/`)) && (!best || r.path.length > best.path.length)) best = r;
+    const pattern = segments(r.path);
+    if (pattern.length > parts.length) continue;
+    // A literal segment beats `*` at the same depth ("/orders/new" over "/orders/*/…").
+    if (!pattern.every((s, i) => s === "*" || s === parts[i])) continue;
+    const depth = pattern.length * 2 - pattern.filter((s) => s === "*").length;
+    if (!best || depth > best.depth) best = { permission: r.permission, depth };
   }
   return best?.permission;
 }

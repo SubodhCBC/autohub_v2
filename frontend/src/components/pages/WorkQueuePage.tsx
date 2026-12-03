@@ -17,7 +17,7 @@ import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwit
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { NoAccess } from "./NoAccess";
-import { latestInStage, queueFor, type QueueGroup } from "@/domain/queue";
+import { queueFor, queueGroupSort, type QueueGroup } from "@/domain/queue";
 import { STATUS, statusOf } from "@/domain/workflow";
 import { createdOf, vehicleName } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
@@ -63,8 +63,8 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
     const found = g.orders.filter((o) => !term || [o.id, o.customer.name, o.vehicle.vin, vehicleName(o), o.billing?.po?.number ?? "", o.invoice?.invoiceNo ?? ""].some((v) => v.toLowerCase().includes(term)));
     // Latest first — by when the order reached this stage, the same order in every portal
     // (Awaiting Checker matches the Checker's Pending approvals; Finance's queues match the Employee's).
-    return [...found].sort(latestInStage(db));
-  }, [db, g, q]);
+    return [...found].sort(queueGroupSort(db, user.role, g.id));
+  }, [db, g, q, user.role]);
   const paged = usePaged(rows);
   const firstRun = db.orders.length === 0;
   // Price & PO: everything is the employee's own draft/pricing work, so it skips Status and Value (not priced yet).

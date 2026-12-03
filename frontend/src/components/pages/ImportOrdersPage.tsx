@@ -269,7 +269,16 @@ export function ImportResultPage() {
   if (!batch) {
     return (
       <section className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>
-        <EmptyState icon={<FileSpreadsheet />} title="Upload not found" description="It may belong to the other dataset." />
+        <EmptyState
+          icon={<FileSpreadsheet />}
+          title="Upload not found"
+          description="We couldn't find this upload. It may belong to the other dataset."
+          action={
+            <Link href="/orders/import" className="text-sm font-medium text-brand-600 hover:text-brand-700">
+              Back to bulk upload
+            </Link>
+          }
+        />
       </section>
     );
   }

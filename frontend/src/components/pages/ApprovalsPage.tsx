@@ -61,7 +61,10 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
   const router = usePortalRouter();
   const live = useRecentlyChanged();
   const [q, setQ] = useState("");
-  const hrefOf = (a: Approval) => `/approvals/${a.orderId}`;
+  // The request page shows the order's latest request; an older one (e.g. the High Risk check
+  // before a Release approval) opens the order's record instead of the newer request.
+  const hrefOf = (a: Approval) =>
+    db.approvals.some((b) => b.orderId === a.orderId && b.id !== a.id && b.requestedAt > a.requestedAt) ? `/orders/${a.orderId}` : `/approvals/${a.orderId}`;
   const orderOf = (id: string) => db.orders.find((o) => o.id === id);
 
   const rows = useMemo(() => {

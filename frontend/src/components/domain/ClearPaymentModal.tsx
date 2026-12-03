@@ -75,7 +75,14 @@ export function ClearPaymentModal({ db, order: o, open, onClose, run, onCleared 
     {/* Payment cleared: what happened and where the order is now. */}
     <SuccessDialog
       open={open && !!done}
-      onClose={() => done && onCleared({ total: done.total, toChecker: done.toChecker })}
+      onClose={() => {
+        // Close at once (no lingering window while the next page loads), then hand back.
+        if (!done) return;
+        const r = { total: done.total, toChecker: done.toChecker };
+        setDone(null);
+        onClose();
+        onCleared(r);
+      }}
       title="Payment cleared"
       body={done ? clearToast(o.id, done)[1] : undefined}
       chip={done?.invoiceNo}

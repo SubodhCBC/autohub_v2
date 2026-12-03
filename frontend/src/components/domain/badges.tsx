@@ -42,7 +42,7 @@ export function StatusBadge({ order, label }: { order: Order; label?: string }) 
 }
 
 const PAYMENT: Record<PaymentStatus, [string, BadgeVariant]> = {
-  not_invoiced: ["No PO yet", "neutral"],
+  not_invoiced: ["Not invoiced", "neutral"],
   awaiting: ["Unpaid", "warning"],
   received: ["Received", "info"],
   cleared: ["Paid", "success"],

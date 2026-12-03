@@ -11,7 +11,10 @@ type CardProps = HTMLAttributes<HTMLDivElement> & {
 
 export function Card({ interactive, flush, className, ...props }: CardProps) {
   return (
+    // The page-entry cascade (PageTransition) tags top-level cards with `data-reveal`
+    // before a server-rendered page segment hydrates; that attribute is expected.
     <div
+      suppressHydrationWarning
       className={cn(
         cardSurface,
         interactive && cardInteractive,

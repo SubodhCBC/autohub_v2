@@ -181,7 +181,14 @@ export function RecordPaymentModal({
       {/* Payment confirmation: what was recorded and where the order is now. */}
       <SuccessDialog
         open={open && !!done}
-        onClose={() => done && onRecorded(done)}
+        onClose={() => {
+          // Close at once (no lingering window while the next page loads), then hand back.
+          if (!done) return;
+          const r = done;
+          setDone(null);
+          onClose();
+          onRecorded(r);
+        }}
         title={
           done ? "Payment received" : ""
         }

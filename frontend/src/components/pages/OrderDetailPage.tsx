@@ -5,7 +5,7 @@ import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
 import { SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
-import { ClearPaymentModal, clearToast } from "@/components/domain/ClearPaymentModal";
+import { ClearPaymentModal } from "@/components/domain/ClearPaymentModal";
 import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
@@ -1450,8 +1450,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
           open={clearing}
           onClose={() => setClearing(false)}
           run={(a, id, payload) => run(a, id, payload)}
-          onCleared={(r) => {
-            toast.success(...clearToast(o.id, r));
+          onCleared={() => {
+            // The "Payment cleared" window already confirmed it — no second toast.
             backToQueue();
           }}
         />

@@ -11,27 +11,31 @@ const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.le
 const int = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1));
 const digits = (n: number) => Array.from({ length: n }, () => int(0, 9)).join("");
 
-/** Make, model and the chassis prefix that model uses. */
+/** Make, model, the chassis prefix that model uses and its powertrain. */
 const VEHICLES = [
-  { make: "Toyota", model: "Prius", chassis: "ZVW30" },
-  { make: "Toyota", model: "Aqua", chassis: "NHP10" },
-  { make: "Toyota", model: "Corolla Fielder", chassis: "NZE161G" },
-  { make: "Toyota", model: "Harrier", chassis: "ZSU60W" },
-  { make: "Mazda", model: "Demio", chassis: "DJ5FS" },
-  { make: "Mazda", model: "CX-5", chassis: "KF2P" },
-  { make: "Nissan", model: "Leaf", chassis: "ZE1" },
-  { make: "Nissan", model: "Note", chassis: "E12" },
-  { make: "Honda", model: "Fit", chassis: "GK3" },
-  { make: "Honda", model: "Vezel", chassis: "RU3" },
-  { make: "Subaru", model: "Forester", chassis: "SJ5" },
-  { make: "Subaru", model: "Impreza", chassis: "GP7" },
-  { make: "Suzuki", model: "Swift", chassis: "ZC83S" },
-  { make: "Mitsubishi", model: "Outlander", chassis: "GF8W" },
+  { make: "Toyota", model: "Prius", chassis: "ZVW30", fuel: "HYBRID" },
+  { make: "Toyota", model: "Aqua", chassis: "NHP10", fuel: "HYBRID" },
+  { make: "Toyota", model: "Corolla Fielder", chassis: "NZE161G", fuel: "GASOLINE" },
+  { make: "Toyota", model: "Harrier", chassis: "ZSU60W", fuel: "GASOLINE" },
+  { make: "Mazda", model: "Demio", chassis: "DJ5FS", fuel: "GASOLINE" },
+  { make: "Mazda", model: "CX-5", chassis: "KF2P", fuel: "GASOLINE" },
+  { make: "Nissan", model: "Leaf", chassis: "ZE1", fuel: "ELECTRIC" },
+  { make: "Nissan", model: "Note", chassis: "E12", fuel: "GASOLINE" },
+  { make: "Honda", model: "Fit", chassis: "GK3", fuel: "GASOLINE" },
+  { make: "Honda", model: "Vezel", chassis: "RU3", fuel: "GASOLINE" },
+  { make: "Subaru", model: "Forester", chassis: "SJ5", fuel: "GASOLINE" },
+  { make: "Subaru", model: "Impreza", chassis: "GP7", fuel: "GASOLINE" },
+  { make: "Suzuki", model: "Swift", chassis: "ZC83S", fuel: "GASOLINE" },
+  { make: "Mitsubishi", model: "Outlander", chassis: "GF8W", fuel: "GASOLINE" },
 ] as const;
 
+/** Japanese model-code prefixes by powertrain (emissions class). */
+const MODEL_CODE_PREFIX = { GASOLINE: ["DBA", "5BA"], HYBRID: ["DAA", "6AA"], ELECTRIC: ["ZAA"] } as const;
+
 const COLOURS = ["White", "Silver", "Black", "Pearl White", "Grey", "Blue", "Red", "Dark Green", "Champagne"];
-const FIRST = ["Aroha", "James", "Mere", "Liam", "Sione", "Emma", "Rawiri", "Olivia", "Ethan", "Hana", "Noah", "Charlotte", "Tane", "Isla", "Jack", "Mei"];
-const LAST = ["Walker", "Ngata", "Patel", "Smith", "Tupou", "Wilson", "Kaur", "Brown", "Henare", "Taylor", "Chen", "Clarke", "Parata", "Singh", "Reid", "Morgan"];
+// No demo-staff names here, so an auto-filled private buyer never looks like a colleague.
+const FIRST = ["Kiri", "Lucas", "Ruby", "Ari", "Sione", "Emma", "Rawiri", "Olivia", "Ethan", "Hana", "Noah", "Charlotte", "Tane", "Isla", "Jack", "Mei"];
+const LAST = ["Bennett", "Ngata", "Sharma", "Smith", "Tupou", "Hughes", "Kaur", "Brown", "Henare", "Taylor", "Chen", "Clarke", "Parata", "Singh", "Reid", "Morgan"];
 const PLACE = ["Harbour", "Summit", "Waitematā", "Kauri", "Pacific", "Riverside", "Coastal", "Northshore", "Ironsand", "Southern Alps", "Lakeside", "Totara", "Matariki", "Greenlane"];
 const KIND = ["Motors", "Auto Traders", "Car Sales", "Vehicle Imports", "Auto Group", "Car Co", "Motor Company", "Autos"];
 const REGIONS = [
@@ -105,14 +109,14 @@ function build(db: Database, vessels: string[]): Record<string, string> {
     vin: `${v.chassis}-${digits(7)}`,
     make: v.make,
     model: v.model,
-    model_code: `${pick(["DBA", "DAA", "6AA", "5BA"])}-${v.chassis}`,
+    model_code: `${pick(MODEL_CODE_PREFIX[v.fuel])}-${v.chassis}`,
     model_variant: digits(4),
     grade: pick(["", "S", "G", "X", "Touring", "Hybrid G"]),
     year: String(int(thisYear - 10, thisYear - 1)),
     colour: pick(COLOURS),
     odometer_km: String(int(8, 140) * 1000 + int(0, 999)),
-    engine_cc: String(pick([1300, 1500, 1800, 2000, 2500])),
-    fuel: pick(["GASOLINE", "HYBRID", "DIESEL"]),
+    engine_cc: v.fuel === "ELECTRIC" ? "" : String(pick([1300, 1500, 1800, 2000, 2500])),
+    fuel: v.fuel,
     seats: "5",
     shape: pick(["S", "W", "H"]),
     weight_kg: String(int(1000, 1700)),

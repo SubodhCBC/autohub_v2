@@ -48,7 +48,7 @@ const PAY = [
   { key: "awaiting", label: "Awaiting payment", color: "#f59e0b", icon: Clock },
 ] as const;
 
-/** Invoiced orders, not yet released, split by payment state — the same names and counts as the queues. */
+/** Invoiced orders split by payment state — the same names and counts as the queues and Invoices & payments. */
 function PaymentPosition({ db }: { db: Database }) {
   const pos = paymentPosition(db);
   // No separate "on hold" row: a held balance is still owed, so it counts as awaiting payment here.

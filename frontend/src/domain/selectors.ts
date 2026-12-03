@@ -121,31 +121,28 @@ export function pipeline(db: Database) {
 }
 
 /**
- * Money position of active orders that have been invoiced (not released yet). There is no "Awaiting invoice"
- * stage: a PO waiting for Finance to generate its invoice isn't billed yet, so it isn't counted here —
- * Awaiting payment / Payment Completed match the same queues in every portal.
+ * Money position of every invoiced order, by the same stage definitions as the queues (`statusOf`), so each
+ * row matches its list in every portal:
+ *  - Awaiting payment = invoice sent, not paid (incl. on hold) — Finance / Employee › Awaiting payment;
+ *  - Payment Completed = paid in full, not cleared yet — Finance / Employee › Payment Completed;
+ *  - Payment cleared = cleared by Finance (released orders included) — Invoices & payments › Payment cleared.
+ * A PO still waiting for its invoice (Generate invoice) isn't billed yet, so it isn't counted here.
+ * Full payment only: an awaiting invoice counts its balance, a paid one its total.
  */
 export function paymentPosition(db: Database) {
-  const open = db.orders.filter((o) => !!o.invoice?.invoiceNo && isActive(o));
-  const sum = (f: (o: Order) => boolean) => open.filter(f).reduce((s, o) => s + (o.invoice?.total ?? 0), 0);
-  // Paid in full counts as paid even before Finance clears it. A part-paid invoice
-  // splits: what has come in counts as paid, only the balance is awaiting / on hold —
-  // so Awaiting + On hold = Unpaid on every screen (see unpaidValue).
-  const balance = (f: (o: Order) => boolean) => open.filter(f).reduce((s, o) => s + (o.invoice?.balance ?? o.invoice?.total ?? 0), 0);
-  const owing = (o: Order) => o.paymentStatus === "awaiting" || o.paymentStatus === "held";
-  // Awaiting payment = invoice sent, not paid yet (same as the queues).
-  const awaiting = balance((o) => o.paymentStatus === "awaiting");
-  const held = balance((o) => o.paymentStatus === "held");
-  // Payment Completed: money in that Finance hasn't cleared yet — paid in full, plus what has come in on part-paid invoices.
-  const completed = sum((o) => o.paymentStatus === "received") + (sum(owing) - awaiting - held);
-  const cleared = sum((o) => o.paymentStatus === "cleared");
+  const key = (o: Order) => statusOf(o).key;
+  const awaitingOrders = db.orders.filter((o) => key(o) === "awaiting_payment");
+  const heldOrders = db.orders.filter((o) => key(o) === "payment_hold");
+  const completedOrders = db.orders.filter((o) => key(o) === "payment_received");
+  const clearedOrders = db.orders.filter((o) => o.paymentStatus === "cleared");
+  const balance = (list: Order[]) => list.reduce((s, o) => s + (o.invoice?.balance ?? 0), 0);
+  const totalOf = (list: Order[]) => list.reduce((s, o) => s + (o.invoice?.total ?? 0), 0);
+  const awaiting = balance(awaitingOrders);
+  const held = balance(heldOrders);
+  const completed = totalOf(completedOrders);
+  const cleared = totalOf(clearedOrders);
   const total = cleared + completed + awaiting + held;
-  const count = {
-    cleared: open.filter((o) => o.paymentStatus === "cleared").length,
-    completed: open.filter((o) => o.paymentStatus === "received").length,
-    awaiting: open.filter((o) => o.paymentStatus === "awaiting").length,
-    held: open.filter((o) => o.paymentStatus === "held").length,
-  };
+  const count = { cleared: clearedOrders.length, completed: completedOrders.length, awaiting: awaitingOrders.length, held: heldOrders.length };
   return { cleared, completed, awaiting, held, total, count, clearedPct: total ? Math.round((cleared / total) * 100) : 0 };
 }
 

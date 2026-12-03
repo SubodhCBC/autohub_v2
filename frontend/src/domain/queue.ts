@@ -73,7 +73,7 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
   ],
   finance: [
     { id: "invoice", label: "Generate invoice", hint: "PO received from the employee — generate the invoice and send it to the customer", statuses: ["invoice_pending"] },
-    { id: "payment", label: "Awaiting payment", hint: "Invoice sent — check and record the customer's payment. Resume anything on hold once it's sorted out", statuses: ["awaiting_payment", "payment_hold"] },
+    { id: "payment", label: "Awaiting payment", hint: "Invoice sent — check and record the customer's payment in full", statuses: ["awaiting_payment", "payment_hold"] },
     { id: "clear", label: "Payment Completed", hint: "Paid in full — verify the payment and clear it. The ledger is updated and the employee requests the release", statuses: ["payment_received"] },
   ],
   checker: [{ id: "clearance", label: "Release clearance", hint: "Verify the vehicle details — approve, put on hold with a reason, or raise an exception", statuses: ["under_clearance"] }],
@@ -132,8 +132,10 @@ export function ordersPageTabs(role: Role): OrdersPageTab[] | null {
  * Each order counts once.
  */
 export function withCheckerIds(db: Database): Set<string> {
+  // Only orders that exist: a request left on a deleted order would count in the badge but show in no list.
+  const exists = new Set(db.orders.map((o) => o.id));
   const ids = new Set<string>();
-  for (const a of db.approvals) if (a.status === "pending") ids.add(a.orderId);
+  for (const a of db.approvals) if (a.status === "pending" && exists.has(a.orderId)) ids.add(a.orderId);
   for (const o of db.orders) if (o.stage === "clearance_hold") ids.add(o.id);
   return ids;
 }
@@ -185,6 +187,19 @@ export const latestInStage = (db: Database) => (a: Order, b: Order) => enteredSt
 /** Latest first, by `withCheckerAt`. */
 const latestWithChecker = (db: Database) => (a: string, b: string) => withCheckerAt(db, b).localeCompare(withCheckerAt(db, a));
 
+/**
+ * How a work-queue group's rows are sorted: latest first by `enteredStageAt`, except Employee ›
+ * Awaiting Checker, which keeps the Checker's Pending approvals order (`withCheckerAt`) — a risk check
+ * on a Price & PO order or an order change on a paid one came to the Checker later than its stage began.
+ */
+export function queueGroupSort(db: Database, role: Role, groupId: string): (a: Order, b: Order) => number {
+  if (role === "employee" && groupId === "checker") {
+    const cmp = latestWithChecker(db);
+    return (a, b) => cmp(a.id, b.id);
+  }
+  return latestInStage(db);
+}
+
 /** An order the Checker put on hold — back with the Employee, waiting to be resubmitted. */
 export const onCheckerHold = (o: Order) => o.stage === "clearance_hold";
 
@@ -192,13 +207,24 @@ export const onCheckerHold = (o: Order) => o.stage === "clearance_hold";
  * The Checker's Pending approvals: one request per order in `withCheckerIds` — the open request
  * (oldest first if there are several), or for a held order its release request that was put on hold.
  */
+/**
+ * A held order with no release request on record (e.g. imported already on hold): stands in for the
+ * request in Pending approvals, so the list still has one row per order in `withCheckerIds`.
+ */
+function heldWithoutRequest(db: Database, orderId: string): Approval | undefined {
+  const o = db.orders.find((x) => x.id === orderId);
+  if (!o || !onCheckerHold(o)) return undefined;
+  const at = o.clearanceHold?.at ?? o.updatedAt;
+  return { id: `hold_${o.id}`, orderId: o.id, kind: "release", requestedBy: o.ownerId, requestedAt: at, status: "rejected", decidedAt: at };
+}
+
 export function checkerPendingRequests(db: Database): Approval[] {
   const out: Approval[] = [];
   for (const id of withCheckerIds(db)) {
     const mine = db.approvals.filter((a) => a.orderId === id);
     const open = mine.filter((a) => a.status === "pending").sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))[0];
     const held = mine.filter((a) => a.kind === "release").sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
-    const pick = open ?? held;
+    const pick = open ?? held ?? heldWithoutRequest(db, id);
     if (pick) out.push(pick);
   }
   // Latest first — the same order as Employee › Awaiting Checker.

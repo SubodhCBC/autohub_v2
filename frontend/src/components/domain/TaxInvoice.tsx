@@ -1,5 +1,6 @@
 "use client";
 
+import { cardSurface } from "@/lib/surfaces";
 import { useState, type ReactNode } from "react";
 import { Mail, ReceiptText, Send, BookCheck, Clock3 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -65,7 +66,7 @@ export function TaxInvoice({
   const balance = Math.max(0, Math.round((breakdown.total - paid) * 100) / 100);
   const gstPct = Math.round(breakdown.gstRate * 100);
   return (
-    <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-[13px] text-ink-700 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
+    <article className={cn(cardSurface, "text-[13px] text-ink-700")}>
       <div className="h-1 bg-brand-600" />
       <div className="space-y-7 px-6 py-7 sm:px-9">
         {/* Issuer · invoice facts */}

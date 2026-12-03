@@ -1,4 +1,4 @@
-import { cardPadding, cardSurface } from "@/lib/surfaces";
+import { cardInteractive, cardPadding, cardSurface } from "@/lib/surfaces";
 import type { HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
@@ -14,7 +14,7 @@ export function Card({ interactive, flush, className, ...props }: CardProps) {
     <div
       className={cn(
         cardSurface,
-        interactive && "cursor-pointer",
+        interactive && cardInteractive,
         !flush && cardPadding,
         className,
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { cardSurface } from "@/lib/surfaces";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, PencilLine, Ship, ShieldAlert, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
@@ -38,13 +39,13 @@ export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode })
   if (!can(user.role, initialMode === "bulk" ? "orders.import" : "orders.capture")) return <NoAccess />;
   const manual = initialMode === "manual";
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn(manual && "mx-auto w-full max-w-5xl")}>
+    <div className={cn(manual && "mx-auto w-full max-w-5xl")}>
       <BackLink href="/orders">Orders</BackLink>
       <div className="mb-6">
         <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{manual ? "Create order" : "Bulk upload (CSV)"}</h2>
       </div>
       {manual ? <ManualForm db={db} user={user} /> : <BulkUpload db={db} user={user} />}
-    </motion.div>
+    </div>
   );
 }
 
@@ -321,7 +322,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   return (
     <div className="space-y-5">
       {/* Stepper */}
-      <nav aria-label="Order steps" className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] sm:px-6 sm:py-5">
+      <nav aria-label="Order steps" className={cn(cardSurface, "px-4 py-4 sm:px-6 sm:py-5")}>
         <div className="sm:hidden">
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-[14px] font-semibold text-ink-900">{steps[step].label}</p>
@@ -330,7 +331,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             </span>
           </div>
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <motion.div className="h-full rounded-full bg-brand-600" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
+            <motion.div className="h-full rounded-full bg-brand-600" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} />
           </div>
         </div>
 
@@ -371,7 +372,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                 </button>
                 {i < steps.length - 1 && (
                   <span aria-hidden className="mx-3 h-0.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-                    <motion.span className="block h-full bg-brand-500" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
+                    <motion.span className="block h-full bg-brand-500" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} />
                   </span>
                 )}
               </li>
@@ -385,8 +386,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         key={step}
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: "easeOut" }}
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        className={cardSurface}
       >
         <header className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
           <div className="flex min-w-0 items-center gap-4">

@@ -53,7 +53,7 @@ function Hero({ tone, icon, eyebrow, title, sub, chip, animate }: { tone: Tone; 
             className="absolute inset-0 rounded-full bg-sage-400"
             initial={{ scale: 1, opacity: 0.45 }}
             animate={{ scale: 1.9, opacity: 0 }}
-            transition={{ duration: 0.9, ease: "easeOut", delay: 0.2 }}
+            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
           />
         )}
         <span className="relative">{icon}</span>
@@ -69,7 +69,7 @@ function Hero({ tone, icon, eyebrow, title, sub, chip, animate }: { tone: Tone; 
 /** Animated check — the "it's done" mark. */
 const DoneCheck = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="size-7">
-    <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, ease: "easeOut", delay: 0.25 }} />
+    <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: 0.25 }} />
   </svg>
 );
 

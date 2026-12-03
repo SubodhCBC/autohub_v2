@@ -1,5 +1,6 @@
 "use client";
 
+import { cardSurface } from "@/lib/surfaces";
 import { CalendarClock, Hash, Paperclip, ReceiptText, Upload, X } from "lucide-react";
 import { FilePickButton } from "./FilePickButton";
 import { cn } from "@/lib/cn";
@@ -59,7 +60,7 @@ export function PaymentReview({
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
       {/* The invoice being paid */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)]">
+      <section className={cardSurface}>
         <div className="h-1 bg-brand-600" />
         <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">

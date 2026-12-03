@@ -1,6 +1,8 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { useDb } from "@/store/db";
+import { fadeUp } from "@/lib/motion";
 import { useSession } from "@/store/session";
 import { AdminDashboard } from "./AdminDashboard";
 import { RoleDashboard } from "./RoleDashboard";
@@ -14,9 +16,23 @@ export function DashboardView() {
   if (!user || !db) return null;
 
   // Day one (no orders yet): every role gets the welcome panel instead of empty tiles.
-  if (db.orders.length === 0) return <WelcomePanel user={user} />;
+  const welcome = db.orders.length === 0;
+  const view = welcome ? (
+    <WelcomePanel user={user} />
+  ) : user.role === "admin" ? (
+    <AdminDashboard user={user} db={db} />
+  ) : user.role === "employee" ? (
+    <EmployeeDashboard user={user} db={db} />
+  ) : (
+    <RoleDashboard user={user} db={db} />
+  );
 
-  if (user.role === "admin") return <AdminDashboard user={user} db={db} />;
-  if (user.role === "employee") return <EmployeeDashboard user={user} db={db} />;
-  return <RoleDashboard user={user} db={db} />;
+  // The route transition covers first entry; this only animates the welcome ⇄ data swap.
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div key={welcome ? "welcome" : "data"} {...fadeUp} exit={{ opacity: 0, transition: { duration: 0.15 } }}>
+        {view}
+      </motion.div>
+    </AnimatePresence>
+  );
 }

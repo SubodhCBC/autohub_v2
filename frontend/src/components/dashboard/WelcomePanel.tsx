@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion } from "framer-motion";
 import { BadgeCheck, CarFront, ClipboardList, Inbox, ReceiptText, ScrollText, ShieldCheck, Truck, UserPlus, Users, Wallet } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
@@ -124,7 +123,7 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
   const firstName = user.name.split(" ")[0];
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="space-y-5">
+    <div className="space-y-5">
       {/* Welcome hero */}
       <section className={cn(cardSurface, "isolate hover:translate-y-0")}>
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 bg-gradient-to-b from-brand-50 to-transparent" />
@@ -177,6 +176,6 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
           ))}
         </ol>
       </section>
-    </motion.div>
+    </div>
   );
 }

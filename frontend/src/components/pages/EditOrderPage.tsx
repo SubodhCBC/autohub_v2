@@ -50,9 +50,9 @@ export function EditOrderPage() {
   }
   // Keyed by order so another order's draft never carries over.
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mx-auto w-full max-w-5xl">
+    <div className="mx-auto w-full max-w-5xl">
       <EditForm key={order.id} db={db} user={user} order={order} />
-    </motion.div>
+    </div>
   );
 }
 
@@ -240,7 +240,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
 
       <div className="space-y-5">
         {/* Stepper — the same as Create order; every step is open since the order already exists */}
-        <nav aria-label="Edit steps" className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] sm:px-6 sm:py-5">
+        <nav aria-label="Edit steps" className={cn(cardSurface, "px-4 py-4 sm:px-6 sm:py-5")}>
           <div className="sm:hidden">
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-[14px] font-semibold text-ink-900">{steps[step].label}</p>
@@ -249,7 +249,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
               </span>
             </div>
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <motion.div className="h-full rounded-full bg-brand-600" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: "easeOut" }} />
+              <motion.div className="h-full rounded-full bg-brand-600" initial={false} animate={{ width: `${Math.max(pct, 6)}%` }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} />
             </div>
           </div>
 
@@ -282,7 +282,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
                   </button>
                   {i < steps.length - 1 && (
                     <span aria-hidden className="mx-3 h-0.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-                      <motion.span className="block h-full bg-brand-500" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
+                      <motion.span className="block h-full bg-brand-500" initial={false} animate={{ width: i < step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} />
                     </span>
                   )}
                 </li>
@@ -296,8 +296,8 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
           key={step}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: "easeOut" }}
-          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className={cardSurface}
         >
           <header className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
             <div className="flex min-w-0 items-center gap-4">

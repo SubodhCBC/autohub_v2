@@ -4,6 +4,8 @@ import Link from "@/components/layout/PortalLink";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { CountUp } from "@/components/motion/CountUp";
+import { chartTransition } from "@/lib/motion";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { useNow } from "@/hooks/useWorkspace";
 import { money } from "@/lib/format";
@@ -34,7 +36,7 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
       <div className="mb-5 flex items-center justify-between gap-3">
         <div>
           <h3 className="text-section-title">Receivables ageing</h3>
-          <p className="text-figure mt-2 text-[24px]">{money(total)}</p>
+          <p className="text-figure mt-2 text-[24px]"><CountUp value={money(total)} /></p>
         </div>
         <Link href="/queue?group=payment" className="group flex items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
           Awaiting payment <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
@@ -51,7 +53,7 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
                 className={cn("h-full", r.bar)}
                 initial={{ width: 0 }}
                 animate={{ width: `${(r.amount / Math.max(1, total)) * 100}%` }}
-                transition={{ type: "spring", stiffness: 90, damping: 20, delay: i * 0.05 }}
+                transition={chartTransition(i * 0.05)}
               />
             ),
         )}
@@ -59,12 +61,12 @@ export function ReceivablesAgeing({ db }: { db: Database }) {
 
       <dl className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {rows.map((r) => (
-          <div key={r.label} className="rounded-xl bg-slate-50/80 p-3.5">
+          <div key={r.label} className="rounded-xl bg-slate-50/80 p-3.5 transition-colors duration-200 hover:bg-slate-100/70">
             <dt className="flex items-center gap-2 text-[12.5px] text-ink-500">
               <span className={cn("size-2 rounded-full", r.bar)} />
               {r.label}
             </dt>
-            <dd className="mt-1.5 text-[16px] font-semibold text-ink-900 tabular-nums">{money(r.amount)}</dd>
+            <dd className="mt-1.5 text-[16px] font-semibold text-ink-900 tabular-nums"><CountUp value={money(r.amount)} /></dd>
             <dd className="text-caption">{r.count} invoice{r.count === 1 ? "" : "s"}</dd>
           </div>
         ))}

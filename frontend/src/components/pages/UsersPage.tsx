@@ -1,5 +1,7 @@
 "use client";
 
+import { cardSurface } from "@/lib/surfaces";
+import { maybeCountUp } from "@/components/motion/CountUp";
 import { can, type Permission } from "@/domain/permissions";
 import { useMemo, useState, type ReactNode } from "react";
 import {
@@ -629,7 +631,7 @@ function UserDetails({ db, user: u, me, onClose, onEdit }: { db: Database; user:
         <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-2xl border border-slate-200">
           {facts.map((f) => (
             <div key={f.label} className="px-4 py-3.5">
-              <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{f.value}</p>
+              <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{maybeCountUp(f.value)}</p>
               <p className="text-caption mt-1.5">{f.label}</p>
             </div>
           ))}
@@ -720,7 +722,7 @@ function RolesTab({ db }: { db: Database }) {
           const actions = Object.entries(ACTIONS).filter(([, a]) => a.roles.includes(r)).map(([id, a]) => DOING[id] ?? a.label);
           const areas = AREA_ROWS.filter(([, perm]) => can(r, perm)).map(([label]) => label);
           return (
-            <section key={r} className={cn("flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-all hover:shadow-[0_12px_32px_-18px_rgb(16_24_40/0.25)] sm:p-6", ROLE_TONE[r].ring)}>
+            <section key={r} className={cn(cardSurface, "flex flex-col p-5 sm:p-6", ROLE_TONE[r].ring)}>
               <div className="flex items-start gap-4">
                 <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl [&_svg]:size-5", ROLE_TONE[r].chip)}>{ROLE_CARDS[r]?.icon}</span>
                 <div className="min-w-0 flex-1">
@@ -728,7 +730,7 @@ function RolesTab({ db }: { db: Database }) {
                   <p className="mt-0.5 text-[13px] text-ink-500">{ROLE_CARDS[r]?.blurb}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{members.length}</p>
+                  <p className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">{maybeCountUp(members.length)}</p>
                   <p className="text-caption mt-1">{members.length === 1 ? "member" : "members"}</p>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { maybeCountUp } from "@/components/motion/CountUp";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { ArrowRight, CircleCheck, FileSpreadsheet, FileUp, FileX2, History, Lock, X } from "lucide-react";
@@ -88,7 +89,7 @@ export function useCsvUpload(user: SessionUser) {
 /** A refused file: what was wrong, and the exact columns to add. */
 export function UploadProblemCard({ problem, onClose }: { problem: UploadProblem; onClose: () => void }) {
   return (
-    <section role="alert" className="overflow-hidden rounded-2xl border border-red-200 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+    <section role="alert" className={cn(cardSurface, "border-red-200 hover:border-red-300")}>
       <div className="flex items-start gap-3 bg-red-50 px-5 py-4">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
           <FileX2 className="size-5" />
@@ -316,7 +317,7 @@ export function ImportResultPage() {
           ].map((k) => (
             <div key={k.label} className="px-5 py-4">
               <dt className="text-[11.5px] font-medium tracking-[0.04em] text-ink-400 uppercase">{k.label}</dt>
-              <dd className={cn("mt-1 text-[24px] font-semibold tracking-[-0.02em] tabular-nums", k.tone)}>{k.value}</dd>
+              <dd className={cn("mt-1 text-[24px] font-semibold tracking-[-0.02em] tabular-nums", k.tone)}>{maybeCountUp(k.value)}</dd>
             </div>
           ))}
         </dl>

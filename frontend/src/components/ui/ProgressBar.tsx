@@ -1,7 +1,9 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import { CountUp } from "@/components/motion/CountUp";
 import { cn } from "@/lib/cn";
+import { chartTransition } from "@/lib/motion";
 
 const tones = {
   brand: "bg-brand-600",
@@ -41,7 +43,7 @@ export function ProgressBar({
       {(label || showValue) && (
         <div className="mb-1.5 flex items-center justify-between gap-2">
           {label && <span className="text-label">{label}</span>}
-          {showValue && <span className="text-xs font-semibold text-ink-900 tabular-nums">{Math.round(pct)}%</span>}
+          {showValue && <span className="text-xs font-semibold text-ink-900 tabular-nums"><CountUp value={`${Math.round(pct)}%`} duration={0.45} /></span>}
         </div>
       )}
       <div
@@ -56,7 +58,7 @@ export function ProgressBar({
           className={cn("h-full rounded-full", tones[tone])}
           initial={{ width: reduceMotion ? `${pct}%` : 0 }}
           animate={{ width: `${pct}%` }}
-          transition={{ type: "spring", stiffness: 90, damping: 20 }}
+          transition={chartTransition()}
         />
       </div>
     </div>

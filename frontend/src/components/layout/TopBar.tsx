@@ -10,7 +10,7 @@ import { LiveIndicator } from "./LiveSync";
 
 /** Square icon control — menu toggle and notifications. */
 const iconControl =
-  "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200/80 bg-white text-ink-600 shadow-[0_1px_2px_rgb(16_24_40/0.05)] transition-all duration-300 ease-spring hover:border-slate-300 hover:text-ink-900 hover:shadow-[0_4px_12px_-4px_rgb(16_24_40/0.15)] active:scale-95 focus-visible:shadow-focus focus-visible:outline-none";
+  "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200/80 bg-white text-ink-600 shadow-[0_1px_2px_rgb(16_24_40/0.05)] transition-all duration-200 ease-spring hover:border-slate-300 hover:text-ink-900 hover:shadow-[0_4px_12px_-4px_rgb(16_24_40/0.15)] active:scale-[0.98] focus-visible:shadow-focus focus-visible:outline-none";
 
 export function TopBar() {
   const { toggleCollapsed, setMobileOpen } = useSidebar();
@@ -46,7 +46,7 @@ export function TopBar() {
       <button
         onClick={() => setSearchOpen(true)}
         aria-label="Search (Ctrl K)"
-        className="group relative flex h-10 w-full max-w-[200px] cursor-text items-center rounded-xl border border-slate-200/80 bg-slate-50/80 pr-1.5 pl-3.5 text-left shadow-[inset_0_1px_2px_rgb(16_24_40/0.04)] transition-all duration-300 ease-spring select-none hover:border-slate-300 hover:bg-white hover:shadow-[0_6px_18px_-8px_rgb(16_24_40/0.18)] focus-visible:shadow-focus focus-visible:outline-none xs:max-w-[240px] sm:max-w-[340px] md:max-w-[420px] lg:max-w-[480px]"
+        className="group relative flex h-10 w-full max-w-[200px] cursor-text items-center rounded-xl border border-slate-200/80 bg-slate-50/80 pr-1.5 pl-3.5 text-left shadow-[inset_0_1px_2px_rgb(16_24_40/0.04)] transition-all duration-200 ease-spring select-none active:scale-[0.99] hover:border-slate-300 hover:bg-white hover:shadow-[0_6px_18px_-8px_rgb(16_24_40/0.18)] focus-visible:shadow-focus focus-visible:outline-none xs:max-w-[240px] sm:max-w-[340px] md:max-w-[420px] lg:max-w-[480px]"
       >
         <Search className="size-[18px] shrink-0 text-ink-400 transition-colors duration-300 group-hover:text-brand-600" />
         <span className="min-w-0 flex-1 truncate px-3 text-[13.5px] text-ink-400">Search orders, chassis, customers…</span>

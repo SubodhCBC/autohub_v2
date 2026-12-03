@@ -17,16 +17,16 @@ import { cn } from "@/lib/cn";
 const buttonVariants = {
   /** Filled — Autohub deep crimson. */
   primary:
-    "bg-brand-800 text-white shadow-sm shadow-brand-800/20 hover:bg-brand-700 active:bg-brand-900 focus-visible:shadow-focus",
+    "bg-brand-800 text-white shadow-sm shadow-brand-800/20 hover:bg-brand-700 hover:shadow-[0_6px_16px_-6px_rgb(159_28_19/0.45)] active:bg-brand-900 active:shadow-sm focus-visible:shadow-focus",
   /** White surface — same border and elevation as cards. */
   secondary:
     "border border-slate-200 bg-white text-ink-900 shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 hover:bg-slate-50/60 hover:shadow-[0_2px_8px_-2px_rgb(16_24_40/0.10)] focus-visible:shadow-focus",
   ghost: "text-ink-700 hover:bg-slate-100 hover:text-ink-900 focus-visible:shadow-focus",
   soft: "bg-brand-50 text-brand-700 hover:bg-brand-100 focus-visible:shadow-focus",
   success:
-    "bg-sage-600 text-white shadow-sm shadow-sage-700/20 hover:bg-sage-700 focus-visible:shadow-[0_0_0_4px_rgb(65_103_79/0.18)]",
+    "bg-sage-600 text-white shadow-sm shadow-sage-700/20 hover:bg-sage-700 hover:shadow-[0_6px_16px_-6px_rgb(2_122_72/0.4)] active:shadow-sm focus-visible:shadow-[0_0_0_4px_rgb(65_103_79/0.18)]",
   danger:
-    "bg-red-600 text-white shadow-sm shadow-red-700/20 hover:bg-red-700 focus-visible:shadow-[0_0_0_4px_rgb(220_38_38/0.18)]",
+    "bg-red-600 text-white shadow-sm shadow-red-700/20 hover:bg-red-700 hover:shadow-[0_6px_16px_-6px_rgb(185_28_28/0.4)] active:shadow-sm focus-visible:shadow-[0_0_0_4px_rgb(220_38_38/0.18)]",
 } as const;
 
 const buttonSizes = {
@@ -51,7 +51,8 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 export function buttonClasses(variant: ButtonVariant = "primary", size: ButtonSize = "md", className?: string) {
   return cn(
     "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl font-bold whitespace-nowrap select-none",
-    "transition-all duration-300 ease-spring active:scale-95",
+    // Transform/colour/shadow only — 200ms, with a tactile 0.98 press that snaps in 150ms.
+    "transition-[color,background-color,border-color,box-shadow,translate,scale,opacity] duration-200 ease-spring active:scale-[0.98] active:duration-150",
     "disabled:pointer-events-none disabled:opacity-50",
     buttonVariants[variant],
     buttonSizes[size],

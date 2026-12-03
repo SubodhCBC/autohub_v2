@@ -1,5 +1,6 @@
 "use client";
 
+import { CountUp } from "@/components/motion/CountUp";
 import { RoleBadge } from "./badges";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Banknote, BellRing, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
@@ -84,7 +85,7 @@ function Banner({ tone, icon, title, meta, children }: { tone: "violet" | "amber
     sage: "border-sage-200 bg-sage-50 [&_.ic]:bg-sage-100 [&_.ic]:text-sage-700",
   };
   return (
-    <div className={cn("mt-4 flex items-start gap-3 rounded-2xl border px-4 py-3.5", tones[tone])}>
+    <div role="status" className={cn("mt-4 flex animate-fade-in-down items-start gap-3 rounded-2xl border px-4 py-3.5", tones[tone])}>
       <span className="ic flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[18px]">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-ink-800">{title}</p>
@@ -290,7 +291,7 @@ function Amount({ label, sub, value, tone }: { label: string; sub: string; value
   return (
     <div className="px-4 py-3.5">
       <p className="text-[11.5px] font-semibold tracking-[0.06em] text-ink-400 uppercase">{label}</p>
-      <p className={cn("mt-1 text-[20px] font-semibold tracking-[-0.02em] tabular-nums", tone === "sage" ? "text-sage-700" : tone === "amber" ? "text-amber-700" : "text-ink-900")}>{value}</p>
+      <p className={cn("mt-1 text-[20px] font-semibold tracking-[-0.02em] tabular-nums", tone === "sage" ? "text-sage-700" : tone === "amber" ? "text-amber-700" : "text-ink-900")}><CountUp value={value} /></p>
       <p className="text-[12px] text-ink-400">{sub}</p>
     </div>
   );

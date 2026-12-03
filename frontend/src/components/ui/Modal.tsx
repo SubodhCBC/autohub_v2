@@ -1,5 +1,6 @@
 "use client";
 
+import { DURATION, EASE } from "@/lib/motion";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -83,8 +84,8 @@ export function Modal({
             className="absolute inset-0 bg-shell/45 backdrop-blur-[6px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            exit={{ opacity: 0, transition: { duration: DURATION.base } }}
+            transition={{ duration: DURATION.base, ease: EASE }}
             onClick={dismissible ? onClose : undefined}
             aria-hidden
           />
@@ -109,7 +110,9 @@ export function Modal({
               reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }
             }
             exit={
-              reduceMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.98 }
+              reduceMotion
+                ? { opacity: 0, transition: { duration: DURATION.fast } }
+                : { opacity: 0, y: 16, scale: 0.98, transition: { duration: DURATION.base, ease: EASE } }
             }
             transition={{
               type: "spring",

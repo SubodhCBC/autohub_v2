@@ -1,5 +1,6 @@
 "use client";
 
+import { cardInteractive, cardSurface } from "@/lib/surfaces";
 import { useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, FilePlus2, FileSpreadsheet, PencilLine, Plus } from "lucide-react";
@@ -66,15 +67,15 @@ export function CreateOrderButton({ variant = "primary", size = "md", className 
 
 function ChoiceCard({ index, href, onPick, icon, title, subtitle, note }: { index: number; href: string; onPick: () => void; icon: ReactNode; title: string; subtitle: string; note?: string }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.05 + 0.06 * index }}>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1], delay: 0.05 + 0.06 * index }}>
       <Link
         href={href}
         onClick={onPick}
         className={cn(
-          "group relative flex h-full flex-col items-center overflow-hidden rounded-2xl border border-slate-200 bg-white px-6 pt-8 pb-6 text-center",
-          "transition-all duration-300 ease-spring",
-          "hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-[0_18px_36px_-16px_rgb(229_39_26/0.35)]",
-          "focus-visible:shadow-focus focus-visible:outline-none",
+          cardSurface,
+          cardInteractive,
+          "group flex h-full flex-col items-center px-6 pt-8 pb-6 text-center",
+          "hover:border-brand-300 hover:shadow-[0_18px_36px_-16px_rgb(229_39_26/0.35)]",
         )}
       >
         <span className="relative flex size-14 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-brand transition-transform duration-300 ease-spring group-hover:scale-105 [&_svg]:size-6">

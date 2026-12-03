@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { DURATION, EASE, SPRING_UI } from "@/lib/motion";
 
 type ToastTone = "success" | "error" | "info";
 type ToastItem = { id: number; tone: ToastTone; title: string; description?: string };
@@ -56,15 +57,15 @@ export function Toaster() {
               className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-line bg-white p-3.5 shadow-modal"
               initial={{ opacity: 0, y: 16, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 40 }}
-              transition={{ type: "spring", stiffness: 420, damping: 34 }}
+              exit={{ opacity: 0, x: 48, scale: 0.98, transition: { duration: DURATION.base, ease: EASE } }}
+              transition={SPRING_UI}
             >
               <Icon className={cn("mt-0.5 size-[18px] shrink-0", TONES[t.tone])} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-ink-900">{t.title}</p>
                 {t.description && <p className="mt-0.5 text-[13px] text-ink-500">{t.description}</p>}
               </div>
-              <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="rounded-md p-0.5 text-ink-500 hover:bg-slate-100">
+              <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="rounded-md p-0.5 text-ink-500 hover:bg-slate-100 hover:text-ink-900 active:scale-90">
                 <X className="size-4" />
               </button>
             </motion.div>

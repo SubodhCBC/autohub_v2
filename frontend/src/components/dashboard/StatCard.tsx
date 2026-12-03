@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
-import { cardSurface } from "@/lib/surfaces";
+import { cardInteractive, cardSurface } from "@/lib/surfaces";
+import { maybeCountUp } from "@/components/motion/CountUp";
 
 const tones = {
   brand: { tile: "bg-brand-50 text-brand-600 ring-brand-200/60" },
@@ -42,13 +43,13 @@ export function StatCard({ label, value, icon, tone = "brand", href, note }: Sta
         </span>
         <div className="w-full min-w-0">
           <p className="line-clamp-2 text-[12px] leading-4 text-ink-500 sm:truncate sm:text-[12.5px] sm:leading-5">{label}</p>
-          <p className="font-display truncate text-[22px] leading-7 font-bold tracking-[-0.025em] text-ink-900 tabular-nums">{value}</p>
+          <p className="font-display truncate text-[22px] leading-7 font-bold tracking-[-0.025em] text-ink-900 tabular-nums">{maybeCountUp(value)}</p>
           {note && <p className="truncate text-[12px] text-ink-500">{note}</p>}
         </div>
       </div>
     </>
   );
-  const cls = cn("group block px-4 py-3.5 sm:px-5 sm:py-4", cardSurface);
+  const cls = cn("group block px-4 py-3.5 sm:px-5 sm:py-4", cardSurface, href && cardInteractive);
   return href ? (
     <Link href={href} className={cls}>
       {body}

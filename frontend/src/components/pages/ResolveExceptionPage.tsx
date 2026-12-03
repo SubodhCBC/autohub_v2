@@ -84,7 +84,7 @@ export function ResolveExceptionPage() {
   if (done) {
     return (
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mx-auto w-full max-w-xl">
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-center shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+        <section className={cn(cardSurface, "text-center")}>
           <div className="px-6 pt-10 pb-8 sm:px-10">
             <motion.span
               initial={{ scale: 0.6, opacity: 0 }}
@@ -129,7 +129,7 @@ export function ResolveExceptionPage() {
   const tone = e.status === "resolved" ? "resolved" : e.blocking ? "blocking" : "open";
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
+    <div className="space-y-5">
       <BackLink href="/exceptions" className="mb-0">
         Exceptions
       </BackLink>
@@ -416,7 +416,7 @@ export function ResolveExceptionPage() {
           ))}
         </dl>
       </Modal>
-    </motion.div>
+    </div>
   );
 }
 

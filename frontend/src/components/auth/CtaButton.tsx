@@ -32,7 +32,7 @@ export function CtaButton({ children, loading, disabled, type = "submit", onClic
         "group relative h-12 overflow-hidden rounded-xl text-[15px] font-semibold",
         "bg-brand-600 ring-1 ring-white/10 ring-inset",
         "shadow-[0_10px_28px_-10px_rgb(190_42_46/0.45),0_2px_6px_-2px_rgb(190_42_46/0.18)]",
-        "transition-shadow duration-300 ease-out active:scale-100",
+        "transition-[box-shadow,scale] duration-200 ease-spring active:scale-[0.98]",
         "hover:shadow-[0_12px_30px_-10px_rgb(190_42_46/0.5),0_3px_8px_-3px_rgb(190_42_46/0.2)]",
         loading ? "disabled:opacity-100" : "disabled:opacity-55 disabled:shadow-none",
         className,

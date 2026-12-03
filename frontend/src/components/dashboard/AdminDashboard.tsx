@@ -1,8 +1,8 @@
 "use client";
 
+import { CountUp, maybeCountUp } from "@/components/motion/CountUp";
 import { cardSurface } from "@/lib/surfaces";
 import Link from "@/components/layout/PortalLink";
-import { motion } from "framer-motion";
 import {
   AlarmClock,
   CalendarClock,
@@ -74,7 +74,7 @@ function PaymentPosition({ db }: { db: Database }) {
           ariaLabel={`Payment position: ${pay.clearedPct}% cleared`}
           slices={PAY.map((p) => ({ key: p.key, value: pay[p.key], color: p.color }))}
         >
-          <span className="text-[20px] leading-none font-semibold tracking-tight text-ink-900 tabular-nums">{pay.clearedPct}%</span>
+          <span className="text-[20px] leading-none font-semibold tracking-tight text-ink-900 tabular-nums"><CountUp value={`${pay.clearedPct}%`} /></span>
           <span className="text-caption mt-1">cleared</span>
         </Donut>
         <ul className="w-full min-w-0 flex-1 divide-y divide-line">
@@ -87,7 +87,7 @@ function PaymentPosition({ db }: { db: Database }) {
                   {pay.count[key]}
                 </span>
               </span>
-              <span className="text-[15px] font-semibold text-ink-900 tabular-nums">{money(pay[key])}</span>
+              <span className="text-[15px] font-semibold text-ink-900 tabular-nums"><CountUp value={money(pay[key])} /></span>
             </li>
           ))}
         </ul>
@@ -138,7 +138,7 @@ function OverdueCollections({ db }: { db: Database }) {
             <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-500">
               <Icon className="size-3.5 text-ink-400" /> {label}
             </p>
-            <p className={cn("mt-1.5 text-[22px] leading-none font-semibold tracking-[-0.02em] tabular-nums", tone)}>{value}</p>
+            <p className={cn("mt-1.5 text-[22px] leading-none font-semibold tracking-[-0.02em] tabular-nums", tone)}>{maybeCountUp(value)}</p>
             <p className="text-caption mt-1.5">{sub}</p>
           </div>
         ))}
@@ -186,7 +186,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
   const today = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+    <div>
       {/* Greeting */}
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -229,6 +229,6 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
 
       {/* Money owed past its due date, and money coming in */}
       <OverdueCollections db={db} />
-    </motion.div>
+    </div>
   );
 }

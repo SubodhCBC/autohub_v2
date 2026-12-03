@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { chartTransition } from "@/lib/motion";
 
 export type DonutSlice = { key: string; value: number; color: string };
 
@@ -37,10 +38,11 @@ export function Donut({ slices, size = 168, thickness = 18, children, ariaLabel 
               fill="none"
               stroke={s.color}
               strokeWidth={thickness}
-              strokeDashoffset={-starts[i]}
-              initial={{ strokeDasharray: `0 ${c}` }}
-              animate={{ strokeDasharray: `${dash} ${c - dash}` }}
-              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.1 + i * 0.12 }}
+              // Length and start both animate, so segments sweep in on mount and
+              // slide/resize smoothly when the underlying data changes.
+              initial={{ strokeDasharray: `0 ${c}`, strokeDashoffset: -starts[i] }}
+              animate={{ strokeDasharray: `${dash} ${c - dash}`, strokeDashoffset: -starts[i] }}
+              transition={chartTransition(0.05 + i * 0.08)}
             />
           );
         })}

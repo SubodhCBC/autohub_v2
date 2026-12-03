@@ -3,7 +3,6 @@
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { actionLabel } from "@/domain/workflow";
 import Link from "@/components/layout/PortalLink";
-import { motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
@@ -115,7 +114,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     .slice(0, 8);
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+    <div>
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">
@@ -264,6 +263,6 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
         </div>
       </div>
       {user.role === "finance" && <ReceivablesAgeing db={db} />}
-    </motion.div>
+    </div>
   );
 }

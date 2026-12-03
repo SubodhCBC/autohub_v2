@@ -1,7 +1,6 @@
 "use client";
 
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
-import { motion } from "framer-motion";
 import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Inbox, PackageCheck, Sparkles, TriangleAlert, Truck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
@@ -56,7 +55,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
   const stageOf = (o?: Order) => (o ? queueStageLabel(groups, o) : "—");
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="space-y-5">
+    <div className="space-y-5">
       {/* Header — the same simple layout as the other dashboards */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -220,6 +219,6 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
           </section>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

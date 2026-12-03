@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { ArrowRight, Lock, ReceiptText, Send } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -134,7 +133,7 @@ function InvoiceForm({
   }
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+    <div>
       <BackLink href={`/queue/${o.id}`}>{o.id}</BackLink>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
@@ -184,7 +183,7 @@ function InvoiceForm({
           yesLabel={words.cta}
         />
       )}
-    </motion.div>
+    </div>
   );
 
 }

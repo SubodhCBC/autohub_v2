@@ -1,4 +1,9 @@
+"use client";
+
 import Link from "@/components/layout/PortalLink";
+import { motion } from "framer-motion";
+import { CountUp } from "@/components/motion/CountUp";
+import { chartTransition } from "@/lib/motion";
 import { ClipboardList } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
@@ -16,7 +21,7 @@ export function queueStageRows(groups: QueueGroup[]): StageRow[] {
 export function StageCard({ stages, title = "Orders by stage", href = "/queue", linkLabel = "View queue" }: { stages: StageRow[]; title?: string; href?: string; linkLabel?: string }) {
   const max = Math.max(1, ...stages.map((s) => s.count));
   return (
-    <section className={cn(cardSurface, "hover:translate-y-0")}>
+    <section className={cardSurface}>
       <header className="flex items-center gap-3 border-b border-line px-5 py-4">
         <span className="flex size-9 items-center justify-center rounded-xl bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset">
           <ClipboardList className="size-[18px]" />
@@ -27,17 +32,19 @@ export function StageCard({ stages, title = "Orders by stage", href = "/queue", 
         </Link>
       </header>
       <ul className="divide-y divide-line">
-        {stages.map((s) => (
+        {stages.map((s, i) => (
           <li key={s.id}>
-            <Link href={s.href} className="group flex items-center gap-3 px-5 py-2.5 hover:bg-slate-50/70">
+            <Link href={s.href} className="group flex items-center gap-3 px-5 py-2.5 transition-colors duration-200 hover:bg-slate-50/70">
               <span className="w-[132px] shrink-0 truncate text-[13px] font-medium text-ink-800 group-hover:text-brand-700">{s.label}</span>
               <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                <span
+                <motion.span
                   className={cn("block h-full rounded-full", s.done ? "bg-sage-500" : s.mine > 0 ? "bg-brand-500" : "bg-slate-300")}
-                  style={{ width: `${s.count ? Math.max(6, (s.count / max) * 100) : 0}%` }}
+                  initial={{ width: 0 }}
+                  animate={{ width: `${s.count ? Math.max(6, (s.count / max) * 100) : 0}%` }}
+                  transition={chartTransition(0.05 + i * 0.04)}
                 />
               </span>
-              <span className="w-8 shrink-0 text-right text-[13px] font-semibold text-ink-900 tabular-nums">{s.count}</span>
+              <span className="w-8 shrink-0 text-right text-[13px] font-semibold text-ink-900 tabular-nums"><CountUp value={s.count} /></span>
             </Link>
           </li>
         ))}

@@ -523,7 +523,7 @@ function PoPreview({ order: o, breakdown, by, comment, onComment }: { order: Ord
   const lines = breakdown.lines;
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
+      <section className={cardSurface}>
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 px-5 py-4">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.14em] text-ink-400 uppercase">Purchase order</p>
@@ -1152,7 +1152,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const employeeCanRaise = user.role === "employee" ? workGroup?.id === "ready" : user.role === "checker" ? approvalGroup?.id !== "approved" : true;
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+    <div>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* The checker has no Orders list: its way back is always Approvals. */}
         <BackLink href={origin.href} className="mb-0">
@@ -1195,7 +1195,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
             key={selTab}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, ease: "easeOut" }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             className={cn(
               cardSurface,
               // Visible overflow so the footer's ⋯ menu isn't clipped by the card.
@@ -1600,7 +1600,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         )}
       </ActionFlow>
 
-    </motion.div>
+    </div>
   );
 }
 
@@ -1672,7 +1672,7 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
   ];
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
+    <div className="space-y-5">
       <BackLink href={user.role === "checker" ? "/approvals" : "/orders"} className="mb-0">
         {user.role === "checker" ? "Approvals" : "Orders"}
       </BackLink>
@@ -1804,7 +1804,7 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
         </div>
         <DetailsAccordion db={db} user={user} order={o} stateOf={stateOf} cur={tabs[cur].id} />
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -2167,7 +2167,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
               </button>
               <AnimatePresence initial={false}>
                 {isOpen && (
-                  <motion.div key="body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease: "easeOut" }} className="overflow-hidden">
+                  <motion.div key="body" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
                     <div className="border-t border-slate-100 bg-slate-50/50 p-4 sm:p-5">{s.body}</div>
                   </motion.div>
                 )}
@@ -2377,7 +2377,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
   );
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+    <div>
       <BackLink href={backTo.href}>{backTo.label}</BackLink>
 
       {/* The request at a glance */}
@@ -2610,7 +2610,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
       </div>
 
       <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} onRaised={() => router.push(backTo.href)} run={run} orderId={o.id} />
-    </motion.div>
+    </div>
   );
 }
 

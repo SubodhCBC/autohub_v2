@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { ArrowRight, Banknote, CalendarClock, CircleCheck, FilePlus2, FileText, PauseCircle, PlayCircle, ReceiptText } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -88,7 +87,7 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
     .sort((a, b) => a.at.localeCompare(b.at));
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
+    <div className="space-y-5">
       <BackLink href="/invoices" className="mb-0">
         Invoices &amp; payments
       </BackLink>
@@ -214,7 +213,7 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
       </div>
 
       <BillingDocModal db={db} order={o} kind={doc} onClose={() => setDoc(null)} />
-    </motion.div>
+    </div>
   );
 }
 

@@ -1,9 +1,10 @@
 "use client";
 
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, CalendarClock, CarFront, CircleCheck, ListChecks, Route, UserRound, Users, Lock, Paperclip, ShieldAlert, ShieldCheck, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowRight, CalendarClock, CarFront, CircleCheck, ListChecks, Route, UserRound, Users, Lock, Paperclip, ShieldAlert, ShieldCheck, TriangleAlert, Upload, X } from "lucide-react";
 import { exceptionContext } from "@/domain/exceptionContext";
 import { RelatedFields, StageChip } from "@/components/domain/ExceptionContext";
 import { can } from "@/domain/permissions";
@@ -17,7 +18,6 @@ import { usePortalRouter } from "@/hooks/usePortal";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Textarea } from "@/components/ui/FormControls";
-import { Modal } from "@/components/ui/Modal";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, RoleBadge, StatusBadge } from "@/components/domain/badges";
@@ -405,48 +405,23 @@ export function ResolveExceptionPage() {
         </aside>
       </div>
 
-      {/* 3 · Confirm */}
-      <Modal
+      {/* 3 · Confirm — the same confirmation dialog as every other step */}
+      <ConfirmDialog
         open={confirming}
         onClose={() => setConfirming(false)}
-        title="Please confirm"
-        description={`${e.orderId} · ${e.reason}`}
+        onYes={resolve}
         icon={<ShieldCheck />}
-        size="md"
-        footer={
-          <>
-            <Button variant="secondary" leftIcon={<ArrowLeft />} onClick={() => setConfirming(false)}>
-              Back
-            </Button>
-            <Button variant="success" rightIcon={<ArrowRight />} onClick={resolve}>
-              Resolve exception
-            </Button>
-          </>
-        }
-      >
-        <div className="text-center">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-sage-50 text-sage-600 ring-1 ring-sage-100 ring-inset">
-            <CircleCheck className="size-6" />
-          </span>
-          <h3 className="mt-4 text-[19px] font-semibold tracking-[-0.02em] text-ink-900">Resolve this exception?</h3>
-          <p className="mx-auto mt-2 max-w-sm text-[13.5px] leading-relaxed text-ink-600">
-            {e.blocking ? "The block on the order is lifted and it can move on." : "The exception is closed."} Your note is saved with your name and the time.
-          </p>
-        </div>
-        <dl className="mt-5 divide-y divide-slate-100 rounded-xl border border-slate-200 text-[13px]">
-          {[
-            ["Exception", e.reason],
-            ["Order", o ? `${o.id} · ${vehicleName(o)}` : e.orderId],
-            ["Your note", note.trim()],
-            ["Attachments", files.length ? files.map((f) => f.fileName).join(", ") : "None"],
-          ].map(([k, v]) => (
-            <div key={k} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-              <dt className="shrink-0 text-ink-500">{k}</dt>
-              <dd className="min-w-0 text-right font-medium break-words text-ink-900">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      </Modal>
+        tone="success"
+        title="Resolve this exception?"
+        body={`${e.blocking ? "The block on the order is lifted and it can move on." : "The exception is closed."} Your note is saved with your name and the time.`}
+        facts={[
+          { label: "Exception", value: e.reason },
+          { label: "Order", value: o ? `${o.id} · ${vehicleName(o)}` : e.orderId },
+          { label: "Your note", value: note.trim() },
+          { label: "Attachments", value: files.length ? files.map((f) => f.fileName).join(", ") : "None" },
+        ]}
+        yesLabel="Resolve exception"
+      />
     </div>
   );
 }

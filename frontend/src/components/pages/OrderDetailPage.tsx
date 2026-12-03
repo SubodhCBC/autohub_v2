@@ -59,7 +59,7 @@ import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tab
 import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, type EditStepField } from "@/domain/orders";
 import { can } from "@/domain/permissions";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { ClearanceHoldBanner, isPaymentHeld, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
+import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
 import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, pendingApproval, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
@@ -67,7 +67,7 @@ import { employeeIdOf, requestedOf, updatedOf, userName, vehicleName } from "@/d
 import { Avatar } from "@/components/ui/Avatar";
 import { date, dateTime, money, moneyExact, relative } from "@/lib/format";
 import { ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
-import type { Approval, Database, Order, OrderException, Provenance } from "@/types/domain";
+import type { Approval, Database, Order, Provenance } from "@/types/domain";
 import { CreatedMeta } from "@/components/domain/CreatedMeta";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
@@ -641,12 +641,11 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
   const open = mine.filter((a) => a.status === "pending").sort((a, b) => a.requestedAt.localeCompare(b.requestedAt));
   const latest = mine.filter((a) => a.status !== "pending").sort((a, b) => (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt))[0];
   const list = open.length ? open : latest ? [latest] : [];
-  const issues = db.exceptions.filter((e) => e.orderId === o.id && e.status === "open");
   const roleOf = (id: string) => {
     const r = db.users.find((u) => u.id === id)?.role;
     return r ? ROLE_LABELS[r] : "";
   };
-  if (!list.length && !issues.length) return null;
+  if (!list.length) return null;
   const row = (label: string, value: ReactNode, mono?: boolean) => (
     <div className="flex items-baseline justify-between gap-3 py-1.5">
       <dt className="shrink-0 text-[12px] text-ink-400">{label}</dt>
@@ -660,7 +659,7 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
         {open.length > 1 && <span className="text-[11.5px] font-medium text-ink-400">{open.length} open</span>}
       </header>
       {/* Wide (Checker request page, full layout): request · exceptions · extra information side by side. */}
-      <div className={cn("divide-y divide-slate-100", wide && "lg:grid lg:divide-x lg:divide-y-0", wide && (list.length + (issues.length ? 1 : 0) + 1 >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"))}>
+      <div className={cn("divide-y divide-slate-100", wide && "lg:grid lg:divide-x lg:divide-y-0", wide && (list.length + 1 >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"))}>
         {list.map((a) => (
           <div key={a.id} className="px-5 py-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -707,24 +706,6 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
           </div>
         ))}
 
-        {/* Failed checks, missing fields and other problems on the order. */}
-        {issues.length > 0 && (
-          <div className="px-5 py-3.5">
-            <p className="text-overline mb-2">Open exceptions · {issues.length}</p>
-            <ul className="space-y-2">
-              {issues.map((e) => (
-                <li key={e.id} className={cn("rounded-lg border px-3 py-2", e.blocking ? "border-red-200 bg-red-50/60" : "border-amber-200 bg-amber-50/50")}>
-                  <p className="text-[12.5px] font-medium text-ink-900">{e.reason}</p>
-                  <ExceptionMeta db={db} exception={e} className="mt-1.5" />
-                  <p className="mt-0.5 text-[11.5px] text-ink-500">
-                    {e.raisedBy ? `By ${userName(db, e.raisedBy)}` : "System check"} · {relative(e.createdAt)}
-                    {e.blocking && <span className="font-semibold text-red-600"> · Blocking</span>}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
 
         {/* Extra information to decide on. */}
         <dl className="px-5 py-3">
@@ -990,10 +971,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
     a.id === "generate_po" && canEditCharges && draftBreakdown.total > 0 && a.blocked === "Set the price breakdown first." ? { ...a, blocked: null } : a,
   );
   const blockers = blockingExceptions(db, o.id);
-  const exceptions = db.exceptions.filter((e) => e.orderId === o.id);
   const events = db.audit.filter((e) => e.orderId === o.id);
   const next = nextStep(o);
-  const releaseGate = (o.stage === "payment_cleared" || o.stage === "clearance" || o.stage === "clearance_hold") && blockers.length > 0;
   const st = statusOf(o);
   // Tabs follow the order: they open on the current step, and move on when it does.
   const [pick, setPick] = useState<{ tab: number; from: string } | null>(null);
@@ -1036,12 +1015,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
   const turnChip = sideTask ? "Your decision" : riskWait ? `With ${ROLE_LABELS.checker}` : st.owner === user.role ? "Your step" : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
   // Where this role works on the order, when it has something to do now.
   const workHref = actions.some((a) => !a.blocked) ? (user.role === "checker" ? `/approvals/${o.id}` : can(user.role, "queue.view") ? `/queue/${o.id}` : undefined) : undefined;
-  const openEx = exceptions.filter((e) => e.status === "open");
-  // Payment on hold: Finance's open exceptions are shown inside the hold card (with Resolve), so the
-  // "Progress blocked" banner and the Exceptions list below leave them out — one place per issue.
-  const holdEx = isPaymentHeld(o) ? openEx.filter((e) => e.ownerRole === "finance") : [];
-  const otherBlockers = blockers.filter((b) => !holdEx.includes(b));
-  const listedEx = exceptions.filter((e) => !holdEx.includes(e));
   const release = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
   const edited = ["vehicle.model", "vehicle.year", "vehicle.colour", "vehicle.odometerKm", "vehicle.vin", "vehicle.valueNzd", "voyage.vessel", "voyage.voyageNo", "voyage.destinationPort", "voyage.eta", "voyage.arrivedAt"].some((f) => {
     const pr = provenanceOf(o, f);
@@ -1190,7 +1163,7 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
         </div>
       ) : (
         <section aria-label="Order progress" className={cn(cardSurface, "p-2 hover:translate-y-0")}>
-          <OrderStepper order={o} blocked={releaseGate || o.stage === "clearance_hold" || st.key === "payment_hold" || (o.stage === "draft" && blockers.length > 0)} tabs={tabs} current={curTab} selected={selTab} onSelect={pickStep} notes={tabNotes} />
+          <OrderStepper order={o} blocked={o.stage === "clearance_hold" || st.key === "payment_hold"} tabs={tabs} current={curTab} selected={selTab} onSelect={pickStep} notes={tabNotes} />
         </section>
       )}
 
@@ -1229,59 +1202,15 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
               )}
             </header>
 
-            {/* Payment is Finance's step: other roles see just the payment — no blocked / hold banners or exceptions. */}
-            {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && (
+            {/* Queue pages show the job only: exceptions, holds and check results (blocked, risk check passed…)
+                live on the full order page (/orders/AH-…). The Checker's order-change decision stays — it's their job here. */}
+            {isCurrent && user.role === "checker" && (
               <div className="space-y-3 px-5 pt-4 empty:hidden sm:px-7 [&>*]:mt-0">
-              {/* Release gate / blockers */}
-              {(releaseGate || otherBlockers.length > 0) && o.stage !== "released" && (
-                <motion.div
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mt-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5"
-                >
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
-                    <ShieldAlert className="size-[18px]" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-medium text-red-700">{releaseGate ? "Release clearance blocked" : "Progress blocked"}</p>
-                    <p className="mt-0.5 text-[13px] text-red-600/90">
-                      {otherBlockers.length} blocking exception{otherBlockers.length === 1 ? "" : "s"} · with {[...new Set(otherBlockers.map((b) => ROLE_LABELS[b.ownerRole]))].join(", ")} — see Exceptions below
-                    </p>
-                  </div>
-                </motion.div>
-              )}
-        
-              <PendingChangeBanner db={db} order={o} user={user} readOnly={!work} onDecide={(approve) => start({ id: approve ? "approve_change" : "reject_change", label: approve ? "Approve order change" : "Return order change", blocked: null })} />
-              <ClearanceHoldBanner db={db} order={o} />
-              <PaymentHoldBanner db={db} order={o} exceptions={holdEx} canResolve={!!work && user.role === "finance"} />
-              <RiskInspectionBanner db={db} order={o} />
-              <StockCheckBanner db={db} order={o} />
+                <PendingChangeBanner db={db} order={o} user={user} readOnly={!work} onDecide={(approve) => start({ id: approve ? "approve_change" : "reject_change", label: approve ? "Approve order change" : "Return order change", blocked: null })} />
               </div>
             )}
-            {isCurrent && !pricingView && !paymentWatchOnly && !checkerView && listedEx.length > 0 && (
-              <Sub title="Exceptions" icon={<TriangleAlert />} action={<Badge variant={listedEx.some((e) => e.status === "open") ? "danger" : "success"}>{listedEx.filter((e) => e.status === "open").length} open</Badge>}>
-              <ul className="space-y-3">
-                {listedEx.map((e) => (
-                  <li key={e.id} className={cn("rounded-xl border p-3", e.status === "open" ? (e.blocking ? "border-red-200 bg-red-50/50" : "border-amber-200 bg-amber-50/40") : "border-slate-200 bg-slate-50/60")}>
-                    <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
-                    <ExceptionMeta db={db} exception={e} className="mt-1.5" />
-                    {e.resolution && <p className="text-caption mt-1">Resolved: {e.resolution}</p>}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Badge variant="neutral">Owner · {ROLE_LABELS[e.ownerRole]}</Badge>
-                      {e.status === "resolved" ? <Badge variant="success">Resolved</Badge> : e.blocking && <Badge variant="danger">Blocking</Badge>}
-                      {work && e.status === "open" && user.role === e.ownerRole && (
-                        <Button size="sm" variant="secondary" className="ml-auto" onClick={() => router.push(`/exceptions/${e.id}`)}>
-                          Resolve
-                        </Button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              </Sub>
-            )}
 
-            {checkerView && <AwaitingCheckerPanel db={db} order={o} blockers={blockers} onEdit={canEditDetails ? () => router.push(`/orders/${o.id}/edit?back=queue`) : undefined} />}
+            {checkerView && <AwaitingCheckerPanel db={db} order={o} onEdit={canEditDetails ? () => router.push(`/orders/${o.id}/edit?back=queue`) : undefined} />}
 
             {!checkerView && sel === 0 && (
               <div className="grid grid-cols-1 gap-4 bg-slate-50/50 p-4 sm:p-6 lg:grid-cols-3">
@@ -1370,19 +1299,6 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   {o.billing?.po && <Spec label="Purchase order" value={`${o.billing.po.number} · ${moneyExact(o.billing.po.amount)}`} mono />}
                   {o.invoice?.invoiceNo && <Spec label="Invoice" value={o.invoice.invoiceNo} mono />}
                   <Spec
-                    label="Blocking exceptions"
-                    value={
-                      blockers.length ? (
-                        <Link href={blockers.length === 1 ? `/exceptions/${blockers[0].id}` : "/exceptions"} className="inline-flex items-center gap-1.5 hover:opacity-80">
-                          <Badge variant="danger">{blockers.length} open</Badge>
-                          <span className="text-[12.5px] font-semibold text-brand-600">{blockers.length === 1 && user.role === blockers[0].ownerRole ? "Resolve" : "View"}</span>
-                        </Link>
-                      ) : (
-                        <span className="text-sage-700">None</span>
-                      )
-                    }
-                  />
-                  <Spec
                     label="Release clearance"
                     value={
                       !release ? (
@@ -1416,6 +1332,11 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                   ) : undefined
                 }
               >
+                {o.clearanceHold && (
+                  <p className="mb-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[13px] text-ink-800 ring-1 ring-slate-200 ring-inset">
+                    <span className="font-semibold">Checker&apos;s note:</span> {o.clearanceHold.reason}
+                  </p>
+                )}
                 <p className="text-[13px] text-ink-600">Fix what the Checker flagged — edit the order details if needed — then resubmit for clearance.</p>
               </Sub>
             )}
@@ -2186,9 +2107,9 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
  * Employee › Awaiting Checker: what the Checker has on this order, and nothing else.
  *   - Risk check (highest risk, before the PO): Pricing & PO opens once it passes.
  *   - Release clearance (after the payment cleared): the Checker verifies the vehicle.
- *   - Clearance on hold: back with you — the reason, the blockers, then fix and resubmit.
+ *   - Clearance on hold: back with you — the reason, then fix and resubmit.
  */
-function AwaitingCheckerPanel({ db, order: o, blockers, onEdit }: { db: Database; order: Order; blockers: OrderException[]; onEdit?: () => void }) {
+function AwaitingCheckerPanel({ db, order: o, onEdit }: { db: Database; order: Order; onEdit?: () => void }) {
   const risk = pendingApproval(db, o.id, "inspection");
   const release = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
   const hold = o.stage === "clearance_hold" ? o.clearanceHold : undefined;
@@ -2197,14 +2118,14 @@ function AwaitingCheckerPanel({ db, order: o, blockers, onEdit }: { db: Database
   const head = {
     risk: { title: "Risk check · highest risk", text: "The Checker inspects the vehicle before the PO. Pricing & PO opens once it passes.", badge: <Badge variant="violet" dot pulse>With the Checker</Badge> },
     clearance: { title: "Release clearance", text: "Payment is cleared. The Checker verifies the vehicle details before it can be released.", badge: <Badge variant="violet" dot pulse>With the Checker</Badge> },
-    hold: { title: "Clearance on hold", text: "The Checker sent it back to you. Fix what was flagged, resolve any blocker, then resubmit.", badge: <Badge variant="danger" dot>Back with you</Badge> },
+    hold: { title: "Clearance on hold", text: "The Checker sent it back to you. Fix what was flagged, then resubmit.", badge: <Badge variant="danger" dot>Back with you</Badge> },
   }[kind];
   const next =
     kind === "risk"
       ? ["Checker passes it → back to Price & PO to generate the PO", "Checker fails it → a blocking exception comes to you"]
       : kind === "clearance"
         ? ["Checker approves → Ready for release", "Checker puts it on hold → back to you with the reason"]
-        : ["Edit the order if needed and resolve the blockers", "Resubmit → back to the Checker for clearance"];
+        : ["Edit the order if needed", "Resubmit → back to the Checker for clearance"];
   const cell = (label: string, value: ReactNode, sub?: ReactNode) => (
     <div className="min-w-0 px-5 py-3.5 sm:px-6">
       <dt className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">{label}</dt>
@@ -2234,33 +2155,12 @@ function AwaitingCheckerPanel({ db, order: o, blockers, onEdit }: { db: Database
       </div>
 
       {/* The request */}
-      <dl className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-slate-100">
+      <dl className="grid grid-cols-2 sm:grid-cols-3 sm:divide-x sm:divide-slate-100">
         {cell("Requested by", request ? userName(db, request.requestedBy) : "—", request ? employeeIdOf(db, request.requestedBy) || undefined : undefined)}
         {cell("Requested at", request ? dateTime(request.requestedAt) : "—", request ? relative(request.requestedAt) : undefined)}
         {cell("Payment", <PaymentBadge status={o.paymentStatus} />, o.invoice?.invoiceNo ?? (o.billing?.po ? o.billing.po.number : "No PO yet"))}
-        {cell("Blocking exceptions", blockers.length ? <span className="text-red-600">{blockers.length} open</span> : <span className="text-sage-700">None</span>)}
       </dl>
 
-      {/* Blockers to resolve */}
-      {blockers.length > 0 && (
-        <ul className="space-y-2 px-5 py-4 sm:px-7">
-          {blockers.map((e) => (
-            <li key={e.id} className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50/40 px-3.5 py-2.5">
-              <ShieldAlert className="size-4 shrink-0 text-red-600" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium text-ink-900">{e.reason}</p>
-                <ExceptionMeta db={db} exception={e} className="my-1" />
-                <p className="text-[11.5px] text-ink-500">
-                  {ROLE_LABELS[e.ownerRole]} · {relative(e.createdAt)}
-                </p>
-              </div>
-              <Link href={`/exceptions/${e.id}`} className={buttonClasses("secondary", "sm")}>
-                {e.ownerRole === "employee" ? "Resolve" : "View"}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
 
       {/* What happens next */}
       <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
@@ -2335,8 +2235,6 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
   const waiting = a.status === "pending";
   const blocked = waiting ? canRun(db, { id: user.id, role: user.role }, approveId, o) : null;
   const ownRequest = a.requestedBy === user.id;
-  const blockers = blockingExceptions(db, o.id);
-  const openEx = db.exceptions.filter((e) => e.orderId === o.id && e.status === "open");
 
   const [ack, setAck] = useState(false);
   const [note, setNote] = useState("");
@@ -2434,22 +2332,6 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
         {/* Left: the order up to the stage the request was raised from */}
         <div className="min-w-0 space-y-5">
           <p className="text-overline px-1">Order details up to {origin}</p>
-
-          {openEx.length > 0 && (
-            <div className="rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3.5">
-              <p className="flex items-center gap-2 text-[13px] font-semibold text-red-700">
-                <ShieldAlert className="size-4" /> {openEx.length} open exception{openEx.length === 1 ? "" : "s"}
-                {blockers.length > 0 && <span className="font-normal text-red-600">· {blockers.length} blocking</span>}
-              </p>
-              <ul className="mt-2 space-y-1">
-                {openEx.map((e) => (
-                  <li key={e.id} className="text-[12.5px] text-red-700/90">
-                    {e.reason} <span className="text-red-500/80">· with {ROLE_LABELS[e.ownerRole]} · {relative(e.createdAt)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
 
           <RequestSection n={1} title="Order" icon={<ClipboardList />}>
             {/* Buyer · Vehicle · Shipping: one full-width card each, built the same way — every group (titled) side by side, no tags. */}

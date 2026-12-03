@@ -1,10 +1,9 @@
 "use client";
 
-import { cardSurface } from "@/lib/surfaces";
 import { useState, type ReactNode } from "react";
 import { Mail, ReceiptText, Send, BookCheck, Clock3 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { LogoMark } from "@/components/layout/Logo";
+import { Logo } from "@/components/layout/Logo";
 import { Field, Textarea } from "@/components/ui/FormControls";
 import { ISSUER, invoiceDueAt } from "@/domain/pricing";
 import { vehicleName } from "@/domain/selectors";
@@ -29,20 +28,27 @@ export function StatusPill({ status, className }: { status: InvoiceStatus; class
   );
 }
 
-function Meta({ label, children, accent }: { label: string; children: ReactNode; accent?: boolean }) {
+/** Small uppercase label used across the document. */
+function Overline({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("text-[9.5px] font-bold tracking-[0.16em] text-brand-600 uppercase", className)}>{children}</p>;
+}
+
+/** A key/value line in the invoice facts. */
+function FactRow({ label, children, accent }: { label: string; children: ReactNode; accent?: boolean }) {
   return (
-    <div className="flex items-baseline justify-end gap-3">
+    <div className="flex items-baseline justify-between gap-3">
       <dt className="text-ink-400">{label}</dt>
-      <dd className={cn("min-w-[118px] text-right font-mono text-[12px] font-semibold", accent ? "text-brand-600" : "text-ink-900")}>{children}</dd>
+      <dd className={cn("font-mono font-semibold whitespace-nowrap", accent ? "text-brand-600" : "text-ink-900")}>{children}</dd>
     </div>
   );
 }
 
 /**
- * The tax invoice as the customer receives it: issuer, invoice facts, billed-to
- * and vehicle, every line from the PO, totals, and how to pay (bank details and
- * the payment reference Finance matches the transfer against).
- * Used for the Generate invoice preview and to view the issued invoice.
+ * The tax invoice as the customer receives it, in Autohub's colours: a white letterhead with the
+ * red wordmark, issuer and invoice facts, billed-to and vehicle, every line from the PO, totals in a
+ * brand-red band, and the payment reference Finance matches the transfer against.
+ * Compact and container-aware, so it reads well in the narrow Generate invoice column too.
+ * Payments are taken in full, so the total is either due or paid in full.
  */
 export function TaxInvoice({
   order: o,
@@ -63,163 +69,162 @@ export function TaxInvoice({
   paid?: number;
 }) {
   const reference = o.billing?.po?.number ?? o.id;
-  const balance = Math.max(0, Math.round((breakdown.total - paid) * 100) / 100);
+  const paidUp = paid > 0 && paid >= breakdown.total - 0.005;
   const gstPct = Math.round(breakdown.gstRate * 100);
+
+  // Billed to the document consignee when one is set, else the buyer.
+  const r = o.record ?? {};
+  const billName = r["DOCUMENT CONSIGNEE NAME"] || o.customer.name;
+  const billAddress = r["DOCUMENT CONSIGNEE ADDRESS"] || o.customer.address || o.customer.region;
+  const billEmail = r["DOCUMENT CONSIGNEE EMAIL"] || o.customer.email;
+  const billPhone = r["DOCUMENT CONSIGNEE PHONE NUMBER"] || o.customer.phone;
+  const billCode = r["DOCUMENT CONSIGNEE CD"];
+
   return (
-    <article className={cn(cardSurface, "text-[13px] text-ink-700")}>
-      <div className="h-1 bg-brand-600" />
-      <div className="space-y-7 px-6 py-7 sm:px-9">
-        {/* Issuer · invoice facts */}
-        <header className="flex flex-col gap-6 border-b border-slate-100 pb-7 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3">
-              <LogoMark className="size-10" />
-              <div>
-                <p className="text-[19px] leading-none font-extrabold tracking-[-0.02em] text-ink-900 uppercase">{ISSUER.brand}</p>
-                <p className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-ink-400 uppercase">{ISSUER.tagline}</p>
-              </div>
-            </div>
-            <div className="mt-4 space-y-0.5 text-[12px] leading-relaxed text-ink-500">
-              <p className="font-medium text-ink-700">{ISSUER.legalName}</p>
-              <p>{ISSUER.address}</p>
-              <p>
-                NZBN: {ISSUER.nzbn} · GST No: {ISSUER.gstNo}
-              </p>
-              <p>
-                {ISSUER.email} · {ISSUER.phone}
-              </p>
-            </div>
-          </div>
-          <div className="shrink-0 sm:text-right">
-            <h2 className="text-[26px] leading-none font-extrabold tracking-[-0.02em] text-ink-900 uppercase">Tax invoice</h2>
-            <dl className="mt-4 space-y-1 text-[12px]">
-              <Meta label="Invoice number">{invoiceNo}</Meta>
-              <Meta label="Date issued">{date(issuedAt)}</Meta>
-              <Meta label="Payment due">{date(dueAt)}</Meta>
-              <Meta label="Payment reference" accent>
-                {reference}
-              </Meta>
-            </dl>
-            <StatusPill status={status} className="mt-4" />
-          </div>
-        </header>
-
-        {/* Billed to · vehicle & procurement */}
-        <section className="grid grid-cols-1 gap-6 rounded-2xl bg-slate-50/80 p-5 ring-1 ring-slate-200/70 ring-inset sm:grid-cols-2">
-          <div className="min-w-0">
-            {(() => {
-              // Billed to the document consignee when one is set, else the buyer.
-              const r = o.record ?? {};
-              const name = r["DOCUMENT CONSIGNEE NAME"] || o.customer.name;
-              const address = r["DOCUMENT CONSIGNEE ADDRESS"] || o.customer.address || o.customer.region;
-              const email = r["DOCUMENT CONSIGNEE EMAIL"] || o.customer.email;
-              const phone = r["DOCUMENT CONSIGNEE PHONE NUMBER"] || o.customer.phone;
-              const code = r["DOCUMENT CONSIGNEE CD"];
-              return (
-                <>
-                  <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Billed to (consignee)</p>
-                  <p className="mt-2 text-[15px] font-bold text-ink-900">
-                    {name}
-                    {code && <span className="ml-1.5 font-mono text-[11px] font-medium text-ink-400">#{code}{r["DOCUMENT CONSIGNEE BRANCH NO"] ? `-${r["DOCUMENT CONSIGNEE BRANCH NO"]}` : ""}</span>}
-                  </p>
-                  {name === o.customer.name && <p className="text-ink-600">Attention: {o.customer.contact}</p>}
-                  <p className="text-ink-600">{address}</p>
-                  <p className="text-ink-600">
-                    {email}
-                    {phone ? ` · ${phone}` : ""}
-                  </p>
-                </>
-              );
-            })()}
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">Vehicle & procurement details</p>
-            <p className="mt-2 text-[15px] font-bold text-ink-900">{vehicleName(o)}</p>
-            <p className="text-ink-600">
-              Chassis / VIN: <span className="font-mono font-semibold text-ink-800">{o.vehicle.vin}</span>
-            </p>
-            <p className="text-ink-600">
-              Purchase order: <span className="font-semibold text-ink-800">{reference}</span> · Order {o.id}
-            </p>
-            <p className="text-ink-600">
-              {o.voyage.vessel} {o.voyage.voyageNo} · {o.voyage.originPort} → {o.voyage.destinationPort}
-            </p>
-            {o.record?.["DOCUMENT SHIPPER NAME"] && (
-              <p className="text-ink-600">
-                Shipper: <span className="font-semibold text-ink-800">{o.record["DOCUMENT SHIPPER NAME"]}</span>
-                {o.record["DOCUMENT SHIPPER CD"] && <span className="ml-1 font-mono text-[11px] text-ink-400">#{o.record["DOCUMENT SHIPPER CD"]}</span>}
-              </p>
-            )}
-          </div>
-        </section>
-
-        {/* Lines */}
-        <div className="-mx-1 overflow-x-auto">
-          <table className="w-full min-w-[520px]">
-            <thead>
-              <tr className="border-b border-slate-200 text-[10.5px] font-semibold tracking-[0.1em] text-ink-400 uppercase">
-                <th className="px-1 py-3 text-left font-semibold">Item / description</th>
-                <th className="px-3 py-3 text-left font-semibold">Code</th>
-                <th className="px-3 py-3 text-center font-semibold">Qty</th>
-                <th className="px-3 py-3 text-right font-semibold">Unit price</th>
-                <th className="px-1 py-3 text-right font-semibold">Amount (NZD)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {breakdown.lines.map((l) => (
-                <tr key={l.code}>
-                  <td className="px-1 py-3.5">
-                    <p className="font-semibold text-ink-900">{l.label}</p>
-                  </td>
-                  <td className="px-3 py-3.5 font-mono text-[12px] text-ink-500">{l.code}</td>
-                  <td className="px-3 py-3.5 text-center font-semibold text-ink-800 tabular-nums">1</td>
-                  <td className="px-3 py-3.5 text-right text-ink-700 tabular-nums">{moneyExact(l.amount)}</td>
-                  <td className={cn("px-1 py-3.5 text-right font-semibold tabular-nums", l.amount < 0 ? "text-sage-700" : "text-ink-900")}>{moneyExact(l.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <article className="@container overflow-hidden rounded-2xl border border-slate-200/80 bg-white text-[12px] text-ink-700 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_16px_36px_-18px_rgb(11_22_40/0.28)]">
+      {/* Letterhead — white with the red Autohub wordmark, edged in signal red */}
+      <span aria-hidden className="block h-[3px] bg-gradient-to-r from-brand-500 via-brand-600 to-brand-800" />
+      <header className="relative flex items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-b from-brand-50/60 to-white px-5 py-4 @xl:px-7">
+        <div className="min-w-0">
+          <Logo tone="dark" size={20} />
+          <p className="mt-1.5 text-[9px] font-semibold tracking-[0.2em] text-ink-400 uppercase">{ISSUER.tagline}</p>
         </div>
+        <div className="shrink-0 text-right">
+          <p className="text-[9.5px] font-bold tracking-[0.24em] text-brand-600 uppercase">Tax invoice</p>
+          <p className="font-display mt-0.5 text-[20px] leading-none font-bold tracking-[-0.01em] text-ink-900 tabular-nums">{invoiceNo}</p>
+        </div>
+      </header>
 
-        {/* Terms · totals */}
-        <section className="flex flex-col gap-6 border-t border-slate-200 pt-6 sm:flex-row sm:justify-between">
-          <div className="max-w-sm">
-            <p className="font-semibold text-ink-800">Terms of trade</p>
-            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-500">
-              Payment due by {date(dueAt)}. Quote the payment reference on your transfer so it can be matched. The vehicle is released once the full amount has cleared.
+      <div className="space-y-4 px-5 py-5 @xl:px-7">
+        {/* Issuer · invoice facts */}
+        <section className="grid grid-cols-1 gap-4 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-6">
+          <div className="min-w-0 text-[11.5px] leading-relaxed text-ink-500">
+            <p className="font-semibold text-ink-800">{ISSUER.legalName}</p>
+            <p>{ISSUER.address}</p>
+            <p>
+              NZBN {ISSUER.nzbn} · GST {ISSUER.gstNo}
+            </p>
+            <p>
+              {ISSUER.email} · {ISSUER.phone}
             </p>
           </div>
-          <dl className="w-full space-y-2 sm:w-72">
-            <div className="flex justify-between">
-              <dt className="text-ink-500">Subtotal (excl. GST)</dt>
-              <dd className="font-semibold text-ink-800 tabular-nums">{moneyExact(breakdown.subtotal)}</dd>
+          <div className="min-w-[200px]">
+            <dl className="space-y-1 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11.5px] ring-1 ring-slate-200/70 ring-inset">
+              <FactRow label="Issued">{date(issuedAt)}</FactRow>
+              <FactRow label="Payment due">{date(dueAt)}</FactRow>
+              <FactRow label="Reference" accent>
+                {reference}
+              </FactRow>
+            </dl>
+            <div className="mt-2 flex justify-end">
+              <StatusPill status={status} />
             </div>
-            {gstPct > 0 && (
-              <div className="flex justify-between">
-                <dt className="text-ink-500">GST ({gstPct}%)</dt>
-                <dd className="font-semibold text-ink-800 tabular-nums">{moneyExact(breakdown.gst)}</dd>
-              </div>
-            )}
-            {paid > 0 && (
-              <>
-                <div className="flex justify-between border-t border-slate-100 pt-2">
-                  <dt className="text-ink-500">Total (incl. GST)</dt>
-                  <dd className="font-semibold text-ink-800 tabular-nums">{moneyExact(breakdown.total)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-ink-500">Paid</dt>
-                  <dd className="font-semibold text-sage-700 tabular-nums">−{moneyExact(paid)}</dd>
-                </div>
-              </>
-            )}
-            <div className="flex items-baseline justify-between gap-3 border-t-2 border-ink-900 pt-3">
-              <dt className="text-[14px] font-extrabold text-ink-900">{balance <= 0.005 && paid > 0 ? "Amount due (paid in full)" : "Total amount due"}</dt>
-              <dd className={cn("text-[20px] font-extrabold tracking-[-0.02em] tabular-nums", balance > 0 ? "text-brand-600" : "text-sage-700")}>{moneyExact(balance)}</dd>
-            </div>
-          </dl>
+          </div>
         </section>
 
+        {/* Billed to · vehicle */}
+        <section className="grid grid-cols-1 overflow-hidden rounded-xl ring-1 ring-slate-200/80 ring-inset @md:grid-cols-2">
+          <div className="min-w-0 border-l-[3px] border-brand-600 px-3.5 py-3">
+            <Overline>Billed to</Overline>
+            <p className="mt-1 text-[13.5px] font-semibold text-ink-900">
+              {billName}
+              {billCode && (
+                <span className="ml-1 font-mono text-[10.5px] font-medium text-ink-400">
+                  #{billCode}
+                  {r["DOCUMENT CONSIGNEE BRANCH NO"] ? `-${r["DOCUMENT CONSIGNEE BRANCH NO"]}` : ""}
+                </span>
+              )}
+            </p>
+            <div className="mt-0.5 space-y-px text-[11.5px] leading-snug text-ink-500">
+              {billName === o.customer.name && <p>Attn: {o.customer.contact}</p>}
+              <p>{billAddress}</p>
+              <p className="truncate" title={billEmail}>
+                {billEmail}
+              </p>
+              {billPhone && <p>{billPhone}</p>}
+            </div>
+          </div>
+          <div className="min-w-0 border-t border-slate-200/80 px-3.5 py-3 @md:border-t-0 @md:border-l">
+            <Overline>Vehicle &amp; shipment</Overline>
+            <p className="mt-1 text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</p>
+            <div className="mt-0.5 space-y-px text-[11.5px] leading-snug text-ink-500">
+              <p>
+                Chassis <span className="font-mono font-semibold text-ink-800">{o.vehicle.vin}</span>
+              </p>
+              <p>
+                {o.voyage.vessel} {o.voyage.voyageNo} · {o.voyage.originPort} → {o.voyage.destinationPort}
+              </p>
+              {r["DOCUMENT SHIPPER NAME"] && <p>Shipper {r["DOCUMENT SHIPPER NAME"]}</p>}
+            </div>
+          </div>
+        </section>
+
+        {/* Lines — qty is always 1, so the amount is the line price */}
+        <table className="w-full border-separate border-spacing-0 overflow-hidden rounded-xl ring-1 ring-slate-200/80 ring-inset">
+          <thead>
+            <tr className="bg-brand-50 text-[9.5px] font-bold tracking-[0.14em] text-brand-700 uppercase">
+              <th className="px-3.5 py-2 text-left font-semibold">Description</th>
+              <th className="hidden px-3 py-2 text-left font-semibold @lg:table-cell">Code</th>
+              <th className="px-3.5 py-2 text-right font-semibold">Amount (NZD)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {breakdown.lines.map((l, i) => (
+              <tr key={l.code} className={cn("transition-colors duration-150 hover:bg-brand-50/40", i % 2 === 1 && "bg-slate-50/70")}>
+                <td className="px-3.5 py-2 font-medium text-ink-900">
+                  {l.label}
+                  <span className="ml-1.5 font-mono text-[10px] text-ink-400 @lg:hidden">{l.code}</span>
+                </td>
+                <td className="hidden px-3 py-2 font-mono text-[10.5px] text-ink-400 @lg:table-cell">{l.code}</td>
+                <td className={cn("px-3.5 py-2 text-right font-semibold whitespace-nowrap tabular-nums", l.amount < 0 ? "text-sage-700" : "text-ink-900")}>{moneyExact(l.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {/* Pay by · totals */}
+        <section className="grid grid-cols-1 gap-4 @lg:grid-cols-[minmax(0,1fr)_17rem] @lg:items-end">
+          <div className="order-2 text-[11.5px] leading-relaxed text-ink-500 @lg:order-1">
+            <Overline>How to pay</Overline>
+            <p className="mt-1">
+              Pay the full amount by <span className="font-semibold text-ink-800">{date(dueAt)}</span> and quote{" "}
+              <span className="rounded bg-brand-50 px-1 font-mono font-bold text-brand-700">{reference}</span> on your transfer. The vehicle is released once the payment has cleared.
+            </p>
+          </div>
+          <div className="order-1 @lg:order-2">
+            <dl className="space-y-1 px-1 text-[12px]">
+              <div className="flex justify-between">
+                <dt className="text-ink-500">Subtotal (excl. GST)</dt>
+                <dd className="font-medium text-ink-800 tabular-nums">{moneyExact(breakdown.subtotal)}</dd>
+              </div>
+              {gstPct > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-500">GST {gstPct}%</dt>
+                  <dd className="font-medium text-ink-800 tabular-nums">{moneyExact(breakdown.gst)}</dd>
+                </div>
+              )}
+            </dl>
+            <div
+              className={cn(
+                "mt-2 flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-white",
+                paidUp ? "bg-gradient-to-br from-sage-600 to-sage-700 shadow-[0_8px_20px_-10px_rgb(2_122_72/0.6)]" : "bg-gradient-to-br from-brand-600 to-brand-800 shadow-[0_8px_20px_-10px_rgb(229_39_26/0.7)]",
+              )}
+            >
+              <div className="min-w-0 leading-tight">
+                <p className="text-[9.5px] font-bold tracking-[0.16em] whitespace-nowrap text-white/75 uppercase">{paidUp ? "Paid in full" : "Total due"}</p>
+                <p className="text-[10.5px] whitespace-nowrap text-white/70">NZD · incl. GST</p>
+              </div>
+              <p className="font-display text-[21px] leading-none font-bold tracking-[-0.02em] whitespace-nowrap tabular-nums">{moneyExact(breakdown.total)}</p>
+            </div>
+          </div>
+        </section>
       </div>
+
+      {/* Footer strip */}
+      <footer className="flex items-center justify-between gap-3 border-t border-dashed border-slate-200 bg-slate-50/70 px-5 py-2 text-[10px] text-ink-400 @xl:px-7">
+        <span className="truncate">Thank you for your business</span>
+        <span className="shrink-0 font-mono">GST {ISSUER.gstNo}</span>
+      </footer>
     </article>
   );
 }

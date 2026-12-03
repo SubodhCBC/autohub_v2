@@ -1,67 +1,147 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, Check } from "lucide-react";
+import { motion, useReducedMotion, type Variants } from "framer-motion";
+import { ArrowLeft, Check, Send } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { EASE } from "@/lib/motion";
 
 /**
  * The two popups every workflow step ends with, for every role:
  *   1. ConfirmDialog — "Please confirm": what happens and who it goes to; Cancel goes back, the action button does it.
  *   2. SuccessDialog — the animated check that says it happened and what's next.
+ * Autohub styling: a brand-tinted hero with a fine dot texture, the icon in layered rings, crisp fact rows,
+ * and a short staggered entrance. All motion drops out under prefers-reduced-motion (MotionProvider).
  */
 
 export type DialogFact = { label: string; value: ReactNode; mono?: boolean };
 type Tone = "brand" | "danger" | "success";
 
-const TONE: Record<Tone, { tile: string; glow: string; button: "primary" | "danger" | "success" }> = {
-  brand: { tile: "bg-brand-600 text-white shadow-[0_10px_24px_-8px_rgb(229_39_26/0.55)]", glow: "from-brand-50 via-brand-50/40", button: "primary" },
-  danger: { tile: "bg-red-600 text-white shadow-[0_10px_24px_-8px_rgb(220_38_38/0.55)]", glow: "from-red-50 via-red-50/40", button: "danger" },
-  success: { tile: "bg-sage-600 text-white shadow-[0_10px_24px_-8px_rgb(3_152_85/0.55)]", glow: "from-sage-50 via-sage-50/40", button: "success" },
+const TONE: Record<Tone, { tile: string; halo: string; wash: string; dot: string; button: "primary" | "danger" | "success" }> = {
+  brand: {
+    tile: "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[0_14px_30px_-10px_rgb(229_39_26/0.6)]",
+    halo: "bg-brand-500/25",
+    wash: "from-brand-50 via-brand-50/50",
+    dot: "bg-brand-500",
+    button: "primary",
+  },
+  danger: {
+    tile: "bg-gradient-to-br from-red-500 to-red-700 text-white shadow-[0_14px_30px_-10px_rgb(220_38_38/0.6)]",
+    halo: "bg-red-500/25",
+    wash: "from-red-50 via-red-50/50",
+    dot: "bg-red-500",
+    button: "danger",
+  },
+  success: {
+    tile: "bg-gradient-to-br from-sage-500 to-sage-700 text-white shadow-[0_14px_30px_-10px_rgb(3_152_85/0.6)]",
+    halo: "bg-sage-500/25",
+    wash: "from-sage-50 via-sage-50/50",
+    dot: "bg-sage-500",
+    button: "success",
+  },
 };
+
+/** Content cascades in: each direct child rises and fades in turn. */
+const stack: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.12 } } };
+const item: Variants = { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: { duration: 0.32, ease: EASE } } };
 
 function Facts({ facts }: { facts?: DialogFact[] }) {
   if (!facts?.length) return null;
   return (
-    <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50 text-[13px]">
-      {facts.map((f) => (
-        <div key={f.label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-          <dt className="shrink-0 text-ink-400">{f.label}</dt>
-          <dd className={cn("min-w-0 text-right font-medium text-ink-900 tabular-nums", f.mono && "font-mono text-[12.5px]")}>{f.value}</dd>
+    <motion.dl variants={item} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
+      {facts.map((f, i) => (
+        <div key={f.label} className={cn("flex items-baseline justify-between gap-4 px-4 py-3 transition-colors duration-200 hover:bg-slate-50/80", i > 0 && "border-t border-slate-100")}>
+          <dt className="flex shrink-0 items-center gap-2 text-ink-500">
+            <span aria-hidden className="size-1 rounded-full bg-slate-300" />
+            {f.label}
+          </dt>
+          <dd className={cn("min-w-0 text-right font-semibold break-words text-ink-900 tabular-nums", f.mono && "font-mono text-[12.5px] tracking-tight")}>{f.value}</dd>
         </div>
       ))}
-    </dl>
+    </motion.dl>
   );
 }
 
-/** Coloured top band with a centred icon, title and sub-line. */
-function Hero({ tone, icon, eyebrow, title, sub, chip, animate }: { tone: Tone; icon: ReactNode; eyebrow?: string; title: ReactNode; sub?: ReactNode; chip?: ReactNode; animate?: boolean }) {
-  const t = TONE[tone];
+/** Sparks bursting out from the success check. */
+function Burst() {
+  const reduce = useReducedMotion();
+  if (reduce) return null;
   return (
-    <div className={cn("relative overflow-hidden bg-gradient-to-b to-white px-6 pt-9 pb-5 text-center sm:px-8", t.glow)}>
-      <motion.span
-        initial={animate ? { scale: 0.4, opacity: 0, rotate: -20 } : { scale: 0.85, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1, rotate: 0 }}
-        transition={{ type: "spring", stiffness: 260, damping: 15, delay: 0.05 }}
-        className={cn("relative mx-auto flex size-16 items-center justify-center rounded-full ring-[6px] ring-white [&_svg]:size-7", t.tile)}
-      >
-        {animate && (
+    <span aria-hidden className="pointer-events-none absolute inset-0">
+      {Array.from({ length: 10 }, (_, i) => {
+        const a = (i / 10) * Math.PI * 2;
+        const color = i % 3 === 0 ? "bg-brand-500" : i % 3 === 1 ? "bg-sage-500" : "bg-amber-400";
+        return (
+          <motion.span
+            key={i}
+            className={cn("absolute top-1/2 left-1/2 size-1.5 rounded-full", color)}
+            initial={{ x: 0, y: 0, opacity: 0, scale: 0.6 }}
+            animate={{ x: Math.cos(a) * 58, y: Math.sin(a) * 58, opacity: [0, 1, 0], scale: [0.6, 1, 0.4] }}
+            transition={{ duration: 0.75, ease: EASE, delay: 0.32 }}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+/** Brand-tinted hero with a centred icon in layered rings, an eyebrow pill, title and sub-line. */
+function Hero({ tone, icon, eyebrow, title, sub, chip, success }: { tone: Tone; icon: ReactNode; eyebrow?: string; title: ReactNode; sub?: ReactNode; chip?: ReactNode; success?: boolean }) {
+  const t = TONE[tone];
+  const reduce = useReducedMotion();
+  return (
+    <div className={cn("relative overflow-hidden bg-gradient-to-b to-white px-7 pt-12 pb-7 text-center sm:px-10", t.wash)}>
+      {/* Fine dot texture, fading out downwards */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.35] [mask-image:linear-gradient(to_bottom,black,transparent_75%)]"
+        style={{ backgroundImage: "radial-gradient(rgb(15 23 42 / 0.12) 1px, transparent 1px)", backgroundSize: "14px 14px" }}
+      />
+
+      <motion.div variants={stack} initial="hidden" animate="show" className="relative">
+        <motion.div variants={item} className="relative mx-auto size-[76px]">
+          {/* Breathing halo (confirm) / one-off pulse (success) */}
           <motion.span
             aria-hidden
-            className="absolute inset-0 rounded-full bg-sage-400"
-            initial={{ scale: 1, opacity: 0.45 }}
-            animate={{ scale: 1.9, opacity: 0 }}
-            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
+            className={cn("absolute inset-0 rounded-full", t.halo)}
+            animate={reduce ? undefined : success ? { scale: [1, 1.9], opacity: [0.6, 0] } : { scale: [1, 1.22, 1], opacity: [0.55, 0.15, 0.55] }}
+            transition={success ? { duration: 0.9, ease: EASE, delay: 0.2 } : { duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
           />
+          <motion.span
+            initial={{ scale: success ? 0.4 : 0.7, rotate: success ? -25 : -8, opacity: 0 }}
+            animate={{ scale: 1, rotate: 0, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 300, damping: 16, delay: 0.08 }}
+            className={cn("absolute inset-[6px] flex items-center justify-center rounded-full ring-[5px] ring-white [&_svg]:size-7", t.tile)}
+          >
+            {icon}
+          </motion.span>
+          {success && <Burst />}
+        </motion.div>
+
+        {eyebrow && (
+          <motion.p variants={item} className="mt-5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10.5px] font-bold tracking-[0.14em] text-ink-500 uppercase ring-1 ring-slate-200/80 ring-inset backdrop-blur-sm">
+              <span className={cn("size-1.5 rounded-full", t.dot)} />
+              {eyebrow}
+            </span>
+          </motion.p>
         )}
-        <span className="relative">{icon}</span>
-      </motion.span>
-      {eyebrow && <p className="relative mt-4 text-[11.5px] font-bold tracking-[0.08em] text-ink-400 uppercase">{eyebrow}</p>}
-      <h2 className={cn("relative font-display text-[20px] leading-tight font-bold tracking-[-0.02em] text-ink-900", eyebrow ? "mt-1" : "mt-4")}>{title}</h2>
-      {sub && <p className="relative mx-auto mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-ink-500">{sub}</p>}
-      {chip && <span className="relative mt-3 inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1 font-mono text-[13px] font-semibold text-brand-700 shadow-sm">{chip}</span>}
+        <motion.h2 variants={item} className={cn("font-display text-[21px] leading-snug font-bold tracking-[-0.02em] text-balance text-ink-900", eyebrow ? "mt-3" : "mt-5")}>
+          {title}
+        </motion.h2>
+        {sub && (
+          <motion.p variants={item} className="mx-auto mt-2 max-w-sm text-[13.5px] leading-relaxed text-pretty text-ink-500">
+            {sub}
+          </motion.p>
+        )}
+        {chip && (
+          <motion.span variants={item} className="mt-4 inline-flex items-center rounded-lg border border-brand-100 bg-white px-3 py-1 font-mono text-[13px] font-bold text-brand-700 shadow-[0_1px_2px_rgb(16_24_40/0.05)]">
+            {chip}
+          </motion.span>
+        )}
+      </motion.div>
     </div>
   );
 }
@@ -69,9 +149,26 @@ function Hero({ tone, icon, eyebrow, title, sub, chip, animate }: { tone: Tone; 
 /** Animated check — the "it's done" mark. */
 const DoneCheck = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="size-7">
-    <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: 0.25 }} />
+    <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, ease: EASE, delay: 0.3 }} />
   </svg>
 );
+
+/** Light sheen that sweeps across a button on hover. */
+const Sheen = () => (
+  <span
+    aria-hidden
+    className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/4 -skew-x-12 bg-white/30 opacity-0 transition-[left,opacity] duration-700 ease-spring group-hover:left-[115%] group-hover:opacity-100"
+  />
+);
+
+/** Cancel + action buttons, cascading in after the content. */
+function Actions({ children, single }: { children: ReactNode; single?: boolean }) {
+  return (
+    <motion.div variants={item} className={cn("grid grid-cols-1 gap-3 border-t border-slate-100 pt-5", !single && "sm:grid-cols-2")}>
+      {children}
+    </motion.div>
+  );
+}
 
 export function ConfirmDialog({
   open,
@@ -105,24 +202,41 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onClose} title={typeof title === "string" ? title : "Please confirm"} bare dismissible={!loading}>
       <Hero tone={tone} icon={icon} eyebrow="Please confirm" title={title} sub={body} />
-      <div className="space-y-3 px-6 pb-6 sm:px-8">
+      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-7 pt-1 pb-7 sm:px-10">
         {to && (
-          <p className="text-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-3 py-1 text-[12px] font-medium text-ink-600 ring-1 ring-slate-200 ring-inset">
-              Goes to <span className="font-semibold text-ink-900">{to}</span>
+          <motion.p variants={item} className="flex justify-center">
+            <span className="inline-flex max-w-full items-center gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-[12.5px] text-ink-500 ring-1 ring-slate-200/80 ring-inset">
+              <Send className="size-3.5 shrink-0 text-brand-600" />
+              <span className="shrink-0">Goes to</span>
+              <span className="min-w-0 truncate font-semibold text-ink-900">{to}</span>
             </span>
-          </p>
+          </motion.p>
         )}
         <Facts facts={facts} />
-        <div className="grid grid-cols-1 gap-2.5 pt-2 sm:grid-cols-2">
-          <Button variant="secondary" size="lg" leftIcon={<ArrowLeft />} onClick={onClose} disabled={loading} className="w-full justify-center">
+        <Actions>
+          <Button
+            variant="secondary"
+            size="lg"
+            leftIcon={<ArrowLeft className="transition-transform duration-200 group-hover:-translate-x-0.5" />}
+            onClick={onClose}
+            disabled={loading}
+            className="group w-full justify-center"
+          >
             Cancel
           </Button>
-          <Button variant={TONE[tone].button} size="lg" leftIcon={<Check />} onClick={onYes} loading={loading} className="w-full justify-center">
-            {yesLabel}
+          <Button
+            variant={TONE[tone].button}
+            size="lg"
+            leftIcon={<Check className="transition-transform duration-200 group-hover:scale-110" />}
+            onClick={onYes}
+            loading={loading}
+            className="group relative w-full justify-center overflow-hidden"
+          >
+            <Sheen />
+            <span className="relative">{yesLabel}</span>
           </Button>
-        </div>
-      </div>
+        </Actions>
+      </motion.div>
     </Modal>
   );
 }
@@ -151,18 +265,19 @@ export function SuccessDialog({
 }) {
   return (
     <Modal open={open} onClose={onClose} title={typeof title === "string" ? title : "Done"} bare>
-      <Hero tone="success" icon={<DoneCheck />} title={title} sub={body} chip={chip} animate />
-      <div className="space-y-3 px-6 pb-6 sm:px-8">
+      <Hero tone="success" icon={<DoneCheck />} title={title} sub={body} chip={chip} success />
+      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-7 pt-1 pb-7 sm:px-10">
         <Facts facts={facts} />
-        {children}
-        <div className={cn("grid grid-cols-1 gap-2.5 pt-2", actions ? "sm:grid-cols-2" : "")}>
+        {children && <motion.div variants={item}>{children}</motion.div>}
+        <Actions single={!actions}>
           {actions ?? (
-            <Button size="lg" onClick={onClose} className="w-full justify-center">
-              Done
+            <Button size="lg" onClick={onClose} className="group relative w-full justify-center overflow-hidden">
+              <Sheen />
+              <span className="relative">Done</span>
             </Button>
           )}
-        </div>
-      </div>
+        </Actions>
+      </motion.div>
     </Modal>
   );
 }

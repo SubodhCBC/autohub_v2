@@ -76,6 +76,8 @@ export function RaiseExceptionModal({
 
   function submit() {
     setTried(true);
+    // Every exception names the Create order field(s) it's about.
+    if (!fields.length) return;
     if (onRaise) {
       if (!reason.trim()) return;
       if (onRaise({ reason: reason.trim(), ownerRole: owner, fields })) close();
@@ -112,7 +114,7 @@ export function RaiseExceptionModal({
           <Button variant="secondary" onClick={close}>
             Cancel
           </Button>
-          <Button variant="danger" leftIcon={<TriangleAlert />} onClick={submit} disabled={!reason.trim() || (!onRaise && !target)}>
+          <Button variant="danger" leftIcon={<TriangleAlert />} onClick={submit} disabled={!reason.trim() || !fields.length || (!onRaise && !target)}>
             Raise exception
           </Button>
         </>
@@ -146,7 +148,7 @@ export function RaiseExceptionModal({
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-3">
             <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-800">
-              <ListChecks className="size-4 text-ink-400" /> Related order fields <span className="font-normal text-ink-400">(optional)</span>
+              <ListChecks className="size-4 text-ink-400" /> Related order fields <span className="text-brand-600">*</span>
             </p>
             {fields.length > 0 && (
               <button type="button" onClick={() => setFields([])} className="rounded-md px-1.5 text-[12px] font-medium text-ink-500 hover:text-ink-900">

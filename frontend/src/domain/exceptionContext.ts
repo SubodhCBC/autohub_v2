@@ -127,6 +127,31 @@ export function stampExceptions(db: Database): boolean {
   return changed;
 }
 
+/**
+ * Older sample exceptions that weren't about a Create order field, restated on the field they concern
+ * (same owner, stage and blocking). Used by the seed and by the on-load upgrade, so every exception in
+ * the Exceptions table names the order field(s) it relates to.
+ */
+export const FIELD_RESTATEMENTS: Record<string, { reason: string; fields: string[] }> = {
+  "Biosecurity clearance document pending": { reason: "Document consignee name differs from the biosecurity clearance", fields: ["consignee_name"] },
+  "Remittance reference doesn't match the PO": { reason: "Buyer name on the remittance doesn't match the order", fields: ["customer_name"] },
+  "Bank reference unmatched": { reason: "Buyer email on the remittance advice doesn't match the order", fields: ["email"] },
+};
+
+/** Restate exceptions from FIELD_RESTATEMENTS in place; returns true when anything changed. */
+export function restateExceptions(db: Database): boolean {
+  let changed = false;
+  for (const e of db.exceptions) {
+    const r = FIELD_RESTATEMENTS[e.reason];
+    if (!r) continue;
+    e.reason = r.reason;
+    e.fields = r.fields;
+    e.contextManual = true;
+    changed = true;
+  }
+  return changed;
+}
+
 /* ----------------------------------------------------------- Read model */
 
 export type ExceptionField = {

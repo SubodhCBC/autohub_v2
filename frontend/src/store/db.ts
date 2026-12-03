@@ -18,7 +18,7 @@
 import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
-import { stampExceptions } from "@/domain/exceptionContext";
+import { restateExceptions, stampExceptions } from "@/domain/exceptionContext";
 import { ACTIONS, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import { runReconciliation } from "@/domain/reconciliation";
@@ -108,6 +108,8 @@ function upgrade(db: Database): boolean {
     db.audit.unshift({ id: `evt_nopart_${o.id}`, at: new Date().toISOString(), actorId: "system", actorRole: "system", orderId: o.id, action: ACTIONS.record_payment.label, detail: "Part payment removed — payments are taken in full, in one go" });
     changed = true;
   }
+  // Exceptions not tied to a Create order field are restated on the field they concern.
+  if (restateExceptions(db)) changed = true;
   // Exceptions saved before they carried their My work queue stage and related Create order fields.
   if (stampExceptions(db)) changed = true;
   // Records saved before billing, evidence and payments existed — fill them in once.

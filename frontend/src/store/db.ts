@@ -18,6 +18,7 @@
 import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
+import { stampExceptions } from "@/domain/exceptionContext";
 import { audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import { runReconciliation } from "@/domain/reconciliation";
@@ -85,6 +86,8 @@ function upgrade(db: Database): boolean {
     routeAfterPayment(db, o, "system", new Date().toISOString());
     changed = true;
   }
+  // Exceptions saved before they carried their My work queue stage and related Create order fields.
+  if (stampExceptions(db)) changed = true;
   // Records saved before billing, evidence and payments existed — fill them in once.
   if (!db.settings.backfilled) {
     backfill(db);
@@ -251,8 +254,15 @@ async function flush() {
 
 /** The one write path: apply locally now, then save to the shared server copy. */
 function apply(m: Mutation) {
-  setLocal(m(load()), false);
-  push(m);
+  // Every save also fills in exception context (stage + related fields) for any new exception,
+  // so system-raised ones carry the same synced data as hand-raised ones — locally and on the server.
+  const stamped: Mutation = (db) => {
+    const next = m(db);
+    stampExceptions(next);
+    return next;
+  };
+  setLocal(stamped(load()), false);
+  push(stamped);
 }
 
 /* ------------------------------------------------------------ Writers */
@@ -327,7 +337,7 @@ export function captureOrder(actor: Actor, input: NewOrderInput) {
  * plus the exception (reason and department). It stays at Draft in Price & PO
  * and shows on the department's Exceptions page until it's resolved.
  */
-export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex: { reason: string; ownerRole: "employee" | "finance" | "checker" }) {
+export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex: { reason: string; ownerRole: "employee" | "finance" | "checker"; fields?: string[] }) {
   assertCan(actor.role, "orders.capture");
   let id = "";
   apply((db) => {
@@ -335,7 +345,7 @@ export function captureOrderWithException(actor: Actor, input: NewOrderInput, ex
     id ||= r.id;
     return runAction(r.db, actor, "raise_exception", r.id, {
       reason: ex.reason,
-      exception: { type: "validation", severity: "high", blocking: true, ownerRole: ex.ownerRole },
+      exception: { type: "validation", severity: "high", blocking: true, ownerRole: ex.ownerRole, fields: ex.fields ?? [], stage: "create" },
     });
   });
   return id;

@@ -130,7 +130,7 @@ export function Modal({
                     size="sm"
                     variant="secondary"
                     onClick={onClose}
-                    className="absolute top-4 right-4 z-10 rounded-full hover:translate-y-0 hover:rotate-90"
+                    className="absolute top-4 right-4 z-10"
                   />
                 )}
                 <div className="scrollbar-thin flex-1 overflow-y-auto">
@@ -174,7 +174,7 @@ export function Modal({
                       size="sm"
                       variant="secondary"
                       onClick={onClose}
-                      className="self-start rounded-full hover:translate-y-0 hover:rotate-90"
+                      className="self-start"
                     />
                   )}
                 </header>

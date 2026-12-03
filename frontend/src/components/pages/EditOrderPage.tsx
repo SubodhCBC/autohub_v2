@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldGroupCard } from "@/components/domain/FieldGroupCard";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
@@ -76,13 +77,21 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
   const canMarkRisk = !order.highRisk && !canRun(db, { id: user.id, role: user.role }, "mark_high_risk", order);
   const beforePo = order.stage === "draft" || order.stage === "pricing";
   // Opened from a queue step (e.g. Clearance on hold): go back there, where Resubmit is.
-  const backHref = useSearchParams().get("back") === "queue" ? `/queue/${order.id}` : `/orders/${order.id}`;
+  // Opened from an exception's "Related order fields": go back to that exception.
+  const params = useSearchParams();
+  const back = params.get("back");
+  const exId = params.get("ex");
+  const backHref = back === "queue" ? `/queue/${order.id}` : back === "exception" && exId ? `/exceptions/${exId}` : `/orders/${order.id}`;
   const vessels = useMemo(() => [...new Set(db.orders.map((o) => o.voyage.vessel))].sort(), [db]);
   // Only the fields the user has typed in; everything else shows the live order.
   const [edits, setEdits] = useState<Record<string, string>>({});
   const values: Record<string, string> = { ...Object.fromEntries(ALL_FIELDS.map((f) => [f.key, f.get(order)])), ...edits };
   const setValue = (k: string, v: string) => setEdits((e) => ({ ...e, [k]: v }));
-  const [step, setStep] = useState(0);
+  // ?step=N opens straight at that step (e.g. Vehicle, from an exception's related fields).
+  const [step, setStep] = useState(() => {
+    const n = Number(params.get("step"));
+    return Number.isInteger(n) && n >= 0 && n < EDIT_STEPS.length ? n : 0;
+  });
   const [touched, setTouched] = useState<Set<number>>(new Set());
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -224,19 +233,50 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
 
   return (
     <>
-      <BackLink href={backHref}>{order.id}</BackLink>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Edit order</h2>
-          <p className="mt-1 truncate text-[13.5px] text-ink-500">
-            <span className="font-medium text-ink-700">{order.id}</span> · {vehicleName(order)} · {order.customer.name}
-          </p>
-          <CreatedMeta db={db} order={order} className="mt-1.5" />
+      <BackLink href={backHref}>{back === "exception" ? "Exception" : order.id}</BackLink>
+      {/* Header card: what you're editing, and whether anything has changed yet */}
+      <section className={cn(cardSurface, "mb-5")}>
+        <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-5 sm:px-6">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset shadow-[0_4px_12px_-4px_rgb(229_39_26/0.3)] [&_svg]:size-5">
+              <PencilLine />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Edit order</h2>
+                <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[12.5px] font-semibold tracking-tight text-ink-700 ring-1 ring-slate-200 ring-inset">{order.id}</span>
+              </div>
+              <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-ink-500">
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <CarFront className="size-4 shrink-0 text-ink-400" />
+                  <span className="truncate font-medium text-ink-800">{vehicleName(order)}</span>
+                </span>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Building2 className="size-4 shrink-0 text-ink-400" />
+                  <span className="truncate">{order.customer.name}</span>
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={cn(
+              "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium ring-1 ring-inset transition-colors duration-200",
+              changed.length ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-white text-ink-500 ring-slate-200 shadow-[0_1px_2px_rgb(16_24_40/0.05)]",
+            )}
+          >
+            <span className="relative flex size-2">
+              {changed.length > 0 && <span className="absolute inset-0 animate-ping rounded-full bg-amber-400/60" />}
+              <span className={cn("relative size-2 rounded-full", changed.length ? "bg-amber-500" : "bg-slate-300")} />
+            </span>
+            {changed.length ? `${changed.length} change${changed.length > 1 ? "s" : ""}${risky.length ? ` · ${risky.length} need${risky.length === 1 ? "s" : ""} approval` : ""}` : "No changes yet"}
+          </span>
         </div>
-        <span className={cn("rounded-full px-3 py-1 text-[12.5px] font-medium ring-1 ring-inset", changed.length ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-slate-50 text-ink-500 ring-slate-200")}>
-          {changed.length ? `${changed.length} change${changed.length > 1 ? "s" : ""}${risky.length ? ` · ${risky.length} need${risky.length === 1 ? "s" : ""} approval` : ""}` : "No changes yet"}
-        </span>
-      </div>
+
+        <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3 sm:px-6">
+          <CreatedMeta db={db} order={order} />
+        </div>
+      </section>
 
       <div className="space-y-5">
         {/* Stepper — the same as Create order; every step is open since the order already exists */}
@@ -311,21 +351,20 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
 
           {step < REVIEW ? (
             // The same headed groups as Create order (Buyer · Identification, Specifications, Price · Carrier, Route & dates, Documents, Note).
-            <div className="divide-y divide-slate-100">
-              {groupFields(EDIT_STEPS[step].section, EDIT_STEPS[step].fields, (f) => f.column.key).map((g) => (
-                <fieldset key={g.title} className="px-5 py-6 sm:px-7">
-                  <legend className="sr-only">{g.title}</legend>
-                  <p aria-hidden className="mb-4 text-[11.5px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</p>
-                  <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="space-y-4 bg-[#f2f4f7] px-4 py-5 sm:px-6 sm:py-6">
+              {groupFields(EDIT_STEPS[step].section, EDIT_STEPS[step].fields, (f) => f.column.key).map((g, gi) => {
+                const edited = g.fields.filter(isChanged).length;
+                return (
+                  <FieldGroupCard key={g.title} index={gi + 1} title={g.title} status={edited ? `${edited} edited` : undefined}>
                     {g.fields.map((f) => (
                       <Fragment key={f.key}>{renderField(f, step)}</Fragment>
                     ))}
-                  </div>
-                </fieldset>
-              ))}
+                  </FieldGroupCard>
+                );
+              })}
             </div>
           ) : (
-            <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
+            <div className="space-y-4 bg-[#f2f4f7] px-4 py-5 sm:px-6 sm:py-6">
               {blockedByPending && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-violet-200 bg-violet-50/70 px-4 py-3 text-[13px] text-violet-800">
                   <ShieldCheck className="mt-px size-4 shrink-0" />

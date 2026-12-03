@@ -1,5 +1,7 @@
 "use client";
 
+import { exceptionContext, STAGE_LABEL } from "@/domain/exceptionContext";
+import { FieldChips, StageChip } from "@/components/domain/ExceptionContext";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { ACTIONS } from "@/domain/workflow";
 import { useSearchParams } from "next/navigation";
@@ -19,12 +21,12 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { EXCEPTION_TYPE_LABEL, RoleBadge } from "@/components/domain/badges";
+import { RoleBadge } from "@/components/domain/badges";
 import { vehicleName, myOpenExceptions } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
-import type { Database, ExceptionType, OrderException } from "@/types/domain";
+import type { Database, ExceptionStage, OrderException } from "@/types/domain";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
 
@@ -43,7 +45,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   const live = useRecentlyChanged();
   // Teams see their own open exceptions (the sidebar badge); Admin sees every open one.
   const teamView = user.role !== "admin";
-  const [type, setType] = useState<ExceptionType | "">("");
+  /** Filter: where the exception came from (the order's stage when raised). */
+  const [from, setFrom] = useState<ExceptionStage | "">("");
   const [q, setQ] = useState("");
   const router = usePortalRouter();
 
@@ -64,14 +67,15 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
     const term = q.trim().toLowerCase();
     // Same list the sidebar badge counts: your team's open exceptions (every open one for Admin).
     return myOpenExceptions(db, user.role)
-      .filter((e) => !type || e.type === type)
+      .filter((e) => !from || exceptionContext(db, e)?.stage === from)
       .filter((e) => {
         if (!term) return true;
         const o = db.orders.find((x) => x.id === e.orderId);
-        return [e.reason, e.orderId, o?.customer.name, o?.vehicle.vin, o && vehicleName(o)].some((v) => v?.toLowerCase().includes(term));
+        const ctx = exceptionContext(db, e);
+        return [e.reason, e.orderId, o?.customer.name, o?.vehicle.vin, o && vehicleName(o), ctx && STAGE_LABEL[ctx.stage], ...(ctx?.fields.map((f) => f.label) ?? [])].some((v) => v?.toLowerCase().includes(term));
       })
       .sort((a, b) => Number(b.blocking && b.status === "open") - Number(a.blocking && a.status === "open") || b.createdAt.localeCompare(a.createdAt));
-  }, [db, type, q, user.role]);
+  }, [db, from, q, user.role]);
   const paged = usePaged(rows);
   // Nothing has ever been raised (e.g. a brand-new workspace).
   const firstRun = db.exceptions.length === 0;
@@ -120,15 +124,15 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
           <>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Select
-                aria-label="Exception type"
+                aria-label="Raised from"
                 className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-44"
-                value={type}
-                onChange={(e) => setType(e.target.value as ExceptionType | "")}
-                // Only the types in this list, so every option finds something.
+                value={from}
+                onChange={(e) => setFrom(e.target.value as ExceptionStage | "")}
+                // Only the stages in this list, so every option finds something.
                 options={[
-                  { label: "All types", value: "" },
-                  ...Object.entries(EXCEPTION_TYPE_LABEL)
-                    .filter(([value]) => mine.some((e) => e.type === value))
+                  { label: "Raised from: all", value: "" },
+                  ...(Object.entries(STAGE_LABEL) as [ExceptionStage, string][])
+                    .filter(([value]) => mine.some((e) => exceptionContext(db, e)?.stage === value))
                     .map(([value, label]) => ({ value, label })),
                 ]}
               />
@@ -148,6 +152,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
               <tr>
                 <TH>Exception</TH>
                 <TH>Order</TH>
+                <TH>Raised from</TH>
                 <TH>Owner</TH>
                 <PeopleHeads />
                 <TH align="right">Action</TH>
@@ -156,6 +161,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
             <TBody>
               {paged.items.map((e) => {
                 const o = orderOf(e.orderId);
+                const ctx = exceptionContext(db, e);
                 return (
                   // The whole row opens the exception's page: full details, the note and a confirmation.
                   <TR key={e.id} interactive highlight={live.has(e.orderId)} onClick={() => router.push(`/exceptions/${e.id}`)} className="group">
@@ -171,10 +177,12 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                         </span>
                         <div className="min-w-0">
                           <p className="font-medium text-ink-800">{e.reason}</p>
-                          <p className="text-caption mt-0.5 flex flex-wrap items-center gap-1.5">
-                            {EXCEPTION_TYPE_LABEL[e.type]}
-                            {e.blocking && e.status === "open" && <Badge variant="danger">Blocking</Badge>}
-                          </p>
+                          {e.blocking && e.status === "open" && (
+                            <p className="mt-0.5">
+                              <Badge variant="danger">Blocking</Badge>
+                            </p>
+                          )}
+                          {ctx && <FieldChips ctx={ctx} className="mt-1.5" />}
                         </div>
                       </div>
                     </TD>
@@ -183,6 +191,9 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                         {e.orderId}
                       </Link>
                       <p className="text-caption">{o ? vehicleName(o) : ""}</p>
+                    </TD>
+                    <TD>
+                      {ctx && <StageChip stage={ctx.stage} />}
                     </TD>
                     <TD>
                       <RoleBadge role={e.ownerRole} />

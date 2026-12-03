@@ -6,6 +6,7 @@
  * DB_VERSION). Only fills what is missing; never overwrites.
  */
 import type { Database, Order } from "@/types/domain";
+import { stampExceptions } from "@/domain/exceptionContext";
 
 const shift = (iso: string, hours: number) => new Date(Date.parse(iso) + hours * 3_600_000).toISOString();
 const short = (seed: string) => Math.abs([...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)).toString(36).padStart(8, "0").slice(0, 8);
@@ -26,6 +27,8 @@ export function backfill(db: Database): boolean {
       changed = true;
     }
   }
+  // Exceptions: the My work queue stage and the Create order fields each one is about.
+  if (stampExceptions(db)) changed = true;
   if (!db.notices) {
     db.notices = [];
     changed = true;

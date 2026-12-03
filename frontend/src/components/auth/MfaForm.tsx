@@ -112,7 +112,7 @@ function SetupKey({ secret }: { secret?: string }) {
                   onClick={copy}
                   aria-label="Copy setup key"
                   className={cn(
-                    "flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                    "flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
                     copied
                       ? "border-sage-200 bg-sage-50 text-sage-700"
                       : "border-line-strong bg-white text-ink-700 hover:bg-slate-50",
@@ -219,7 +219,7 @@ export function MfaForm() {
         <button
           type="button"
           onClick={backToSignIn}
-          className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50"
+          className="shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50"
         >
           Change
         </button>

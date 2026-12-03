@@ -211,7 +211,23 @@ export type OrderException = {
   resolution?: string;
   /** Evidence attached to support or resolve this exception. */
   evidenceIds?: ID[];
+  /**
+   * The Create order fields this exception is about (CREATE_FIELDS keys, e.g. "vin", "email").
+   * Chosen when raising by hand; matched from the reason for system-raised ones (see domain/exceptionContext).
+   */
+  fields?: string[];
+  /**
+   * Where the order was in the employee's "My work queue" when this was raised:
+   * "create" (at Create order), "po", "payment", "paid", "checker", "ready" or "released".
+   */
+  stage?: ExceptionStage;
+  /** Fields and stage were chosen by the person who raised it — never re-inferred. */
+  contextManual?: boolean;
+  /** Version of the inference rules that filled `fields`/`stage` (re-run when the rules improve). */
+  contextAuto?: number;
 };
+
+export type ExceptionStage = "create" | "po" | "payment" | "paid" | "checker" | "ready" | "released";
 
 /**
  * release = the checker's vehicle clearance; order_change = high-risk field edits; stock_check = is the vehicle

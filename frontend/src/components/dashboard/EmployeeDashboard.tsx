@@ -67,7 +67,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
             {waiting > 0 ? (
               <Link
                 href="/queue"
-                className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-0.5 text-[12px] font-medium text-brand-700 ring-1 ring-brand-100 ring-inset hover:bg-brand-100"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-2.5 py-0.5 text-[12px] font-medium text-brand-700 ring-1 ring-brand-100 ring-inset hover:bg-brand-100"
               >
                 <span className="relative flex size-1.5">
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />

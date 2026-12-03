@@ -3,7 +3,7 @@
 import { CountUp } from "@/components/motion/CountUp";
 import { RoleBadge } from "./badges";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Banknote, BellRing, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
+import { ArrowRight, Banknote, BellRing, Check, CheckCheck, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
 import { BillingDocModal, billingDocs } from "./BillingDocs";
 import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
@@ -178,38 +178,78 @@ export function PaymentFields({
 
 /* ---------------------------------------------------------------- Release */
 
-/** Release details and stakeholder notifications. */
+/** Release details and stakeholder notifications — two separate cards. */
 export function ReleasePanel({ db, order }: { db: Database; order: Order }) {
   const notices = (db.notices ?? []).filter((n) => n.orderId === order.id);
   const d = order.delivery;
+  const emails = notices.filter((n) => n.channel === "email").length;
   return (
-    <div>
-      <dl className="divide-y divide-slate-100">
-        <Row label="Transporter" value={d?.transporter || "—"} />
-        <Row label="Delivery address" value={d?.address || "—"} />
-        <Row label="Released" value={order.releasedAt ? dateTime(order.releasedAt) : order.stage === "released" ? "Yes" : <span className="text-ink-400">Not yet</span>} />
-      </dl>
-      <p className="text-overline mt-5 mb-1 flex items-center gap-1.5">
-        <BellRing className="size-3" /> Notifications
-      </p>
-      {notices.length === 0 ? (
-        <p className="text-caption">The team and the customer are notified at each hand-off and when the vehicle is released.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {notices.map((n) => (
-            <li key={n.id} className="flex items-start gap-2.5 py-2.5">
-              <span className="mt-0.5 text-ink-400">{n.channel === "email" ? <Mail className="size-4" strokeWidth={1.75} /> : <MessageSquare className="size-4" strokeWidth={1.75} />}</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] text-ink-700">{n.subject}</p>
-                <p className="text-caption truncate">
-                  To {n.to} · {n.channel === "email" ? "Email" : "In-app"} · {relative(n.at)}
-                </p>
-              </div>
-              <Badge variant="success">Sent</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="space-y-4">
+      {/* Release details */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-1.5 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_4px_12px_-8px_rgb(16_24_40/0.08)] sm:px-5">
+        <dl className="divide-y divide-slate-100">
+          <Row label="Transporter" value={d?.transporter || "—"} />
+          <Row label="Delivery address" value={d?.address || "—"} />
+          <Row label="Released" value={order.releasedAt ? dateTime(order.releasedAt) : order.stage === "released" ? "Yes" : <span className="text-ink-400">Not yet</span>} />
+        </dl>
+      </section>
+
+      {/* Notifications — who was told what, and how */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_4px_12px_-8px_rgb(16_24_40/0.08)]">
+        <header className="flex items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset">
+            <BellRing className="size-[18px]" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h4 className="text-[14px] font-semibold text-ink-900">Notifications</h4>
+            <p className="text-caption">
+              {notices.length ? `${notices.length} sent · ${emails} email · ${notices.length - emails} in-app` : "Sent at each hand-off and on release"}
+            </p>
+          </div>
+          {notices.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-sage-50 px-2.5 py-1 text-[11.5px] font-semibold text-sage-700 ring-1 ring-sage-200 ring-inset">
+              <CheckCheck className="size-3.5" /> All delivered
+            </span>
+          )}
+        </header>
+
+        {notices.length === 0 ? (
+          <p className="px-4 py-5 text-[13px] text-ink-500 sm:px-5">The team and the customer are notified at each hand-off and when the vehicle is released.</p>
+        ) : (
+          <ol className="divide-y divide-slate-100 px-4 py-1 sm:px-5">
+            {notices.map((n) => {
+              const email = n.channel === "email";
+              return (
+                <li key={n.id} className="flex items-start gap-3.5 py-3.5">
+                  <span
+                    className={cn(
+                      "flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+                      email ? "bg-sky-50 text-sky-600 ring-sky-100" : "bg-violet-50 text-violet-600 ring-violet-100",
+                    )}
+                  >
+                    {email ? <Mail className="size-4" /> : <MessageSquare className="size-4" />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-[13.5px] leading-snug font-medium text-ink-900">{n.subject}</p>
+                      <span className="shrink-0 text-[11.5px] text-ink-400 tabular-nums" title={dateTime(n.at)}>
+                        {relative(n.at)}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className={cn("rounded-md px-1.5 py-px text-[11px] font-semibold", email ? "bg-sky-50 text-sky-700" : "bg-violet-50 text-violet-700")}>{email ? "Email" : "In-app"}</span>
+                      <span className="min-w-0 truncate text-[12px] text-ink-500">To {n.to}</span>
+                      <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-sage-600">
+                        <Check className="size-3.5" strokeWidth={2.5} /> Sent
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
     </div>
   );
 }

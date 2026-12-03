@@ -366,7 +366,7 @@ export function runAction(
     record?: Record<string, string>;
     /** generate_invoice: payload.record also carries the documentation (document consignee and shipper). */
     /** raise_exception */
-    exception?: { type: OrderException["type"]; severity: OrderException["severity"]; blocking: boolean; ownerRole: OrderException["ownerRole"] };
+    exception?: { type: OrderException["type"]; severity: OrderException["severity"]; blocking: boolean; ownerRole: OrderException["ownerRole"]; fields?: string[]; stage?: OrderException["stage"] };
   } = {},
 ): Database {
   const draft = structuredClone(db);
@@ -640,6 +640,9 @@ export function runAction(
         status: "open",
         createdAt: now,
         raisedBy: actor.id,
+        // Related Create order fields (as chosen) and the stage — given, or left for stampExceptions to set from the order.
+        ...(ex.fields ? { fields: ex.fields, contextManual: true } : {}),
+        ...(ex.stage ? { stage: ex.stage } : {}),
       });
       order.updatedAt = now;
       notify(draft, orderId, `${ex.ownerRole[0].toUpperCase()}${ex.ownerRole.slice(1)} team`, "in_app", `New exception on ${order.id}: ${payload.reason!.trim()}`);

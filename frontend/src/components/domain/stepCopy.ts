@@ -72,7 +72,7 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
       const inv = o.invoice?.invoiceNo ?? po;
       return {
         title: full ? `Record ${moneyExact(amount)} — paid in full?` : `Record a part payment of ${moneyExact(amount)}?`,
-        body: full ? "The balance is paid in full. The order moves to Clear payment, where you verify and clear it." : "The payment is recorded against the invoice and the rest stays outstanding.",
+        body: full ? "The balance is paid in full. The order moves to Payment Completed, where you verify the funds and clear it." : "The payment is recorded against the invoice and the rest stays outstanding.",
         cta: full ? "Record payment" : "Record part payment",
         facts: [
           { label: "Invoice", value: inv },

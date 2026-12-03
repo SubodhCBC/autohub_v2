@@ -293,7 +293,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
                             setActive(0);
                             inputRef.current?.focus();
                           }}
-                          className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-[13px] text-ink-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-ink-900"
+                          className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-[13px] text-ink-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-ink-900"
                         >
                           {s}
                         </button>

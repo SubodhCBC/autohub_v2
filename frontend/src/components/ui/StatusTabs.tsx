@@ -116,7 +116,7 @@ export function StatusTabs<T extends string>({ items, value, onChange, className
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onTriggerKey}
         className={cn(
-          "group inline-flex h-9 max-w-full items-center gap-2 rounded-lg border bg-white pr-2.5 pl-3 text-[13px] text-ink-900 transition-[border-color,box-shadow]",
+          "group inline-flex h-9 max-w-full items-center gap-2 rounded-xl border bg-white pr-2.5 pl-3 text-[13px] text-ink-900 transition-[border-color,box-shadow]",
           "shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 focus-visible:border-brand-500 focus-visible:shadow-focus",
           open ? "border-brand-500 shadow-focus" : "border-slate-200",
           className,

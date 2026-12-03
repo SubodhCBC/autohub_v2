@@ -1,5 +1,6 @@
 "use client";
 
+import { ExceptionMeta } from "@/components/domain/ExceptionContext";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
@@ -51,7 +52,7 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/components/ui/Toast";
-import { ApprovalKindBadge, CheckerRequestBadge, EXCEPTION_TYPE_LABEL, PaymentBadge, SeverityBadge } from "@/components/domain/badges";
+import { ApprovalKindBadge, CheckerRequestBadge, PaymentBadge } from "@/components/domain/badges";
 import { OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
 import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tabStep, type QueueGroup } from "@/domain/queue";
@@ -95,7 +96,7 @@ const CONFIRM_TEXT: Partial<Record<ActionId, string>> = {
   validate: "The order details are confirmed. The order moves to Pricing, where you set the price breakdown.",
   generate_po: "The PO is generated from this price breakdown and sent to Finance, who raise the invoice.",
   generate_invoice: "The invoice is raised from the PO, posted to the ledger and emailed to the customer. The order moves to Awaiting payment.",
-  record_payment: "The payment is recorded against the invoice. Once the balance is paid in full, the order moves to Clear payment.",
+  record_payment: "The payment is recorded against the invoice. Once the balance is paid in full, the order moves to Payment Completed, where Finance verifies and clears it.",
   clear_payment: "The payment is cleared and the ledger is updated. The order then moves on by itself: highest-risk orders go to the Checker for release clearance, the rest are ready for release.",
   hold_payment: "The payment goes on hold. Nothing moves until Finance resumes it.",
   resume_payment: "The hold is lifted and the order goes back to where it was with Finance.",
@@ -714,8 +715,9 @@ function RequestCard({ db, order: o, wide }: { db: Database; order: Order; wide?
               {issues.map((e) => (
                 <li key={e.id} className={cn("rounded-lg border px-3 py-2", e.blocking ? "border-red-200 bg-red-50/60" : "border-amber-200 bg-amber-50/50")}>
                   <p className="text-[12.5px] font-medium text-ink-900">{e.reason}</p>
+                  <ExceptionMeta db={db} exception={e} className="mt-1.5" />
                   <p className="mt-0.5 text-[11.5px] text-ink-500">
-                    {EXCEPTION_TYPE_LABEL[e.type]} · {e.raisedBy ? `by ${userName(db, e.raisedBy)}` : "System check"} · {relative(e.createdAt)}
+                    {e.raisedBy ? `By ${userName(db, e.raisedBy)}` : "System check"} · {relative(e.createdAt)}
                     {e.blocking && <span className="font-semibold text-red-600"> · Blocking</span>}
                   </p>
                 </li>
@@ -1258,10 +1260,9 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
                 {exceptions.map((e) => (
                   <li key={e.id} className={cn("rounded-xl border p-3", e.status === "open" ? (e.blocking ? "border-red-200 bg-red-50/50" : "border-amber-200 bg-amber-50/40") : "border-slate-200 bg-slate-50/60")}>
                     <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
+                    <ExceptionMeta db={db} exception={e} className="mt-1.5" />
                     {e.resolution && <p className="text-caption mt-1">Resolved: {e.resolution}</p>}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Badge variant="neutral">{EXCEPTION_TYPE_LABEL[e.type]}</Badge>
-                      <SeverityBadge severity={e.severity} />
                       <Badge variant="neutral">Owner · {ROLE_LABELS[e.ownerRole]}</Badge>
                       {e.status === "resolved" ? <Badge variant="success">Resolved</Badge> : e.blocking && <Badge variant="danger">Blocking</Badge>}
                       {work && e.status === "open" && user.role === e.ownerRole && (
@@ -1673,7 +1674,7 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
 
   return (
     <div className="space-y-5">
-      <BackLink href={user.role === "checker" ? "/approvals" : "/orders"} className="mb-0">
+      <BackLink href={user.role === "checker" ? "/approvals" : "/orders"}>
         {user.role === "checker" ? "Approvals" : "Orders"}
       </BackLink>
 
@@ -1966,10 +1967,9 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
                 {exceptions.map((e) => (
                   <div key={e.id} className={cn("rounded-xl border px-3.5 py-3", e.status === "open" ? (e.blocking ? "border-red-200 bg-red-50/50" : "border-amber-200 bg-amber-50/40") : "border-slate-200 bg-slate-50/60")}>
                     <p className={cn("text-[13px] font-medium", e.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{e.reason}</p>
+                    <ExceptionMeta db={db} exception={e} className="mt-1.5" />
                     {e.resolution && <p className="text-caption mt-1">Resolved: {e.resolution}</p>}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Badge variant="neutral">{EXCEPTION_TYPE_LABEL[e.type]}</Badge>
-                      <SeverityBadge severity={e.severity} />
                       <Badge variant="neutral">Owner · {ROLE_LABELS[e.ownerRole]}</Badge>
                       {e.status === "resolved" ? <Badge variant="success">Resolved</Badge> : e.blocking && <Badge variant="danger">Blocking</Badge>}
                     </div>
@@ -2075,9 +2075,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       ),
     },
     { id: "release", tab: "release", icon: <Truck />, title: "Release", meta: o.releasedAt ? `Released ${date(o.releasedAt)}` : undefined, body: (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04)] sm:p-5">
-          <ReleasePanel db={db} order={o} />
-        </div>
+        <ReleasePanel db={db} order={o} />
       ) },
   ];
 
@@ -2247,8 +2245,9 @@ function AwaitingCheckerPanel({ db, order: o, blockers, onEdit }: { db: Database
               <ShieldAlert className="size-4 shrink-0 text-red-600" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-medium text-ink-900">{e.reason}</p>
+                <ExceptionMeta db={db} exception={e} className="my-1" />
                 <p className="text-[11.5px] text-ink-500">
-                  {EXCEPTION_TYPE_LABEL[e.type]} · {ROLE_LABELS[e.ownerRole]} · {relative(e.createdAt)}
+                  {ROLE_LABELS[e.ownerRole]} · {relative(e.createdAt)}
                 </p>
               </div>
               <Link href={`/exceptions/${e.id}`} className={buttonClasses("secondary", "sm")}>

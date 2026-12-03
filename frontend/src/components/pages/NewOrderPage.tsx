@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldGroupCard } from "@/components/domain/FieldGroupCard";
 import { cardSurface } from "@/lib/surfaces";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
@@ -405,17 +406,19 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
         </header>
 
         {step < REVIEW ? (
-          <div className="divide-y divide-slate-100">
-            {groupsOf(SECTIONS[step]).map((g) => (
-              <fieldset key={g.title} className="px-5 py-6 sm:px-7">
-                <legend className="sr-only">{g.title}</legend>
-                <p aria-hidden className="mb-4 text-[11.5px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</p>
-                <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">{fieldsOf(g.fields)}</div>
-              </fieldset>
-            ))}
+          // Each headed group sits in its own inner card on a soft canvas, so the step reads as clear blocks.
+          <div className="space-y-4 bg-[#f2f4f7] px-4 py-5 sm:px-6 sm:py-6">
+            {groupsOf(SECTIONS[step]).map((g, gi) => {
+              const filled = g.fields.filter((f) => v(f.key)).length;
+              return (
+                <FieldGroupCard key={g.title} index={gi + 1} title={g.title} complete={filled === g.fields.length} status={`${filled} of ${g.fields.length} filled`}>
+                  {fieldsOf(g.fields)}
+                </FieldGroupCard>
+              );
+            })}
           </div>
         ) : (
-          <div className="space-y-4 px-5 py-6 sm:px-7 sm:py-7">
+          <div className="space-y-4 bg-[#f2f4f7] px-4 py-5 sm:px-6 sm:py-6">
             {willRaise.length > 0 && (
               <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-800">
                 <TriangleAlert className="mt-px size-4 shrink-0" />
@@ -426,10 +429,10 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             )}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {SECTIONS.map((sec, i) => (
-                <div key={sec} className={cn("rounded-xl border bg-slate-50/50 p-4", sectionErrors(sec) ? "border-red-200" : "border-slate-200")}>
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900">
-                      <span className="text-ink-400 [&_svg]:size-4">{SECTION_ICON[sec]}</span>
+                <div key={sec} className={cn("rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_4px_12px_-8px_rgb(16_24_40/0.08)] transition-[border-color,box-shadow] duration-200 hover:shadow-[0_1px_2px_rgb(16_24_40/0.05),0_12px_28px_-14px_rgb(16_24_40/0.16)] sm:p-5", sectionErrors(sec) ? "border-red-200" : "border-slate-200/80 hover:border-slate-300/80")}>
+                  <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <p className="flex items-center gap-2.5 text-[13.5px] font-semibold text-ink-900">
+                      <span className="flex size-7 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset [&_svg]:size-3.5">{SECTION_ICON[sec]}</span>
                       {SECTION_LABEL[sec]}
                       {sectionErrors(sec) > 0 && <Badge variant="danger">{sectionErrors(sec)} to fix</Badge>}
                     </p>

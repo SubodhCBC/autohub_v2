@@ -3,7 +3,10 @@
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, CarFront, CircleCheck, Lock, Paperclip, ShieldAlert, ShieldCheck, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarClock, CarFront, CircleCheck, ListChecks, Route, UserRound, Users, Lock, Paperclip, ShieldAlert, ShieldCheck, TriangleAlert, Upload, X } from "lucide-react";
+import { exceptionContext } from "@/domain/exceptionContext";
+import { RelatedFields, StageChip } from "@/components/domain/ExceptionContext";
+import { can } from "@/domain/permissions";
 import { FilePickButton } from "@/components/domain/FilePickButton";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -17,7 +20,7 @@ import { Button, Field, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { EXCEPTION_TYPE_LABEL, PaymentBadge, RoleBadge, SeverityBadge, StatusBadge } from "@/components/domain/badges";
+import { PaymentBadge, RoleBadge, StatusBadge } from "@/components/domain/badges";
 import { queueFor, queueStageLabel } from "@/domain/queue";
 import { actionLabel } from "@/domain/workflow";
 import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
@@ -127,10 +130,13 @@ export function ResolveExceptionPage() {
   // Files already linked to this exception (attached when it was raised or resolved).
   const linked = (o?.evidence ?? []).filter((x) => e.evidenceIds?.includes(x.id));
   const tone = e.status === "resolved" ? "resolved" : e.blocking ? "blocking" : "open";
+  // Stage + related Create order fields, read live from the order (domain/exceptionContext).
+  const ctx = exceptionContext(db, e);
+  const canEditFields = !!o && o.stage !== "released" && can(user.role, "orders.edit");
 
   return (
     <div className="space-y-5">
-      <BackLink href="/exceptions" className="mb-0">
+      <BackLink href="/exceptions">
         Exceptions
       </BackLink>
 
@@ -151,8 +157,6 @@ export function ResolveExceptionPage() {
                 <p className="text-overline">Exception · {e.orderId}</p>
                 <h1 className="mt-1 text-[19px] leading-snug font-semibold tracking-[-0.02em] text-ink-900">{e.reason}</h1>
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  <Badge variant="neutral">{EXCEPTION_TYPE_LABEL[e.type]}</Badge>
-                  <SeverityBadge severity={e.severity} />
                   {e.status === "resolved" ? (
                     <Badge variant="success" dot>
                       Resolved
@@ -167,6 +171,7 @@ export function ResolveExceptionPage() {
                     </Badge>
                   )}
                 </div>
+
               </div>
             </div>
 
@@ -183,22 +188,27 @@ export function ResolveExceptionPage() {
                   : "Not blocking: the order keeps moving, but this needs following up."}
             </p>
 
-            <dl className="grid grid-cols-1 border-t border-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-slate-100">
-              <Fact label="Raised by">
+            {/* Who raised it, when, where it came from, and who resolves it — roomy tiles on a soft band */}
+            <dl className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-[#f6f7f9] p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+              <FactTile label="Raised by" icon={<UserRound />}>
                 <span className="flex items-center gap-2">
                   <Avatar name={raiser ? userName(db, raiser) : "System"} size="xs" />
                   <span className="truncate">{raiser ? userName(db, raiser) : "System check"}</span>
                 </span>
-                <span className="block text-[11.5px] font-normal text-ink-400">{raiser ? [raiserRole && ROLE_LABELS[raiserRole], employeeIdOf(db, raiser)].filter(Boolean).join(" · ") : "At order entry"}</span>
-              </Fact>
-              <Fact label="Raised at">
+                <FactSub>{raiser ? [raiserRole && ROLE_LABELS[raiserRole], employeeIdOf(db, raiser)].filter(Boolean).join(" · ") : "At order entry"}</FactSub>
+              </FactTile>
+              <FactTile label="Raised at" icon={<CalendarClock />}>
                 {dateTime(e.createdAt)}
-                <span className="block text-[11.5px] font-normal text-ink-400">Open for {relative(e.createdAt).replace(" ago", "")}</span>
-              </Fact>
-              <Fact label="Owner">
+                <FactSub>Open for {relative(e.createdAt).replace(" ago", "")}</FactSub>
+              </FactTile>
+              <FactTile label="Raised from" icon={<Route />}>
+                {ctx ? <StageChip stage={ctx.stage} /> : "—"}
+                <FactSub>Order stage when raised</FactSub>
+              </FactTile>
+              <FactTile label="Owner" icon={<Users />}>
                 <RoleBadge role={e.ownerRole} />
-                <span className="block text-[11.5px] font-normal text-ink-400">{user.role === e.ownerRole ? "Your team resolves it" : `${ROLE_LABELS[e.ownerRole]} resolves it`}</span>
-              </Fact>
+                <FactSub>{user.role === e.ownerRole ? "Your team resolves it" : `${ROLE_LABELS[e.ownerRole]} resolves it`}</FactSub>
+              </FactTile>
             </dl>
 
             {e.status === "resolved" && (
@@ -225,6 +235,26 @@ export function ResolveExceptionPage() {
             )}
           </section>
 
+          {/* The Create order fields it's about, with their current values */}
+          {ctx && ctx.fields.length > 0 && (
+            <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+              <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+                <span className="flex size-9 items-center justify-center rounded-xl bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset">
+                  <ListChecks className="size-[18px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[15px] font-semibold text-ink-900">Related order fields</h2>
+                  <p className="text-caption">
+                    {`${ctx.fields.length} field${ctx.fields.length > 1 ? "s" : ""} from Create order · current values from the order`}
+                  </p>
+                </div>
+              </header>
+              <div className="bg-[#f2f4f7] px-5 py-4 sm:px-6">
+                <RelatedFields ctx={ctx} editHref={canEditFields && o ? (i) => `/orders/${o.id}/edit?step=${i}&back=exception&ex=${e.id}` : undefined} />
+              </div>
+            </section>
+          )}
+
           {/* The order it sits on */}
           {o && (
             <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
@@ -247,7 +277,8 @@ export function ResolveExceptionPage() {
                   </p>
                 </div>
                 <div className="hidden shrink-0 flex-col items-end gap-1 sm:flex">
-                  <StatusBadge order={o} label={stage} />
+                  {/* The stage already shows once as "Raised from" above — repeat it here only once the order has moved on. */}
+                  {(!ctx || ctx.moved) && <StatusBadge order={o} label={stage} />}
                   <PaymentBadge status={o.paymentStatus} />
                 </div>
               </div>
@@ -277,7 +308,7 @@ export function ResolveExceptionPage() {
                         <span className="min-w-0">
                           <span className={cn("block truncate text-[13px] font-medium", x.status === "resolved" ? "text-ink-400 line-through" : "text-ink-800")}>{x.reason}</span>
                           <span className="block text-[11.5px] text-ink-400">
-                            {EXCEPTION_TYPE_LABEL[x.type]} · {x.status === "resolved" ? "Resolved" : ROLE_LABELS[x.ownerRole]} · {relative(x.createdAt)}
+                            {x.status === "resolved" ? "Resolved" : ROLE_LABELS[x.ownerRole]} · {relative(x.createdAt)}
                           </span>
                         </span>
                       </Link>
@@ -418,6 +449,23 @@ export function ResolveExceptionPage() {
       </Modal>
     </div>
   );
+}
+
+/** A fact as its own tile: icon chip + label, then a larger value and a quiet sub line. */
+function FactTile({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-200 hover:border-slate-300/80 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]">
+      <dt className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.06em] text-ink-400 uppercase">
+        <span className="flex size-6 items-center justify-center rounded-md bg-slate-50 text-ink-500 ring-1 ring-slate-200 ring-inset [&_svg]:size-3.5">{icon}</span>
+        {label}
+      </dt>
+      <dd className="mt-3 space-y-1.5 text-[14px] font-semibold text-ink-900">{children}</dd>
+    </div>
+  );
+}
+
+function FactSub({ children }: { children: ReactNode }) {
+  return <span className="block text-[12px] font-normal text-ink-400">{children}</span>;
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

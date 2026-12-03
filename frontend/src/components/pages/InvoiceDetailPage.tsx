@@ -88,7 +88,7 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
 
   return (
     <div className="space-y-5">
-      <BackLink href="/invoices" className="mb-0">
+      <BackLink href="/invoices">
         Invoices &amp; payments
       </BackLink>
 

@@ -6,9 +6,7 @@ import { Button } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { PaymentReview } from "./PaymentReview";
 import { SuccessDialog } from "./ConfirmDialogs";
-import { PaymentVerification } from "./ClearPaymentReview";
 import { vehicleName } from "@/domain/selectors";
-import { blockingExceptions } from "@/domain/workflow";
 import { moneyExact } from "@/lib/format";
 import type { Database, Order, PaymentAttachment } from "@/types/domain";
 
@@ -43,26 +41,18 @@ export function paymentToast(
       `Part payment recorded · ${moneyExact(r.amount)}`,
       `${orderId} stays in Awaiting payment · ${moneyExact(r.balance)} outstanding.`,
     ];
-  if (!r.cleared)
-    return [
-      `Payment received · ${moneyExact(r.amount)}`,
-      `${orderId} is paid in full and in Payment Completed — resolve the blocking exception to clear it.`,
-    ];
   return [
-    `Payment received & cleared · ${moneyExact(r.amount)}`,
-    r.toChecker
-      ? `Ledger updated. ${orderId} has gone to the Checker for release clearance.`
-      : `Ledger updated. ${orderId} is ready for release.`,
+    `Payment received · ${moneyExact(r.amount)}`,
+    `${orderId} is paid in full and now in Payment Completed — verify the funds and clear it there.`,
   ];
 }
 
 /**
- * Finance › Record payment (Awaiting payment) in one extra-large window — no
- * separate Clear payment step: the invoice being paid beside the amount and
- * reference and (paid in full) the bank verification, then one
- * button. Paid in full: the payment is recorded and cleared together — the
- * ledger is updated and the order moves on (highest risk → the Checker; the
- * rest → ready for release). A part payment is only recorded.
+ * Finance › Record payment (Awaiting payment): the invoice being paid beside the amount and
+ * reference, then one button. It only records the payment:
+ *  - paid in full → the order moves to Payment Completed (both Finance's and the employee's
+ *    queues count it there), where Finance verifies the funds and clears it (ClearPaymentModal);
+ *  - part payment → it stays in Awaiting payment with the balance outstanding.
  */
 export function RecordPaymentModal({
   db,
@@ -84,7 +74,6 @@ export function RecordPaymentModal({
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [attachments, setAttachments] = useState<PaymentAttachment[]>([]);
-  const [funds, setFunds] = useState(false);
   /** Recorded: the payment confirmation popup, then `onRecorded` when it closes. */
   const [done, setDone] = useState<PaymentRecorded | null>(null);
   const balance = o.invoice?.balance ?? 0;
@@ -97,7 +86,6 @@ export function RecordPaymentModal({
       setReference("");
       setNote("");
       setAttachments([]);
-      setFunds(false);
       setDone(null);
     }
   }
@@ -106,11 +94,6 @@ export function RecordPaymentModal({
   const ref = reference.trim();
   const valid = n > 0 && n <= balance + 0.005 && !!ref;
   const full = valid && n >= balance - 0.005;
-  const ready = valid && (!full || funds);
-  // A blocking Finance exception stops the clearing (the payment is still recorded).
-  const clearBlocked = blockingExceptions(db, o.id).some(
-    (e) => e.ownerRole === "finance",
-  );
 
   function record() {
     const after = Math.max(0, Math.round((balance - n) * 100) / 100);
@@ -123,26 +106,18 @@ export function RecordPaymentModal({
       })
     )
       return;
-    const paidUp = after <= 0.005;
-    const cleared =
-      paidUp &&
-      !clearBlocked &&
-      run("clear_payment", o.id, { reason: note.trim() || undefined });
+    // Recording only: paid in full → Payment Completed, where Finance verifies and clears it.
     setDone({
       amount: n,
       reference: ref,
       balance: after,
-      full: paidUp,
-      cleared,
+      full: after <= 0.005,
+      cleared: false,
       toChecker: !!o.highRisk,
     });
   }
 
-  const hint = !valid
-    ? "Enter the amount and the payment reference"
-    : full && !funds
-      ? "Verify the funds are in the bank account"
-      : null;
+  const hint = !valid ? "Enter the amount and the payment reference" : null;
 
   return (
     <>
@@ -167,13 +142,7 @@ export function RecordPaymentModal({
                   <span className="font-semibold text-ink-900 tabular-nums">
                     {moneyExact(n)}
                   </span>
-                  {full
-                    ? clearBlocked
-                      ? " — paid in full"
-                      : o.highRisk
-                        ? " — paid in full, then to the Checker"
-                        : " — paid in full, then ready for release"
-                    : " — part payment"}
+                  {full ? " — paid in full, moves to Payment Completed" : " — part payment"}
                 </>
               )}
               {hint && (
@@ -190,7 +159,7 @@ export function RecordPaymentModal({
                 size="lg"
                 variant="success"
                 leftIcon={<Banknote />}
-                disabled={!ready}
+                disabled={!valid}
                 onClick={record}
               >
                 Record payment
@@ -212,18 +181,6 @@ export function RecordPaymentModal({
           onAttachments={setAttachments}
         />
 
-        {/* Verification (paid in full): the Clear payment checks, here — no separate Clear payment step. */}
-        {full && (
-          <div className="mt-6">
-            <PaymentVerification
-              db={db}
-              order={o}
-              incoming={{ amount: n, reference: ref }}
-              fundsChecked={funds}
-              onFundsChecked={setFunds}
-            />
-          </div>
-        )}
       </Modal>
 
       {/* Payment confirmation: what was recorded and where the order is now. */}
@@ -235,9 +192,7 @@ export function RecordPaymentModal({
             ? ""
             : !done.full
               ? "Part payment recorded"
-              : done.cleared
-                ? "Payment received & cleared"
-                : "Payment received"
+              : "Payment received"
         }
         body={done ? paymentToast(o.id, done)[1] : undefined}
         chip={done?.reference}

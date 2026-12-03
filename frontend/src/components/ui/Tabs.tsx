@@ -13,13 +13,13 @@ type TabsProps<T extends string> = {
   className?: string;
 };
 
-/** Segmented pill tabs with optional counts and a sliding active indicator. */
+/** Segmented tabs with optional counts and a sliding active indicator. */
 export function Tabs<T extends string>({ items, value, onChange, className }: TabsProps<T>) {
   const layoutId = useId();
   return (
     <div
       role="tablist"
-      className={cn("scrollbar-none inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-slate-100/80 p-1", className)}
+      className={cn("scrollbar-none inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100/80 p-1", className)}
     >
       {items.map((t) => {
         const active = t.value === value;
@@ -30,14 +30,14 @@ export function Tabs<T extends string>({ items, value, onChange, className }: Ta
             aria-selected={active}
             onClick={() => onChange(t.value)}
             className={cn(
-              "relative flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors",
+              "relative flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors",
               active ? "text-ink-900" : "text-ink-500 hover:text-ink-900",
             )}
           >
             {active && (
               <motion.span
                 layoutId={layoutId}
-                className="absolute inset-0 rounded-full bg-white shadow-sm ring-1 ring-slate-900/5"
+                className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-slate-900/5"
                 transition={{ type: "spring", stiffness: 450, damping: 36 }}
               />
             )}

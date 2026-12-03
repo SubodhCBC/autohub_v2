@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { Globe, Menu, Search } from "lucide-react";
-import { cn } from "@/lib/cn";
 import { useSidebar } from "./SidebarContext";
 import { CommandSearch } from "./CommandSearch";
 import { NotificationsMenu } from "./NotificationsMenu";
@@ -62,7 +61,7 @@ export function TopBar() {
       <div className="ml-auto flex items-center gap-3">
         <LiveIndicator className="hidden sm:inline-flex" />
         <span aria-hidden className="hidden h-6 w-px bg-slate-200 sm:block" />
-        <NotificationsMenu className={cn(iconControl, "rounded-full")} />
+        <NotificationsMenu className={iconControl} />
       </div>
 
       <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />

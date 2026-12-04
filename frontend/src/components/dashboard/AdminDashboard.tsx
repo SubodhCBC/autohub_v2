@@ -102,13 +102,14 @@ function PaymentPosition({ db }: { db: Database }) {
                 )}
               >
                 <span className="h-6 w-1 shrink-0 rounded-full transition-transform duration-200" style={{ background: color, transform: isActive ? "scaleY(1.15)" : undefined }} />
-                <span className="flex flex-1 items-center gap-1.5 text-[13px] text-ink-600">
-                  <Icon className="size-4" style={{ color }} /> {label}
-                  <span className="rounded-md bg-slate-100 px-1.5 text-[11px] leading-[18px] font-semibold text-ink-500 tabular-nums" title="Orders">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-ink-600">
+                  <Icon className="size-4 shrink-0" style={{ color }} />
+                  <span className="truncate">{label}</span>
+                  <span className="shrink-0 rounded-md bg-slate-100 px-1.5 text-[11px] leading-[18px] font-semibold text-ink-500 tabular-nums" title="Orders">
                     {pay.count[key]}
                   </span>
                 </span>
-                <span className="text-[15px] font-semibold text-ink-900 tabular-nums"><CountUp value={money(pay[key])} /></span>
+                <span className="shrink-0 text-[15px] font-semibold text-ink-900 tabular-nums"><CountUp value={money(pay[key])} /></span>
               </li>
             );
           })}

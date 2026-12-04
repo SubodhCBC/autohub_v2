@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Globe, Menu, Search } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import { useSidebar } from "./SidebarContext";
 import { CommandSearch } from "./CommandSearch";
 import { NotificationsMenu } from "./NotificationsMenu";
@@ -32,7 +32,11 @@ export function TopBar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center gap-3 border-b border-slate-200/70 bg-white/75 px-4 shadow-[0_8px_24px_-20px_rgb(11_22_40/0.35)] backdrop-blur-xl backdrop-saturate-150 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center gap-3 border-b border-slate-200/90 bg-white/80 px-4 shadow-[0_10px_26px_-18px_rgb(11_22_40/0.28),inset_0_1px_0_rgb(255_255_255/0.9)] backdrop-blur-xl backdrop-saturate-150 sm:px-6 lg:px-8">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-6 -bottom-px h-px bg-gradient-to-r from-transparent via-slate-300/90 to-transparent"
+      />
       <button
         onClick={toggleMenu}
         aria-label="Toggle navigation"

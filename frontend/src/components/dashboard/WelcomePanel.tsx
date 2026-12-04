@@ -260,8 +260,11 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
             <p className="text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">The order lifecycle</p>
             <h3 className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-ink-900">How Autohub works</h3>
           </div>
-          <div className="flex items-center gap-4">
-            <span className="hidden text-[12px] text-ink-400 sm:inline">Click any stage to inspect</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="text-[11.5px] text-ink-400 sm:text-[12px]">
+              <span className="sm:hidden">Tap any stage</span>
+              <span className="hidden sm:inline">Click any stage to inspect</span>
+            </span>
             {STEPS.some((s) => s.roles.includes(user.role)) ? (
               <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500">
                 <span className="size-2 rounded-full bg-brand-500" /> Your part is highlighted
@@ -322,14 +325,14 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2, ease: EASE }}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white/90 px-5 py-3.5 shadow-[0_4px_16px_-10px_rgb(16_24_40/0.12)] backdrop-blur-sm"
+                className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white/90 px-4 py-3.5 shadow-[0_4px_16px_-10px_rgb(16_24_40/0.12)] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-3.5">
                   <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset [&_svg]:size-4", activeStep.tone)}>
                     {activeStep.icon}
                   </span>
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-semibold text-ink-900">
                       <span>Stage {selectedStage + 1}: {activeStep.title}</span>
                       {activeStep.roles.includes(user.role) && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset">
@@ -337,10 +340,10 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
                         </span>
                       )}
                     </p>
-                    <p className="mt-0.5 text-[12.5px] text-ink-500">{activeStep.body}</p>
+                    <p className="mt-0.5 text-[12.5px] leading-snug text-ink-500">{activeStep.body}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 text-[12px] font-medium text-ink-500">
+                <div className="flex shrink-0 items-center gap-2 pl-12 text-[12px] font-medium text-ink-500 sm:pl-0">
                   <span>Handled by</span>
                   <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-ink-700">
                     {activeStep.roles.map((r) => ROLE_LABELS[r]).join(" & ")}
@@ -381,7 +384,7 @@ function StageNode({
         aria-pressed={selected}
         className={cn(
           "group flex cursor-pointer focus-visible:outline-none",
-          vertical ? "items-start gap-4 text-left" : "flex-col items-center text-center",
+          vertical ? "w-full items-start gap-4 text-left" : "flex-col items-center text-center",
         )}
       >
         <motion.span

@@ -564,7 +564,8 @@ function SidebarBody({
       </nav>
 
       {/* Footer panel — matches the head so the menu sits framed between them */}
-      <div className="relative z-10 border-t border-white/[0.06] bg-[#0a1528]/60 p-3 backdrop-blur-sm">
+      <div className="relative z-10 border-t border-white/[0.07] bg-[#08111f]/85 p-3 shadow-[0_-10px_22px_-14px_rgb(0_0_0/0.9)] backdrop-blur-sm">
+        <span aria-hidden className="pointer-events-none absolute inset-x-5 -top-px h-px bg-gradient-to-r from-transparent via-white/[0.14] to-transparent" />
         {!collapsed && (
           <div className="mb-2.5 flex items-center gap-2 px-2 text-[11.5px] text-[#5d6f92] [@media(max-height:760px)]:hidden">
             <ShieldCheck className="size-3.5 text-brand-400/80" />

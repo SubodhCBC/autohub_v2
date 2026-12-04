@@ -225,7 +225,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[9vh]" onKeyDown={onKeyDown}>
+        <div className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[4vh] sm:px-4 sm:pt-[9vh]" onKeyDown={onKeyDown}>
           <motion.div
             className="absolute inset-0 bg-ink-900/30 backdrop-blur-[6px]"
             initial={{ opacity: 0 }}
@@ -274,7 +274,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
             </div>
 
             {/* Body */}
-            <div ref={listRef} id="search-results" className="scrollbar-thin max-h-[56vh] overflow-y-auto">
+            <div ref={listRef} id="search-results" className="scrollbar-thin max-h-[68vh] overflow-y-auto sm:max-h-[56vh]">
               {results.length === 0 && !q.trim() ? (
                 <div className="space-y-6 px-5 py-5">
                   <div>

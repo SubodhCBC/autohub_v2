@@ -1,8 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, BadgeCheck, CarFront, ClipboardList, Inbox, Lock, ReceiptText, ScrollText, ShieldCheck, Truck, UserPlus, Users, Wallet } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, BadgeCheck, CarFront, ClipboardList, Inbox, Lock, ReceiptText, ScrollText, ShieldCheck, Sparkles, Truck, UserPlus, Users, Wallet } from "lucide-react";
+import { EASE } from "@/lib/motion";
 import Link from "@/components/layout/PortalLink";
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { SampleDataButton } from "@/components/layout/DatasetSwitch";
@@ -132,38 +133,42 @@ const STEPS: { stage: string; title: string; body: string; short: string; bar: s
 ];
 
 /** Day-one first steps, per role — what to do to get going. */
-const FIRST_STEPS: Record<Role, { title: string; text: string }[]> = {
+const FIRST_STEPS: Record<Role, { title: string; text: string; href?: string }[]> = {
   admin: [
-    { title: "Invite your team", text: "Add Employees, Finance and Checkers by email." },
-    { title: "Check roles and access", text: "Each role sees only its own work and audit trail." },
+    { title: "Invite your team", text: "Add Employees, Finance and Checkers by email.", href: "/users" },
+    { title: "Check roles and access", text: "Each role sees only its own work and audit trail.", href: "/audit" },
     { title: "Explore with sample data", text: "Load a full set of orders to see every stage." },
   ],
   employee: [
-    { title: "Create your first order", text: "Buyer, vehicle and shipping — one by one or by CSV." },
-    { title: "Price it and generate the PO", text: "The PO goes straight to Finance." },
-    { title: "Release the vehicle", text: "Once Finance has cleared the payment." },
+    { title: "Create your first order", text: "Buyer, vehicle and shipping — one by one or by CSV.", href: "/orders/new" },
+    { title: "Price it and generate the PO", text: "The PO goes straight to Finance.", href: "/queue?group=po" },
+    { title: "Release the vehicle", text: "Once Finance has cleared the payment.", href: "/queue?group=ready" },
   ],
   finance: [
-    { title: "Generate the invoice", text: "Raised from the employee's PO and emailed to the buyer." },
-    { title: "Record the payment in full", text: "The order moves to Payment Completed." },
-    { title: "Clear it", text: "The ledger updates and the order moves on by itself." },
+    { title: "Generate the invoice", text: "Raised from the employee's PO and emailed to the buyer.", href: "/queue?group=invoice" },
+    { title: "Record the payment in full", text: "The order moves to Payment Completed.", href: "/queue?group=payment" },
+    { title: "Clear it", text: "The ledger updates and the order moves on by itself.", href: "/queue?group=clear" },
   ],
   checker: [
-    { title: "Risk-check highest-risk orders", text: "Approve before the PO is generated." },
-    { title: "Give release clearance", text: "For highest-risk orders once payment clears." },
-    { title: "Raise an exception if needed", text: "It goes back to the employee to fix." },
+    { title: "Risk-check highest-risk orders", text: "Approve before the PO is generated.", href: "/approvals?group=pending" },
+    { title: "Give release clearance", text: "For highest-risk orders once payment clears.", href: "/approvals?group=pending" },
+    { title: "Raise an exception if needed", text: "It goes back to the employee to fix.", href: "/exceptions" },
   ],
 };
 
 /**
  * Day-one dashboard (no orders yet), the same for every portal: a split welcome hero — greeting,
  * the role's first actions and a "Your first steps" checklist — then "How Autohub works", the shared
- * lifecycle as step cards with the viewer's own stages highlighted.
+ * lifecycle as interactive step nodes with the viewer's own stages highlighted.
  */
 export function WelcomePanel({ user }: { user: SessionUser }) {
   const hero = heroFor(user.role);
   const firstName = user.name.split(" ")[0];
   const steps = FIRST_STEPS[user.role] ?? FIRST_STEPS.admin;
+  const reduce = useReducedMotion();
+  const defaultStage = Math.max(0, STEPS.findIndex((s) => s.roles.includes(user.role)));
+  const [selectedStage, setSelectedStage] = useState(defaultStage);
+  const activeStep = STEPS[selectedStage] ?? STEPS[0];
 
   return (
     <div className="space-y-5">
@@ -171,7 +176,11 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
       <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <div className="relative px-6 py-8 sm:px-9 sm:py-10">
-            {/* Fine dot texture, fading out */}
+            {/* Soft ambient glow + fine dot texture */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -top-20 -left-16 size-72 rounded-full bg-brand-500/[0.06] blur-3xl"
+            />
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0 opacity-40 [mask-image:radial-gradient(70%_80%_at_0%_0%,black,transparent)]"
@@ -207,15 +216,38 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
             <p className="relative text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">Getting started</p>
             <p className="relative mt-1 text-[16px] font-semibold tracking-[-0.01em] text-ink-900">Your first steps</p>
             <ol className="relative mt-5 space-y-3">
-              {steps.map((s, i) => (
-                <li key={s.title} className="flex items-start gap-3.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] duration-200 hover:border-slate-300 hover:shadow-[0_6px_16px_-10px_rgb(16_24_40/0.18)]">
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white text-[12px] font-bold text-ink-600 ring-1 ring-slate-300 ring-inset tabular-nums">{i + 1}</span>
-                  <div className="min-w-0">
-                    <p className="text-[13.5px] font-semibold text-ink-900">{s.title}</p>
-                    <p className="text-[12.5px] leading-snug text-ink-500">{s.text}</p>
-                  </div>
-                </li>
-              ))}
+              {steps.map((s, i) => {
+                const cardClass =
+                  "group flex items-center gap-3.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_8px_20px_-10px_rgb(16_24_40/0.18)]";
+                const inner = (
+                  <>
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-50 text-[12px] font-bold text-ink-700 ring-1 ring-slate-200 ring-inset tabular-nums transition-colors group-hover:bg-brand-50 group-hover:text-brand-600 group-hover:ring-brand-200">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">{s.title}</p>
+                      <p className="text-[12.5px] leading-snug text-ink-500">{s.text}</p>
+                    </div>
+                    {s.href && <ArrowRight className="size-4 shrink-0 text-ink-300 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-brand-600" />}
+                  </>
+                );
+                return (
+                  <motion.li
+                    key={s.title}
+                    initial={reduce ? false : { opacity: 0, x: 10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.35, delay: 0.08 + i * 0.08, ease: EASE }}
+                  >
+                    {s.href ? (
+                      <Link href={s.href} className={cardClass}>
+                        {inner}
+                      </Link>
+                    ) : (
+                      <div className={cardClass}>{inner}</div>
+                    )}
+                  </motion.li>
+                );
+              })}
             </ol>
           </div>
         </div>
@@ -228,15 +260,18 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
             <p className="text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">The order lifecycle</p>
             <h3 className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-ink-900">How Autohub works</h3>
           </div>
-          {STEPS.some((s) => s.roles.includes(user.role)) ? (
-            <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500">
-              <span className="size-2 rounded-full bg-brand-500" /> Your part is highlighted
-            </span>
-          ) : (
-            <span className="text-[12px] text-ink-500">Every stage is visible to you, read only</span>
-          )}
+          <div className="flex items-center gap-4">
+            <span className="hidden text-[12px] text-ink-400 sm:inline">Click any stage to inspect</span>
+            {STEPS.some((s) => s.roles.includes(user.role)) ? (
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500">
+                <span className="size-2 rounded-full bg-brand-500" /> Your part is highlighted
+              </span>
+            ) : (
+              <span className="text-[12px] text-ink-500">Every stage is visible to you, read only</span>
+            )}
+          </div>
         </header>
-        <div className="relative overflow-hidden px-6 pt-10 pb-12 sm:px-9">
+        <div className="relative overflow-hidden px-6 pt-10 pb-8 sm:px-9">
           <BrandTexture />
           {/* Soft layered waves along the bottom of the section */}
           <svg aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-28 w-full" viewBox="0 0 1200 120" preserveAspectRatio="none">
@@ -249,7 +284,15 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
             <LifecycleWave />
             <ol className="relative grid grid-cols-4">
               {STEPS.map((s, i) => (
-                <StageNode key={s.stage} step={s} index={i} mine={s.roles.includes(user.role)} role={user.role} />
+                <StageNode
+                  key={s.stage}
+                  step={s}
+                  index={i}
+                  mine={s.roles.includes(user.role)}
+                  selected={selectedStage === i}
+                  onSelect={() => setSelectedStage(i)}
+                  role={user.role}
+                />
               ))}
             </ol>
           </div>
@@ -257,9 +300,55 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
           {/* Narrow screens: the same stages down a rail */}
           <ol className="relative space-y-6 before:absolute before:top-6 before:bottom-6 before:left-6 before:w-1 before:rounded-full before:bg-slate-200 lg:hidden">
             {STEPS.map((s, i) => (
-              <StageNode key={s.stage} step={s} index={i} mine={s.roles.includes(user.role)} role={user.role} vertical />
+              <StageNode
+                key={s.stage}
+                step={s}
+                index={i}
+                mine={s.roles.includes(user.role)}
+                selected={selectedStage === i}
+                onSelect={() => setSelectedStage(i)}
+                role={user.role}
+                vertical
+              />
             ))}
           </ol>
+
+          {/* Interactive stage detail strip */}
+          <div className="relative mt-8">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeStep.stage}
+                initial={reduce ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: EASE }}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white/90 px-5 py-3.5 shadow-[0_4px_16px_-10px_rgb(16_24_40/0.12)] backdrop-blur-sm"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                  <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset [&_svg]:size-4", activeStep.tone)}>
+                    {activeStep.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-900">
+                      <span>Stage {selectedStage + 1}: {activeStep.title}</span>
+                      {activeStep.roles.includes(user.role) && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset">
+                          <Sparkles className="size-3" /> Your part
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-500">{activeStep.body}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 text-[12px] font-medium text-ink-500">
+                  <span>Handled by</span>
+                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-ink-700">
+                    {activeStep.roles.map((r) => ROLE_LABELS[r]).join(" & ")}
+                  </span>
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
       </section>
     </div>
@@ -267,41 +356,73 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
 }
 
 /** One stage on the lifecycle track: a node with the stage icon and number, then a short label. */
-function StageNode({ step: s, index: i, mine, role, vertical }: { step: (typeof STEPS)[number]; index: number; mine: boolean; role: Role; vertical?: boolean }) {
+function StageNode({
+  step: s,
+  index: i,
+  mine,
+  selected,
+  onSelect,
+  role,
+  vertical,
+}: {
+  step: (typeof STEPS)[number];
+  index: number;
+  mine: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  role: Role;
+  vertical?: boolean;
+}) {
   return (
     <li className={cn("relative", vertical ? "flex items-start gap-4" : "flex flex-col items-center text-center")}>
-      <motion.span
-        initial={{ scale: 0.6, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 320, damping: 20, delay: 0.1 + i * 0.35 }}
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
         className={cn(
-          "relative z-10 flex size-12 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_4px_14px_-6px_rgb(16_24_40/0.25)] ring-4",
-          mine ? "ring-brand-100" : "ring-white",
+          "group flex cursor-pointer focus-visible:outline-none",
+          vertical ? "items-start gap-4 text-left" : "flex-col items-center text-center",
         )}
       >
-        <span className={cn("flex size-9 items-center justify-center rounded-full ring-1 ring-inset [&_svg]:size-[17px]", s.tone)}>{s.icon}</span>
-        <span className={cn("absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white tabular-nums", s.dot)}>{i + 1}</span>
-      </motion.span>
-
-      <div className={cn("min-w-0", vertical ? "pt-1" : "mt-4")}>
-        <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">{s.stage}</p>
-        <p className="mt-0.5 text-[14px] font-semibold tracking-[-0.01em] text-ink-900">{s.title}</p>
-        <p className="mt-0.5 text-[12px] text-ink-400">{s.short}</p>
-        <p className={cn("mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1", !vertical && "justify-center")}>
-          {s.roles.map((r) =>
-            r === role ? (
-              <span key={r} className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset">
-                Your part
-              </span>
-            ) : (
-              <span key={r} className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-ink-500">
-                <span className="size-1.5 rounded-full bg-slate-300" />
-                {ROLE_LABELS[r]}
-              </span>
-            ),
+        <motion.span
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: selected ? 1.08 : 1, opacity: 1 }}
+          whileHover={{ scale: 1.1 }}
+          whileTap={{ scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 360, damping: 22, delay: 0.08 + i * 0.12 }}
+          className={cn(
+            "relative z-10 flex size-12 shrink-0 items-center justify-center rounded-full bg-white transition-shadow duration-200 ring-4",
+            selected
+              ? "shadow-[0_10px_24px_-8px_rgb(229_39_26/0.35)] ring-brand-200"
+              : mine
+                ? "shadow-[0_4px_14px_-6px_rgb(16_24_40/0.25)] ring-brand-100"
+                : "shadow-[0_4px_14px_-6px_rgb(16_24_40/0.25)] ring-white",
           )}
-        </p>
-      </div>
+        >
+          <span className={cn("flex size-9 items-center justify-center rounded-full ring-1 ring-inset [&_svg]:size-[17px]", s.tone)}>{s.icon}</span>
+          <span className={cn("absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white tabular-nums", s.dot)}>{i + 1}</span>
+        </motion.span>
+
+        <div className={cn("min-w-0", vertical ? "pt-1" : "mt-4")}>
+          <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">{s.stage}</p>
+          <p className={cn("mt-0.5 text-[14px] font-semibold tracking-[-0.01em] transition-colors", selected ? "text-brand-700" : "text-ink-900 group-hover:text-brand-600")}>{s.title}</p>
+          <p className="mt-0.5 text-[12px] text-ink-400">{s.short}</p>
+          <p className={cn("mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1", !vertical && "justify-center")}>
+            {s.roles.map((r) =>
+              r === role ? (
+                <span key={r} className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset">
+                  Your part
+                </span>
+              ) : (
+                <span key={r} className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-ink-500">
+                  <span className="size-1.5 rounded-full bg-slate-300" />
+                  {ROLE_LABELS[r]}
+                </span>
+              ),
+            )}
+          </p>
+        </div>
+      </button>
     </li>
   );
 }

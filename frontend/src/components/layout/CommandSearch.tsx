@@ -11,9 +11,12 @@ import {
   CarFront,
   ClipboardList,
   CornerDownLeft,
+  FilePlus2,
+  FileSpreadsheet,
   LayoutGrid,
   ReceiptText,
   Search,
+  Sparkles,
   TrendingUp,
   TriangleAlert,
   UserRound,
@@ -82,6 +85,19 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
 
   const role = user?.role;
   const scopes = SCOPES.filter((s) => !s.permission || can(role, s.permission));
+
+  const quickActions = useMemo(() => {
+    if (!role) return [];
+    const actions: { id: string; label: string; hint: string; icon: LucideIcon; href: string; permission?: Permission }[] = [
+      { id: "qa-new", label: "Create new order", hint: "Manual entry", icon: FilePlus2, href: "/orders/new", permission: "orders.capture" },
+      { id: "qa-import", label: "Import CSV orders", hint: "Bulk upload", icon: FileSpreadsheet, href: "/orders/import", permission: "orders.import" },
+      { id: "qa-queue", label: "Open my work queue", hint: "Actionable items", icon: ClipboardList, href: "/queue", permission: "queue.view" },
+      { id: "qa-approvals", label: "Pending approvals", hint: "Checker sign-off", icon: Sparkles, href: "/approvals?group=pending", permission: "approvals.view" },
+      { id: "qa-invoices", label: "Invoices & payments", hint: "Finance ledger", icon: ReceiptText, href: "/invoices", permission: "finance.view" },
+      { id: "qa-exceptions", label: "Review exceptions", hint: "Open issues", icon: TriangleAlert, href: "/exceptions", permission: "exceptions.view" },
+    ];
+    return actions.filter((a) => !a.permission || can(role, a.permission));
+  }, [role]);
 
   const suggestions = useMemo(() => {
     if (!db) return [];
@@ -276,6 +292,31 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
                         >
                           <s.icon className="size-3.5" />
                           {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-overline mb-3 flex items-center gap-1.5">
+                      <Sparkles className="size-3.5 text-brand-600" /> Quick actions
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {quickActions.map((a) => (
+                        <button
+                          key={a.id}
+                          onClick={() => {
+                            close();
+                            router.push(a.href);
+                          }}
+                          className="group flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3.5 py-2.5 text-left transition-all duration-150 hover:border-brand-200 hover:bg-brand-50/40"
+                        >
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-ink-600 ring-1 ring-slate-200/80 transition-colors group-hover:text-brand-600 group-hover:ring-brand-200">
+                            <a.icon className="size-4" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-semibold text-ink-900 group-hover:text-brand-700">{a.label}</span>
+                            <span className="block truncate text-[11.5px] text-ink-400">{a.hint}</span>
+                          </span>
                         </button>
                       ))}
                     </div>

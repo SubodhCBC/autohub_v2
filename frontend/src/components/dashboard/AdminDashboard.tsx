@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { CountUp, maybeCountUp } from "@/components/motion/CountUp";
 import { chartTransition } from "@/lib/motion";
@@ -50,6 +51,7 @@ const PAY = [
 
 /** Invoiced orders split by payment state — the same names and counts as the queues and Invoices & payments. */
 function PaymentPosition({ db }: { db: Database }) {
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const pos = paymentPosition(db);
   // No separate "on hold" row: a held balance is still owed, so it counts as awaiting payment here.
   const pay = {
@@ -57,6 +59,12 @@ function PaymentPosition({ db }: { db: Database }) {
     awaiting: pos.awaiting + pos.held,
     count: { ...pos.count, awaiting: pos.count.awaiting + pos.count.held },
   };
+  const activeSlice = activeKey ? PAY.find((p) => p.key === activeKey) : undefined;
+  const centerPct = activeSlice
+    ? Math.round((pay[activeSlice.key] / Math.max(1, pay.total)) * 100)
+    : pay.clearedPct;
+  const centerLabel = activeSlice ? `${pay.count[activeSlice.key]} orders` : "cleared";
+
   return (
     <section className={cn(cardSurface, "flex flex-col")}>
       <CardTitle
@@ -74,23 +82,36 @@ function PaymentPosition({ db }: { db: Database }) {
           thickness={13}
           ariaLabel={`Payment position: ${pay.clearedPct}% cleared`}
           slices={PAY.map((p) => ({ key: p.key, value: pay[p.key], color: p.color }))}
+          activeKey={activeKey}
+          onHover={setActiveKey}
         >
-          <span className="text-[20px] leading-none font-semibold tracking-tight text-ink-900 tabular-nums"><CountUp value={`${pay.clearedPct}%`} /></span>
-          <span className="text-caption mt-1">cleared</span>
+          <span className="text-[20px] leading-none font-semibold tracking-tight text-ink-900 tabular-nums"><CountUp value={`${centerPct}%`} /></span>
+          <span className="text-caption mt-1 max-w-[72px] truncate">{centerLabel}</span>
         </Donut>
         <ul className="w-full min-w-0 flex-1 divide-y divide-line">
-          {PAY.map(({ key, label, color, icon: Icon }) => (
-            <li key={key} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
-              <span className="h-6 w-1 shrink-0 rounded-full" style={{ background: color }} />
-              <span className="flex flex-1 items-center gap-1.5 text-[13px] text-ink-600">
-                <Icon className="size-4" style={{ color }} /> {label}
-                <span className="rounded-md bg-slate-100 px-1.5 text-[11px] leading-[18px] font-semibold text-ink-500 tabular-nums" title="Orders">
-                  {pay.count[key]}
+          {PAY.map(({ key, label, color, icon: Icon }) => {
+            const isActive = activeKey === key;
+            return (
+              <li
+                key={key}
+                onMouseEnter={() => setActiveKey(key)}
+                onMouseLeave={() => setActiveKey(null)}
+                className={cn(
+                  "flex cursor-default items-center gap-3 rounded-lg px-2 py-2 transition-colors first:pt-2 last:pb-2",
+                  isActive && "bg-slate-50",
+                )}
+              >
+                <span className="h-6 w-1 shrink-0 rounded-full transition-transform duration-200" style={{ background: color, transform: isActive ? "scaleY(1.15)" : undefined }} />
+                <span className="flex flex-1 items-center gap-1.5 text-[13px] text-ink-600">
+                  <Icon className="size-4" style={{ color }} /> {label}
+                  <span className="rounded-md bg-slate-100 px-1.5 text-[11px] leading-[18px] font-semibold text-ink-500 tabular-nums" title="Orders">
+                    {pay.count[key]}
+                  </span>
                 </span>
-              </span>
-              <span className="text-[15px] font-semibold text-ink-900 tabular-nums"><CountUp value={money(pay[key])} /></span>
-            </li>
-          ))}
+                <span className="text-[15px] font-semibold text-ink-900 tabular-nums"><CountUp value={money(pay[key])} /></span>
+              </li>
+            );
+          })}
         </ul>
       </div>
       <div className="mt-auto border-t border-line px-5 py-3">

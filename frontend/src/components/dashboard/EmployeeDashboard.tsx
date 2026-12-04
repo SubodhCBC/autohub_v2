@@ -1,6 +1,8 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { EASE } from "@/lib/motion";
 import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Inbox, PackageCheck, Sparkles, TriangleAlert, Truck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
@@ -50,6 +52,8 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
   ].sort((a, b) => a.at.localeCompare(b.at));
   const focus = alerts.slice(0, 7);
   const alertCount = alerts.length;
+  const agingCount = alerts.filter((a) => now - Date.parse(a.at) > 86_400_000).length;
+  const blockingCount = exceptions.filter((e) => e.blocking).length;
   const team = db.audit.slice(0, 6);
 
   /** The stage an order is at — the same names as Orders by stage. */
@@ -80,6 +84,24 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
               <span className="inline-flex items-center gap-1.5 text-[12px] text-sage-700">
                 <Sparkles className="size-3.5" /> All caught up
               </span>
+            )}
+            {agingCount > 0 && (
+              <Link
+                href="/queue"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-800 ring-1 ring-amber-200/80 ring-inset hover:bg-amber-100/80"
+              >
+                <Clock className="size-3 text-amber-600" />
+                {agingCount} waiting &gt; 24h
+              </Link>
+            )}
+            {blockingCount > 0 && (
+              <Link
+                href="/exceptions"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-2.5 py-0.5 text-[12px] font-medium text-red-700 ring-1 ring-red-200/80 ring-inset hover:bg-red-100/80"
+              >
+                <TriangleAlert className="size-3 text-red-600" />
+                {blockingCount} blocking {blockingCount === 1 ? "exception" : "exceptions"}
+              </Link>
             )}
           </div>
         </div>
@@ -129,48 +151,57 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
             </div>
           ) : (
             <ul className="divide-y divide-line">
-              {focus.map((a) => {
-                const old = now - Date.parse(a.at) > 86_400_000;
-                const isEx = a.kind === "exception";
-                return (
-                  <li key={`${a.kind}-${a.id}`}>
-                    <Link
-                      href={isEx ? "/exceptions" : `/queue/${a.id}`}
-                      className={cn("group flex items-center gap-3 px-5 py-3 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70", a.o && live.has(a.o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]")}
+              <AnimatePresence initial={false}>
+                {focus.map((a) => {
+                  const old = now - Date.parse(a.at) > 86_400_000;
+                  const isEx = a.kind === "exception";
+                  return (
+                    <motion.li
+                      key={`${a.kind}-${a.id}`}
+                      layout
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: -12, height: 0 }}
+                      transition={{ duration: 0.24, ease: EASE }}
                     >
-                      <span
-                        className={cn(
-                          "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
-                          isEx ? (a.e.blocking ? "bg-red-50 text-red-600 ring-red-100" : "bg-amber-50 text-amber-600 ring-amber-100") : "bg-brand-50 text-brand-600 ring-brand-100",
-                        )}
+                      <Link
+                        href={isEx ? "/exceptions" : `/queue/${a.id}`}
+                        className={cn("group flex items-center gap-3 px-5 py-3 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70", a.o && live.has(a.o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]")}
                       >
-                        {isEx ? <TriangleAlert className="size-[18px]" /> : <PackageCheck className="size-[18px]" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">{isEx ? a.e.reason : vehicleName(a.o)}</span>
-                        <span className="block truncate text-[12px] text-ink-500">
-                          {isEx
-                            ? `${a.e.orderId}${a.o ? ` · ${vehicleName(a.o)}` : ""} · Exception${a.e.blocking ? " · blocking" : ""}`
-                            : `${a.o.id} · ${a.o.customer.name}`}
+                        <span
+                          className={cn(
+                            "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+                            isEx ? (a.e.blocking ? "bg-red-50 text-red-600 ring-red-100" : "bg-amber-50 text-amber-600 ring-amber-100") : "bg-brand-50 text-brand-600 ring-brand-100",
+                          )}
+                        >
+                          {isEx ? <TriangleAlert className="size-[18px]" /> : <PackageCheck className="size-[18px]" />}
                         </span>
-                      </span>
-                      <span
-                        className={cn(
-                          "hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset sm:inline-flex",
-                          isEx ? (a.e.blocking ? "bg-red-50 text-red-700 ring-red-100" : "bg-amber-50 text-amber-700 ring-amber-200") : "bg-brand-50 text-brand-700 ring-brand-100",
-                        )}
-                      >
-                        {stageOf(a.o)}
-                      </span>
-                      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset", old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200")}>
-                        <Clock className="size-3" />
-                        {relative(a.at).replace(" ago", "")}
-                      </span>
-                      <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
-                    </Link>
-                  </li>
-                );
-              })}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">{isEx ? a.e.reason : vehicleName(a.o)}</span>
+                          <span className="block truncate text-[12px] text-ink-500">
+                            {isEx
+                              ? `${a.e.orderId}${a.o ? ` · ${vehicleName(a.o)}` : ""} · Exception${a.e.blocking ? " · blocking" : ""}`
+                              : `${a.o.id} · ${a.o.customer.name}`}
+                          </span>
+                        </span>
+                        <span
+                          className={cn(
+                            "hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset sm:inline-flex",
+                            isEx ? (a.e.blocking ? "bg-red-50 text-red-700 ring-red-100" : "bg-amber-50 text-amber-700 ring-amber-200") : "bg-brand-50 text-brand-700 ring-brand-100",
+                          )}
+                        >
+                          {stageOf(a.o)}
+                        </span>
+                        <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset", old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200")}>
+                          <Clock className="size-3" />
+                          {relative(a.at).replace(" ago", "")}
+                        </span>
+                        <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
+                      </Link>
+                    </motion.li>
+                  );
+                })}
+              </AnimatePresence>
             </ul>
           )}
           {alertCount > focus.length && (

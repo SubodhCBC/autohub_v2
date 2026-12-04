@@ -385,6 +385,19 @@ function NavLink({
       {collapsed && count > 0 && (
         <span className="absolute top-1.5 right-3 size-2 rounded-full bg-brand-500 shadow-[0_0_8px_rgb(244_66_52/0.8)] ring-2 ring-shell" />
       )}
+      {collapsed && (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute left-full z-50 ml-3 flex -translate-x-1 items-center gap-2 rounded-lg bg-[#08111f] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-white opacity-0 shadow-lg ring-1 ring-white/10 transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100"
+        >
+          {item.label}
+          {count > 0 && (
+            <span className="rounded bg-brand-500/25 px-1.5 text-[10.5px] font-semibold text-brand-300 tabular-nums">
+              {count}
+            </span>
+          )}
+        </span>
+      )}
     </Link>
   );
 }

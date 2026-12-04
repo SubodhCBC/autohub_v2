@@ -113,7 +113,7 @@ function AuditView({ db, role }: { db: Database; role: Role }) {
         }
         toolbar={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            {isAdmin ? (
+            {isAdmin && (
             <Select
               aria-label="Role"
               className="h-9 rounded-lg border-slate-200 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.05)] hover:border-slate-300 sm:w-44"
@@ -124,11 +124,6 @@ function AuditView({ db, role }: { db: Database; role: Role }) {
               }}
               options={ROLE_OPTIONS.filter((o) => o.value === "all" || o.value === filter || countOf(o.value) > 0).map((o) => ({ value: o.value, label: `${o.label} (${countOf(o.value)})` }))}
             />
-            ) : (
-              <span className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-50 px-3 text-[13px] text-ink-600 ring-1 ring-slate-200 ring-inset">
-                <RoleBadge role={role} />
-                <span>{ROLE_LABELS[role]} team actions</span>
-              </span>
             )}
             <Select
               aria-label="Period"

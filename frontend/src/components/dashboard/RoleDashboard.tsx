@@ -1,6 +1,8 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { EASE } from "@/lib/motion";
 import { actionLabel } from "@/domain/workflow";
 import Link from "@/components/layout/PortalLink";
 import {
@@ -113,6 +115,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
   )
     .filter(({ o }) => !seen.has(o.id) && !!seen.add(o.id))
     .slice(0, 8);
+  const agingCount = focus.filter(({ at }) => now - Date.parse(at) > 86_400_000).length;
 
   return (
     <div>
@@ -133,6 +136,15 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                   <span className="relative inline-flex size-1.5 rounded-full bg-brand-600" />
                 </span>
                 {waiting} {waiting === 1 ? "order needs" : "orders need"} you
+              </Link>
+            )}
+            {agingCount > 0 && (
+              <Link
+                href={queueHref}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-800 ring-1 ring-amber-200/80 ring-inset hover:bg-amber-100/80"
+              >
+                <Clock className="size-3 text-amber-600" />
+                {agingCount} waiting &gt; 24h
               </Link>
             )}
           </div>
@@ -181,40 +193,49 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             </div>
           ) : (
             <ul className="divide-y divide-line border-t border-line">
-              {focus.map(({ o, key, kind, at }) => {
-                const old = now - Date.parse(at) > 86_400_000;
-                return (
-                  <li key={key}>
-                    <Link
-                      href={isChecker ? `/approvals/${o.id}` : `/queue/${o.id}`}
-                      className={cn(
-                        "group flex items-center gap-3 px-5 py-2.5 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70",
-                        live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]",
-                      )}
+              <AnimatePresence initial={false}>
+                {focus.map(({ o, key, kind, at }) => {
+                  const old = now - Date.parse(at) > 86_400_000;
+                  return (
+                    <motion.li
+                      key={key}
+                      layout
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: -12, height: 0 }}
+                      transition={{ duration: 0.24, ease: EASE }}
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</span>
-                        <span className="block truncate text-[12px] text-ink-500">
-                          {o.id} · {o.customer.name}
-                        </span>
-                      </span>
-                      <span className="hidden sm:inline-flex">
-                        {kind ? <CheckerRequestBadge kind={kind} /> : <StatusBadge order={o} label={queueStageLabel(groups, o)} />}
-                      </span>
-                      <span
+                      <Link
+                        href={isChecker ? `/approvals/${o.id}` : `/queue/${o.id}`}
                         className={cn(
-                          "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset",
-                          old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200",
+                          "group flex items-center gap-3 px-5 py-2.5 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70",
+                          live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]",
                         )}
                       >
-                        <Clock className="size-3" />
-                        {relative(at).replace(" ago", "")}
-                      </span>
-                      <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
-                    </Link>
-                  </li>
-                );
-              })}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</span>
+                          <span className="block truncate text-[12px] text-ink-500">
+                            {o.id} · {o.customer.name}
+                          </span>
+                        </span>
+                        <span className="hidden sm:inline-flex">
+                          {kind ? <CheckerRequestBadge kind={kind} /> : <StatusBadge order={o} label={queueStageLabel(groups, o)} />}
+                        </span>
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ring-1 ring-inset",
+                            old ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-ink-600 ring-slate-200",
+                          )}
+                        >
+                          <Clock className="size-3" />
+                          {relative(at).replace(" ago", "")}
+                        </span>
+                        <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
+                      </Link>
+                    </motion.li>
+                  );
+                })}
+              </AnimatePresence>
             </ul>
           )}
           {waiting > focus.length && (

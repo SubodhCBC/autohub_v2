@@ -9,7 +9,8 @@ import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
 import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
 import { stepCopy } from "@/components/domain/stepCopy";
-import { chargesOnlyBreakdown } from "@/domain/pricing";
+import { BillingDocModal } from "@/components/domain/BillingDocs";
+import { chargesOnlyBreakdown, type BillingDocKind } from "@/domain/pricing";
 import { useRef, useState, type ReactNode } from "react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -2017,6 +2018,15 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
           },
         }
       : {}),
+    documents: {
+      id: "documents",
+      tab: "order" as const,
+      state: "done" as const,
+      icon: <FileText />,
+      title: "Documents",
+      meta: documentsSummaryMeta(o),
+      body: <OrderDocumentsPanel db={db} order={o} />,
+    },
     pricing: {
       id: "pricing",
       tab: "pricing" as const,
@@ -2405,10 +2415,109 @@ function GroupColumns({ groups }: { groups: { title?: string; rows: { key: strin
   );
 }
 
+/** Short summary of documents on the order for the overview accordion. */
+function documentsSummaryMeta(o: Order): string {
+  const parts: string[] = [];
+  if (o.billing?.po) parts.push("PO");
+  if (o.invoice?.invoiceNo) parts.push("Invoice");
+  const ev = o.evidence?.length ?? 0;
+  if (ev) parts.push(`${ev} vehicle ${ev === 1 ? "doc" : "docs"}`);
+  return parts.length ? parts.join(" · ") : "No documents yet";
+}
+
+/** PO, Invoices, and vehicle-related export certificate / supporting documents. */
+function OrderDocumentsPanel({ db, order: o }: { db: Database; order: Order }) {
+  const [doc, setDoc] = useState<BillingDocKind | null>(null);
+  const po = o.billing?.po;
+  const inv = o.invoice;
+  const docs = o.evidence ?? [];
+
+  return (
+    <div className="space-y-4">
+      <DetailCard icon={<ReceiptText />} title="PO & Invoices">
+        <div className="divide-y divide-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink-900">Purchase Order (PO)</p>
+              <p className="text-[12px] text-ink-500">
+                {po ? (
+                  <>
+                    <span className="font-mono font-medium text-ink-700">{po.number}</span> · Generated {date(po.generatedAt)} by {userName(db, po.generatedBy)}
+                  </>
+                ) : (
+                  "Not generated yet"
+                )}
+              </p>
+            </div>
+            {po ? (
+              <Button size="sm" variant="secondary" leftIcon={<FileText />} onClick={() => setDoc("po")}>
+                View PO
+              </Button>
+            ) : (
+              <Badge variant="neutral">Pending</Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink-900">Invoice</p>
+              <p className="text-[12px] text-ink-500">
+                {inv?.invoiceNo ? (
+                  <>
+                    <span className="font-mono font-medium text-ink-700">{inv.invoiceNo}</span>
+                    {inv.postedAt ? ` · Issued ${date(inv.postedAt)}` : ""}
+                    {inv.postedBy ? ` by ${userName(db, inv.postedBy)}` : ""}
+                  </>
+                ) : (
+                  "Not issued yet"
+                )}
+              </p>
+            </div>
+            {inv?.invoiceNo ? (
+              <Button size="sm" variant="secondary" leftIcon={<FileText />} onClick={() => setDoc("invoice")}>
+                View Invoice
+              </Button>
+            ) : (
+              <Badge variant="neutral">Pending</Badge>
+            )}
+          </div>
+        </div>
+      </DetailCard>
+
+      <DetailCard icon={<FileText />} title="Export certificate & vehicle documents" tag={<Badge variant={docs.length ? "info" : "neutral"}>{docs.length}</Badge>}>
+        {docs.length ? (
+          <ul className="divide-y divide-slate-100">
+            {docs.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
+                    <FileText className="size-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-medium text-ink-900">{d.fileName}</p>
+                    <p className="text-[11.5px] text-ink-400">
+                      {EVIDENCE_NAME[d.kind] ?? "Document"} · {d.sizeKb} KB · {userName(db, d.by)} · {date(d.at)}
+                    </p>
+                  </div>
+                </div>
+                <Badge variant={d.kind === "export_certificate" ? "info" : "neutral"}>{EVIDENCE_NAME[d.kind] ?? "Document"}</Badge>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-3 text-[13px] text-ink-400">No export certificate or vehicle documents uploaded yet.</p>
+        )}
+      </DetailCard>
+
+      <BillingDocModal db={db} order={o} kind={doc} onClose={() => setDoc(null)} />
+    </div>
+  );
+}
+
 /**
  * Checker › High Risk (raised at Price & PO, before the PO) or Release approval (raised at Payment confirmed):
- * the order up to that stage on the left; on the right, acknowledge it and decide — approve with a note and
- * documents, or raise an exception back to the employee (the request stays open until it is fixed).
+ * the order (accordion) and documents (PO, invoices, export certificate / vehicle documents) on the left;
+ * on the right, acknowledge and decide — approve with a note and documents, or raise an exception back to the employee.
  */
 function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Database; user: SessionUser; order: Order; request: Approval; run: Run }) {
   const kind = a.kind as "inspection" | "release";
@@ -2434,7 +2543,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
 
   function approve() {
     if (!ack) {
-      toast.error("Acknowledge the order first", `Tick that you've reviewed the order up to ${origin}.`);
+      toast.error("Acknowledge the order first", "Tick that you've reviewed the order details and documents.");
       return;
     }
     const ok = run(
@@ -2446,14 +2555,43 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
     if (ok) router.push(backTo.href);
   }
 
-  // Price & PO as it stands: the PO once generated, else the price breakdown being set.
-  const breakdown = o.billing?.po?.breakdown ?? chargesOnlyBreakdown(o);
-  const shipping = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
-  const docs = o.evidence ?? [];
   // One decision for both request types: no inspection fields or figures on this page.
   const inspectionCols = new Set(INSPECTION_FIELDS.map(columnOf));
   const recordWithoutInspection = o.record && Object.fromEntries(Object.entries(o.record).filter(([k]) => !inspectionCols.has(k)));
   const added = recordGroups(recordWithoutInspection);
+  const orderSections = [
+    ...EDIT_STEPS.map((step) => ({
+      id: step.section as string,
+      icon: STEP_CARD_ICON[step.section],
+      title: SECTION_LABEL[step.section],
+      tag: stepTag(o, step.section),
+      body: (
+        <GroupColumns
+          groups={groupFields(step.section, step.fields, (f) => f.column.key).map((g) => ({
+            title: groupFields(step.section, step.fields, (f) => f.column.key).length > 1 ? g.title : undefined,
+            rows: [
+              ...g.fields.map((f) => ({ key: f.key, label: f.label, value: fieldShown(o, f), mono: f.column.key === "vin" || f.column.key === "voyage_no" || f.column.key === "booking_no" })),
+              // Arrival is worked out from the voyage, not entered — shown under the route.
+              ...(g.title === "Route & dates" ? [{ key: "arrival", label: "Arrival", value: o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span> }] : []),
+            ],
+          }))}
+        />
+      ),
+    })),
+    ...(added.length > 0
+      ? [
+          {
+            id: "added",
+            icon: <ScrollText />,
+            title: "Added after creation",
+            tag: undefined,
+            body: <GroupColumns groups={added.map((g) => ({ title: SECTION_LABEL[g.sec], rows: g.fields.map((f) => ({ key: f.label, label: f.label, value: f.value })) }))} />,
+          },
+        ]
+      : []),
+  ];
+  const [openOrder, setOpenOrder] = useState<Record<string, boolean>>({ vehicle: true });
+  const allOrderOpen = orderSections.every((s) => !!openOrder[s.id]);
   const nowAt = ORDER_TABS[currentTab(ORDER_TABS, o)].label;
   const approved = a.status === "approved";
   // Put on hold: back with the employee, waiting to be fixed and resubmitted (still in Pending approvals).
@@ -2531,91 +2669,69 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
       </section>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
-        {/* Left: the order up to the stage the request was raised from */}
+        {/* Left: the order (accordion) and documents */}
         <div className="min-w-0 space-y-5">
           <div className="flex items-center gap-3 px-1">
-            <p className="text-[11px] font-bold tracking-[0.12em] text-ink-500 uppercase">Order details</p>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-600 ring-1 ring-slate-200 ring-inset">
-              <Route className="size-3.5" /> Up to {origin}
-            </span>
+            <p className="text-[11px] font-bold tracking-[0.12em] text-ink-500 uppercase">Order &amp; documents</p>
             <span aria-hidden className="h-px flex-1 bg-slate-200" />
           </div>
 
-          <RequestSection n={1} title="Order" sub="Buyer · Vehicle · Shipping — as captured at Create order" icon={<ClipboardList />}>
-            <div className="space-y-4 bg-[#f2f4f7] p-4 sm:p-5">
-              {EDIT_STEPS.map((step) => (
-                <DetailCard key={step.section} icon={STEP_CARD_ICON[step.section]} title={SECTION_LABEL[step.section]} tag={stepTag(o, step.section)}>
-                  <GroupColumns
-                    groups={groupFields(step.section, step.fields, (f) => f.column.key).map((g) => ({
-                      title: groupFields(step.section, step.fields, (f) => f.column.key).length > 1 ? g.title : undefined,
-                      rows: [
-                        ...g.fields.map((f) => ({ key: f.key, label: f.label, value: fieldShown(o, f), mono: f.column.key === "vin" || f.column.key === "voyage_no" || f.column.key === "booking_no" })),
-                        // Arrival is worked out from the voyage, not entered — shown under the route.
-                        ...(g.title === "Route & dates" ? [{ key: "arrival", label: "Arrival", value: o.voyage.arrivedAt ? date(o.voyage.arrivedAt) : <span className="text-ink-400">Not yet</span> }] : []),
-                      ],
-                    }))}
-                  />
-                </DetailCard>
-              ))}
-              {added.length > 0 && (
-                <DetailCard icon={<ClipboardList />} title="Added after creation">
-                  <GroupColumns groups={added.map((g) => ({ title: SECTION_LABEL[g.sec], rows: g.fields.map((f) => ({ key: f.label, label: f.label, value: f.value })) }))} />
-                </DetailCard>
-              )}
+          <RequestSection
+            n={1}
+            title="Order"
+            sub="Buyer · Vehicle · Shipping — as captured at Create order"
+            icon={<ClipboardList />}
+            aside={
+              <button
+                type="button"
+                onClick={() => setOpenOrder(Object.fromEntries(orderSections.map((s) => [s.id, !allOrderOpen])))}
+                className="text-[12.5px] font-semibold text-brand-600 hover:text-brand-700"
+              >
+                {allOrderOpen ? "Collapse all" : "Expand all"}
+              </button>
+            }
+          >
+            <div className="space-y-2.5 bg-[#f2f4f7] p-4 sm:p-5">
+              {orderSections.map((s) => {
+                const open = !!openOrder[s.id];
+                return (
+                  <div key={s.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setOpenOrder((prev) => ({ ...prev, [s.id]: !open }))}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50/80 sm:px-5"
+                    >
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-600 ring-1 ring-slate-200 ring-inset [&_svg]:size-4">{s.icon}</span>
+                      <span className="min-w-0 flex-1 text-[14px] font-semibold text-ink-900">{s.title}</span>
+                      {s.tag}
+                      <ChevronDown className={cn("size-4 shrink-0 text-ink-400 transition-transform duration-200", open && "rotate-180 text-ink-700")} />
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {open && (
+                        <motion.div
+                          key="body"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                          className="overflow-hidden"
+                        >
+                          <div className="border-t border-slate-100 px-4 py-2 sm:px-5">{s.body}</div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
             </div>
           </RequestSection>
 
-          <RequestSection
-            n={2}
-            title="Price & PO"
-            sub="The price breakdown behind the purchase order"
-            icon={<ReceiptText />}
-            aside={o.billing?.po ? <Badge variant="success">{o.billing.po.number}</Badge> : <Badge variant="neutral">PO not generated yet</Badge>}
-          >
-            {breakdown.lines.length ? (
-              <PriceBreakdownCard items={breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={breakdown} threshold={db.settings.overrideThresholdPct} />
-            ) : (
-              <p className="px-5 py-4 text-[13px] text-ink-400 sm:px-6">No price breakdown yet — the PO waits for this check.</p>
-            )}
+          <RequestSection n={2} title="Documents" sub="PO, invoices and vehicle export documents" icon={<FileText />}>
+            <div className="bg-[#f2f4f7] p-4 sm:p-5">
+              <OrderDocumentsPanel db={db} order={o} />
+            </div>
           </RequestSection>
-
-          {kind === "release" && (
-            <>
-              <RequestSection n={3} title="Payment" sub="Invoice and payment in full" icon={<CircleDollarSign />} aside={<PaymentBadge status={o.paymentStatus} />}>
-                <div className="px-5 py-5 sm:px-6">
-                  <PoPanel db={db} order={o} />
-                  <PaymentsList db={db} order={o} />
-                </div>
-              </RequestSection>
-
-              <RequestSection n={4} title="Payment confirmed" sub="Shipping details and documents on file" icon={<Truck />}>
-                <div className="grid gap-4 bg-[#f2f4f7] p-4 sm:grid-cols-2 sm:p-5">
-                  <DetailCard icon={<Ship />} title="Shipping details">
-                    {shipping.length ? (
-                      <dl className="divide-y divide-slate-100">
-                        {shipping.map((f) => (
-                          <Spec dense key={f.key} label={f.label} value={f.options?.find((x) => x.value === o.record?.[columnOf(f)])?.label ?? o.record?.[columnOf(f)]} />
-                        ))}
-                      </dl>
-                    ) : (
-                      <p className="py-2 text-[13px] text-ink-400">None added yet</p>
-                    )}
-                  </DetailCard>
-                  <DetailCard icon={<FileText />} title="Documents">
-                    {docs.length ? (
-                      <dl className="divide-y divide-slate-100">
-                        {docs.map((d) => (
-                          <Spec dense key={d.id} label={EVIDENCE_NAME[d.kind] ?? "Document"} value={d.fileName} />
-                        ))}
-                      </dl>
-                    ) : (
-                      <p className="py-2 text-[13px] text-ink-400">No documents</p>
-                    )}
-                  </DetailCard>
-                </div>
-              </RequestSection>
-            </>
-          )}
         </div>
 
         {/* Right: the decision */}
@@ -2727,7 +2843,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
               </div>
 
               <div className={cn("rounded-xl border px-3.5 py-3 transition-colors duration-200", ack ? "border-sage-200 bg-sage-50/60" : "border-slate-200 bg-white")}>
-                <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)} label="I've reviewed this order" description={`The order details up to ${origin} are correct.`} />
+                <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)} label="I've reviewed this order" description="The order details and documents are correct." />
               </div>
 
               {blocked && <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800 ring-1 ring-amber-200 ring-inset">{blocked}</p>}

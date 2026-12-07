@@ -45,6 +45,7 @@ function RoleTab({ role, active, onSelect, wide }: { role: Role; active: boolean
       onClick={() => onSelect(role)}
       className={cn(
         "relative flex h-10 items-center justify-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
+        wide && "w-full",
         active ? "text-ink-900" : "text-ink-500 hover:text-ink-900",
       )}
     >
@@ -56,8 +57,15 @@ function RoleTab({ role, active, onSelect, wide }: { role: Role; active: boolean
         />
       )}
       <Icon className={cn("relative size-4 shrink-0", active ? "text-brand-600" : "text-ink-400")} />
-      <span className="relative">{tab}</span>
-      {wide && <span className={cn("relative text-[12px] font-normal", active ? "text-ink-500" : "text-ink-400")}>· buyer</span>}
+      <span className="relative flex items-center">
+        <span>{tab}</span>
+        {wide && (
+          <span className={cn("ml-1.5 text-[12px] font-normal", active ? "text-ink-500" : "text-ink-400")}>
+            <span className="mr-1.5 text-slate-300" aria-hidden="true">·</span>
+            buyer
+          </span>
+        )}
+      </span>
     </button>
   );
 }

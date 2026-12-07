@@ -32,6 +32,7 @@ import { STEP_GROUPS, type OrderFieldSection } from "./orderFields";
 export type OrderSectionId =
   | "requests"
   | "order"
+  | "documents"
   | "pricing"
   | "payment"
   | "release_request"
@@ -96,7 +97,7 @@ const POLICY: Record<Role, OrderViewPolicy> = {
     controls: { work: true, edit: false },
   },
   checker: {
-    sections: ["requests", "order", "release_request", "clearance"],
+    sections: ["requests", "order", "documents", "release_request", "clearance"],
     // What it verifies against the vehicle in front of it.
     orderGroups: ["Identification", "Specifications"],
     record: true,

@@ -34,6 +34,13 @@ export type Customer = {
   address?: string;
 };
 
+export type VehicleImage = {
+  id: ID;
+  url: string;
+  label?: string;
+  fileName?: string;
+};
+
 export type Vehicle = {
   vin: string;
   make: string;
@@ -43,6 +50,8 @@ export type Vehicle = {
   /** Customs value in NZD. */
   valueNzd: number;
   odometerKm?: number;
+  /** Photos of the vehicle (static sample URLs or uploaded data URLs). */
+  images?: VehicleImage[];
 };
 
 export type Voyage = {

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="dash" x1="0" y1="220" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <path d="M60 120c180-45 500-45 680 0l-40 160H100L60 120z" fill="#cbd5e1" fill-opacity="0.16"/>
+  <path d="M40 270c210-55 510-55 720 0v230H40V270z" fill="url(#dash)" stroke="#475569" stroke-width="2"/>
+  <rect x="348" y="250" width="136" height="84" rx="12" fill="#0f172a" stroke="#64748b" stroke-width="2"/>
+  <rect x="360" y="262" width="112" height="60" rx="6" fill="#1e3a8a" fill-opacity="0.65"/>
+  <circle cx="225" cy="340" r="88" stroke="#0f172a" stroke-width="18"/>
+  <circle cx="225" cy="340" r="88" stroke="#64748b" stroke-width="2"/>
+  <circle cx="225" cy="340" r="24" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+  <line x1="145" y1="340" x2="201" y2="340" stroke="#475569" stroke-width="12"/>
+  <line x1="249" y1="340" x2="305" y2="340" stroke="#475569" stroke-width="12"/>
+  <line x1="225" y1="364" x2="225" y2="420" stroke="#475569" stroke-width="14"/>
+  <rect x="170" y="232" width="110" height="44" rx="14" fill="#020617" stroke="#475569" stroke-width="1.5"/>
+  <circle cx="204" cy="254" r="14" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="246" cy="254" r="14" stroke="#38bdf8" stroke-width="2"/>
+  <rect x="32" y="28" width="184" height="32" rx="16" fill="#0f172a" fill-opacity="0.75" stroke="#475569"/>
+  <text x="124" y="49" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0">Interior · Dashboard</text>
+</svg>

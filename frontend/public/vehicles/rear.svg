@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="68%" stop-color="#eef2f6"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="body" x1="160" y1="180" x2="640" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <ellipse cx="400" cy="368" rx="250" ry="22" fill="#0f172a" fill-opacity="0.12"/>
+  <path d="M185 268l42-86c10-18 28-29 49-29h248c21 0 39 11 49 29l42 86c12 12 18 28 18 46v32c0 12-10 22-22 22H189c-12 0-22-10-22-22v-32c0-18 6-34 18-46z" fill="url(#body)" stroke="#64748b" stroke-width="2"/>
+  <path d="M238 242l32-58c6-10 17-16 29-16h202c12 0 23 6 29 16l32 58H238z" fill="#1e293b"/>
+  <rect x="195" y="276" width="84" height="24" rx="6" fill="#ef4444" stroke="#b91c1c" stroke-width="1.5"/>
+  <rect x="521" y="276" width="84" height="24" rx="6" fill="#ef4444" stroke="#b91c1c" stroke-width="1.5"/>
+  <rect x="348" y="294" width="104" height="28" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="200" y="348" width="52" height="30" rx="6" fill="#0f172a"/>
+  <rect x="548" y="348" width="52" height="30" rx="6" fill="#0f172a"/>
+  <rect x="32" y="28" width="174" height="32" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="119" y="49" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#334155">Exterior · Rear View</text>
+</svg>

@@ -26,6 +26,14 @@ export function backfill(db: Database): boolean {
       o.evidence = docs;
       changed = true;
     }
+    if (!o.vehicle.images) {
+      o.vehicle.images = [
+        { id: `img_${short(o.id + "ext")}`, url: "/vehicles/exterior.svg", label: "Exterior (front 3/4)" },
+        { id: `img_${short(o.id + "int")}`, url: "/vehicles/interior.svg", label: "Interior & dashboard" },
+        { id: `img_${short(o.id + "rear")}`, url: "/vehicles/rear.svg", label: "Exterior (rear 3/4)" },
+      ];
+      changed = true;
+    }
   }
   // Exceptions: the My work queue stage and the Create order fields each one is about.
   if (stampExceptions(db)) changed = true;

@@ -168,7 +168,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                     </TD>
                     {isStageQueue && (
                       <TD>
-                        <StatusBadge order={o} label={g.label} />
+                        <StatusBadge order={o} />
                         {/* Same tag as the Checker's Pending approvals: put on hold, back with you to fix and resubmit. */}
                         {o.stage === "clearance_hold" && (
                           <span className="mt-1 block w-fit rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 ring-1 ring-amber-200 ring-inset">On hold · back with you</span>

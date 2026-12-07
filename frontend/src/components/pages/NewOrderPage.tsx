@@ -1,10 +1,11 @@
+/* eslint-disable @next/next/no-img-element -- uploaded preview thumbnails use data URLs */
 "use client";
 
 import { FieldGroupCard } from "@/components/domain/FieldGroupCard";
 import { cardSurface } from "@/lib/surfaces";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, KeyRound, PencilLine, Ship, ShieldAlert, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, ImagePlus, KeyRound, PencilLine, Ship, ShieldAlert, Sparkles, TriangleAlert, UserCheck, X } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -26,7 +27,7 @@ import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { sampleOrder } from "@/mocks/sampleOrder";
 import type { SessionUser } from "@/types/auth";
-import type { Database } from "@/types/domain";
+import type { Database, VehicleImage } from "@/types/domain";
 
 type Mode = "manual" | "bulk";
 
@@ -320,8 +321,10 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     const actor = { id: user.id, role: user.role };
     const highRisk = !!risk;
     const riskNote = risk?.note;
+    const input = buildOrderInput(db, data, actor, "manual");
+    if (vehicleImages.length) input.vehicle = { ...input.vehicle, images: vehicleImages };
     // The order goes to Price & PO (or, highest risk, to the Checker first).
-    const r = captureOrderToPoQueue(actor, { ...buildOrderInput(db, data, actor, "manual"), highRisk, highRiskNote: riskNote });
+    const r = captureOrderToPoQueue(actor, { ...input, highRisk, highRiskNote: riskNote });
     // Confirm in a popup over the Review step, instead of a separate screen.
     setCreated({
       id: r.id,
@@ -337,10 +340,29 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
     setSaving(false);
   }
 
+  const [vehicleImages, setVehicleImages] = useState<VehicleImage[]>([]);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  function addVehiclePhotos(files: FileList | null) {
+    if (!files?.length) return;
+    Array.from(files).forEach((file) => {
+      if (!file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== "string") return;
+        const url = reader.result;
+        const label = file.name.replace(/\.[^.]+$/, "");
+        setVehicleImages((prev) => [...prev, { id: `img_${crypto.randomUUID().slice(0, 8)}`, url, label, fileName: file.name }]);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   /** Start the next order clean (Next.js keeps this page's state between visits). */
   function startNew() {
     setData({ ...DEFAULTS, vessel: vessels[0] ?? "" });
     setSameAsBuyer(true);
+    setVehicleImages([]);
     setSubmitted(false);
     setStep(0);
     setReached(0);
@@ -523,6 +545,47 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
                 </FieldGroupCard>
               );
             })}
+            {SECTIONS[step] === "vehicle" && (
+              <FieldGroupCard index={groupsOf("vehicle").length + 1} title="Vehicle photos (optional)" complete={vehicleImages.length > 0} status={`${vehicleImages.length} added`}>
+                <div className="space-y-3">
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      addVehiclePhotos(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                  {vehicleImages.length > 0 && (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {vehicleImages.map((img) => (
+                        <div key={img.id} className="group relative aspect-[16/10] overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                          <img src={img.url} alt={img.label || "Vehicle photo"} className="size-full object-cover" />
+                          <button
+                            type="button"
+                            aria-label={`Remove ${img.label || "photo"}`}
+                            onClick={() => setVehicleImages((prev) => prev.filter((x) => x.id !== img.id))}
+                            className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-white/90 text-ink-600 shadow-sm ring-1 ring-slate-200 hover:text-red-600"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 text-[13px] font-medium text-ink-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                  >
+                    <ImagePlus className="size-4" /> {vehicleImages.length ? "Add more vehicle photos" : "Upload vehicle photos"}
+                  </button>
+                </div>
+              </FieldGroupCard>
+            )}
           </div>
         ) : (
           <div className="space-y-4 bg-[#f2f4f7] px-4 py-5 sm:px-6 sm:py-6">

@@ -29,7 +29,7 @@ import type { Database, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
 const KEY = "autohub.db";
-const POLL_MS = 1500;
+const POLL_MS = 1000;
 const listeners = new Set<() => void>();
 
 let cache: Database | null = null;
@@ -210,9 +210,11 @@ const remoteListeners = new Set<RemoteListener>();
 
 /** Write the browser copy and re-render. `remote` = it came from someone else. */
 function setLocal(next: Database, remote: boolean) {
+  const nextRaw = JSON.stringify(next);
+  if (cache && nextRaw === cacheRaw) return;
   const prev = cache;
   cache = next;
-  cacheRaw = JSON.stringify(next);
+  cacheRaw = nextRaw;
   try {
     localStorage.setItem(KEY, cacheRaw);
   } catch {}
@@ -291,6 +293,7 @@ function startServerSync() {
     sync.mode = "server";
     adopt(snap.rev, snap.db, false);
     window.setInterval(poll, POLL_MS);
+    window.addEventListener("focus", poll);
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && poll());
   })();
 }

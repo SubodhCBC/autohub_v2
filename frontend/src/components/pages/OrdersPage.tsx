@@ -24,7 +24,7 @@ import { ownerText } from "@/components/domain/OrderProgress";
 import { blockingExceptions, FILTER_STATUSES, STAGE_INDEX, stageMeta, STATUS, statusOf } from "@/domain/workflow";
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
-import { ordersPageTabs, queueFor, queueStageLabel, withCheckerIds } from "@/domain/queue";
+import { ordersPageTabs, queueFor, withCheckerIds } from "@/domain/queue";
 import { showsColumn, type OrderColumnId } from "@/domain/orderView";
 import { CustomerOrdersPage } from "./CustomerOrdersPage";
 import { downloadCsv } from "@/lib/csv";
@@ -364,7 +364,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     )}
                     {col("stage") && (
                       <TD>
-                        <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
+                        <StatusBadge order={o} />
                       </TD>
                     )}
                     {col("payment") && (

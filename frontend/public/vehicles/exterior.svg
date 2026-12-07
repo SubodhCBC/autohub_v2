@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="68%" stop-color="#eef2f6"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="body" x1="160" y1="180" x2="640" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="280" y1="175" x2="500" y2="245" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <ellipse cx="400" cy="368" rx="260" ry="24" fill="#0f172a" fill-opacity="0.12"/>
+  <path d="M165 292c0-20 12-34 38-40l58-14 58-56c12-11 28-17 45-17h128c24 0 46 10 62 28l48 50 38 11c20 6 31 19 31 38v30c0 12-9 21-21 21H186c-12 0-21-9-21-21v-30z" fill="url(#body)" stroke="#64748b" stroke-width="2"/>
+  <path d="M276 236l47-44c8-7 19-11 30-11h120c14 0 27 6 36 16l34 39H276z" fill="url(#glass)"/>
+  <line x1="406" y1="181" x2="406" y2="236" stroke="#64748b" stroke-width="3"/>
+  <path d="M167 272h32c9 0 16 7 16 16v6h-48v-22z" fill="#fef08a" stroke="#ca8a04" stroke-width="1.5"/>
+  <path d="M622 272h49v18h-36c-7 0-13-6-13-13v-5z" fill="#fca5a5" stroke="#dc2626" stroke-width="1.5"/>
+  <circle cx="268" cy="342" r="46" fill="#0f172a"/>
+  <circle cx="268" cy="342" r="28" fill="#e2e8f0" stroke="#64748b" stroke-width="3"/>
+  <circle cx="268" cy="342" r="10" fill="#475569"/>
+  <circle cx="556" cy="342" r="46" fill="#0f172a"/>
+  <circle cx="556" cy="342" r="28" fill="#e2e8f0" stroke="#64748b" stroke-width="3"/>
+  <circle cx="556" cy="342" r="10" fill="#475569"/>
+  <rect x="32" y="28" width="174" height="32" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="119" y="49" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#334155">Exterior · Front 3/4</text>
+</svg>

@@ -29,7 +29,7 @@ import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { FirstRunState } from "@/components/ui/FirstRunState";
 import { CheckerRequestBadge, StatusBadge } from "@/components/domain/badges";
 import type { ApprovalKind } from "@/types/domain";
-import { approvalGroups, queueCount, queueFor, queueStageLabel } from "@/domain/queue";
+import { approvalGroups, queueCount, queueFor } from "@/domain/queue";
 import { queueStageRows, StageCard, type StageRow } from "./StageCard";
 import { useRecentlyChanged } from "@/store/live";
 import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
@@ -227,7 +227,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                           </span>
                         </span>
                         <span className="hidden sm:inline-flex">
-                          {kind ? <CheckerRequestBadge kind={kind} /> : <StatusBadge order={o} label={queueStageLabel(groups, o)} />}
+                          {kind ? <CheckerRequestBadge kind={kind} /> : <StatusBadge order={o} />}
                         </span>
                         <span
                           className={cn(

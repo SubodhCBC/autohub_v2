@@ -21,6 +21,7 @@ import { backfill } from "@/mocks/backfill";
 import { restateExceptions, stampExceptions } from "@/domain/exceptionContext";
 import { ACTIONS, applyChanges, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
 import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
+import type { CustomerAccountCreated } from "@/domain/customers";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
 import { discardRow, importCsv, reprocessRow } from "@/domain/imports";
@@ -146,10 +147,20 @@ function upgrade(db: Database): boolean {
     routeAfterPayment(db, o, "system", new Date().toISOString());
     changed = true;
   }
-  // Payments are taken in full, in one go: no holds. Anything saved on hold goes back to Finance —
-  // Awaiting payment (balance still due) or Payment Completed (paid in full) — with a note in the audit trail.
+  // Recording a payment now clears it, so nothing waits "paid but not cleared": any order saved
+  // that way is cleared and sent to the Checker, with a note in the audit trail.
+  for (const o of db.orders.filter((x) => x.paymentStatus === "received")) {
+    const now = new Date().toISOString();
+    o.paymentStatus = "cleared";
+    o.reconciled = true;
+    routeAfterPayment(db, o, "system", now);
+    db.audit.unshift({ id: `evt_clr_${o.id}`, at: now, actorId: "system", actorRole: "system", orderId: o.id, action: ACTIONS.record_payment.label, detail: "Payment cleared with the recording — Record payment is now one step" });
+    changed = true;
+  }
+  // Payments are taken in full, in one go: no holds. Anything saved on hold goes back to Finance's
+  // Awaiting payment, with a note in the audit trail.
   for (const o of db.orders.filter((x) => x.paymentStatus === "held")) {
-    o.paymentStatus = o.invoice?.invoiceNo ? (o.invoice.balance <= 0.005 ? "received" : "awaiting") : "not_invoiced";
+    o.paymentStatus = o.invoice?.invoiceNo ? "awaiting" : "not_invoiced";
     db.audit.unshift({ id: `evt_unhold_${o.id}`, at: new Date().toISOString(), actorId: "system", actorRole: "system", orderId: o.id, action: ACTIONS.resume_payment.label, detail: "Payment hold lifted — payments are now taken in full, in one go" });
     changed = true;
   }
@@ -457,9 +468,12 @@ export function captureOrderToPoQueue(actor: Actor, input: NewOrderInput) {
   let id = "";
   let stage: OrderStage = "draft";
   let stopped: string | undefined;
+  /** Set when this order opened the buyer's Customer portal account — shown once, on the confirmation. */
+  let account: CustomerAccountCreated | undefined;
   apply((db) => {
     const r = createOrder(db, actor, input);
     id ||= r.id;
+    account = r.account;
     stopped = undefined;
     let next = r.db;
     try {
@@ -471,7 +485,7 @@ export function captureOrderToPoQueue(actor: Actor, input: NewOrderInput) {
     stage = next.orders.find((o) => o.id === r.id)!.stage;
     return next;
   });
-  return { id, stage, stopped };
+  return { id, stage, stopped, account };
 }
 
 /**

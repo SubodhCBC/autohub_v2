@@ -286,12 +286,16 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   const actor = { id: me.id, role: me.role };
   const lastActive = (id: string) => db.audit.find((e) => e.actorId === id)?.at;
 
+  // Staff only — buyers have Customer portal accounts, opened by Create order (domain/customers),
+  // and are not invited, suspended or given roles here.
+  const staff = useMemo(() => db.users.filter((u) => u.role !== "customer"), [db]);
+
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return db.users
+    return staff
       .filter((u) => filter === "all" || u.role === filter)
       .filter((u) => !term || [u.name, u.email, u.title, u.employeeId ?? ""].some((v) => v.toLowerCase().includes(term)));
-  }, [db, filter, q]);
+  }, [staff, filter, q]);
   const paged = usePaged(rows);
 
   function invite() {
@@ -428,7 +432,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
       >
         {(
           [
-            { id: "users", label: "Users", sub: "People & access", icon: <Users />, count: db.users.length },
+            { id: "users", label: "Users", sub: "People & access", icon: <Users />, count: staff.length },
             { id: "roles", label: "Roles", sub: "Permissions by role", icon: <KeyRound />, count: ROLES.length },
           ] as const
         ).map((t) => {
@@ -497,7 +501,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                   setFilter(v);
                   paged.setPage(1);
                 }}
-                items={[{ value: "all", label: "All", count: db.users.length }, ...ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], count: db.users.filter((u) => u.role === r).length }))]}
+                items={[{ value: "all", label: "All", count: staff.length }, ...ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], count: staff.filter((u) => u.role === r).length }))]}
               />
             }
             toolbar={
@@ -840,6 +844,8 @@ const DOING: Record<string, string> = { save_shipping: "Save shipping details", 
 
 /** Each role's tone: icon chip and accents. */
 const ROLE_TONE: Record<Role, { chip: string; ring: string }> = {
+  // Buyers aren't staff — their accounts are opened by Create order, not invited here.
+  customer: { chip: "bg-slate-50 text-ink-600", ring: "ring-slate-200" },
   admin: { chip: "bg-ink-800 text-white", ring: "hover:border-ink-300" },
   employee: { chip: "bg-sky-50 text-sky-700 ring-1 ring-sky-100 ring-inset", ring: "hover:border-sky-200" },
   finance: { chip: "bg-amber-50 text-amber-700 ring-1 ring-amber-100 ring-inset", ring: "hover:border-amber-200" },

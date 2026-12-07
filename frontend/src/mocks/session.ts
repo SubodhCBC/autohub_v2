@@ -48,4 +48,13 @@ export const DEMO_USERS: Record<Role, SessionUser> = {
     role: "checker",
     title: "Release Approver",
   },
+  // The buyer on the sample orders — a real customer account is opened by Create order
+  // with a temporary password; this one exists so the portal can be tried straight away.
+  customer: {
+    id: "usr_cus_01",
+    name: "Ben Harris",
+    email: "accounts@harbourview.test",
+    role: "customer",
+    title: "Harbourview Motors",
+  },
 };

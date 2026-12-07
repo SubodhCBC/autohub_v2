@@ -13,7 +13,7 @@ import type { Database } from "@/types/domain";
 import type { useWorkspace } from "@/hooks/useWorkspace";
 
 type Run = ReturnType<typeof useWorkspace>["run"];
-type Department = Exclude<Role, "admin">;
+type Department = Exclude<Role, "admin" | "customer">;
 
 /** What the form collected — handed to `onRaise` when there's no order yet (Create order). */
 export type RaisedException = { reason: string; ownerRole: Department; fields: string[] };

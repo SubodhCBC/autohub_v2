@@ -151,8 +151,13 @@ const FIRST_STEPS: Record<Role, { title: string; text: string; href?: string }[]
   ],
   checker: [
     { title: "Risk-check highest-risk orders", text: "Approve before the PO is generated.", href: "/approvals?group=pending" },
-    { title: "Give release clearance", text: "For highest-risk orders once payment clears.", href: "/approvals?group=pending" },
+    { title: "Give release clearance", text: "Every order needs your sign-off once its payment is in.", href: "/approvals?group=pending" },
     { title: "Raise an exception if needed", text: "It goes back to the employee to fix.", href: "/exceptions" },
+  ],
+  customer: [
+    { title: "Follow your orders", text: "Every vehicle placed for you, with where it has got to.", href: "/orders" },
+    { title: "Open an order", text: "The vehicle, the shipping and the stage it is at.", href: "/orders" },
+    { title: "Keep your account safe", text: "Change the password you were emailed.", href: "/profile" },
   ],
 };
 

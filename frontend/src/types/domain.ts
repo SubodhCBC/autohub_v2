@@ -298,6 +298,14 @@ export type StaffUser = {
   passwordHash?: string;
   /** One-time activation token while status is "invited". */
   inviteToken?: string;
+  /**
+   * Customer accounts only: the temporary password emailed with the first order, kept in the
+   * clear until the buyer sets their own (as `inviteToken` is for staff) and deleted then.
+   * The MVP emails it and stores nothing but the hash — see domain/customers.
+   */
+  tempPassword?: string;
+  /** Signed in on a temporary password: choose a real one before the portal opens. */
+  mustChangePassword?: boolean;
   invitedAt?: ISODate;
   invitedBy?: ID;
 };

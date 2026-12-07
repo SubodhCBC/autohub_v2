@@ -7,7 +7,7 @@ import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { motion } from "framer-motion";
-import { CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, UserPlus, X } from "lucide-react";
+import { BadgeCheck, CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, UserPlus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { EntriesLabel, PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -21,11 +21,12 @@ import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwit
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { ownerText } from "@/components/domain/OrderProgress";
-import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statusOf } from "@/domain/workflow";
+import { blockingExceptions, FILTER_STATUSES, STAGE_INDEX, stageMeta, STATUS, statusOf } from "@/domain/workflow";
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { ordersPageTabs, queueFor, queueStageLabel, withCheckerIds } from "@/domain/queue";
 import { showsColumn, type OrderColumnId } from "@/domain/orderView";
+import { CustomerOrdersPage } from "./CustomerOrdersPage";
 import { downloadCsv } from "@/lib/csv";
 import { date, moneyCompact, moneyExact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -37,6 +38,8 @@ type Filter = string;
 export function OrdersPage() {
   const { db, user } = useWorkspace();
   if (!db || !user) return null;
+  // The buyer gets their own list — only the orders placed for them (domain/customers).
+  if (user.role === "customer") return <CustomerOrdersPage />;
   return <OrdersView db={db} user={user} />;
 }
 
@@ -59,13 +62,18 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
   // Pending approvals (`withCheckerIds`) — incl. a risk check before the PO and an order change on a paid order.
   const withChecker = useMemo(() => (user.role === "employee" ? withCheckerIds(db) : new Set<string>()), [db, user.role]);
   const tabOf = (o: Order) => (withChecker.has(o.id) ? pageTabs?.find((t) => t.id === "checker") : undefined) ?? pageTabs?.find((t) => t.statuses.includes(statusOf(o).key));
-  const employeeView = !!pageTabs;
-  const procurementOnly = user.role !== "admin" && !employeeView;
+  // Checker › Order · Approved vehicles: a read-only list of the vehicles it has cleared, showing
+  // where each one has got to — Cleared for release, then Released once the employee releases it.
+  const checkerView = user.role === "checker";
+  const employeeView = !!pageTabs && !checkerView;
+  const procurementOnly = user.role !== "admin" && !pageTabs;
   const orders = useMemo(
     () => (pageTabs ? db.orders.filter((o) => !!tabOf(o)) : procurementOnly ? db.orders.filter(isProcurementOrder) : db.orders),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [db, procurementOnly, pageTabs, withChecker],
   );
+  // Approved by the Checker, still to be released — the half of the list the employee is working on.
+  const awaitingRelease = checkerView ? orders.filter((o) => o.stage === "cleared") : [];
 
   // Stage names follow the viewer's own work queue (e.g. Employee: "Awaiting payment").
   const queueGroups = useMemo(() => queueFor(db, user.role), [db, user.role]);
@@ -120,7 +128,9 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     <>
       <PageIntro
         title={
-          user.role === "admin" ? (
+          checkerView ? (
+            "Approved vehicles"
+          ) : user.role === "admin" ? (
             // Admin oversees orders: it can open and read every order, but takes no action on them.
             <span className="inline-flex items-center gap-3">
               Orders
@@ -141,9 +151,15 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         }
       />
 
-      {/* Finance, employee and procurement views have four cards; the overview (Admin) has three. */}
+      {/* Finance, employee and procurement views have four cards; the overview (Admin) and the Checker have three. */}
       <div className={cn("mb-5 grid gap-4", user.role === "finance" || employeeView || procurementOnly ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1")}>
-        {user.role === "finance" ? (
+        {checkerView ? (
+          <>
+            <StatCard label="Approved vehicles" value={orders.length} icon={<BadgeCheck />} tone="brand" />
+            <StatCard label="Awaiting release" value={awaitingRelease.length} icon={<ClipboardList />} tone="neutral" />
+            <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
+          </>
+        ) : user.role === "finance" ? (
           <>
             <StatCard label="Generate invoice" value={count("invoice")} icon={<ClipboardList />} tone="brand" />
             <StatCard label="Awaiting payment" value={count("payment")} icon={<Clock3 />} tone="neutral" />
@@ -213,7 +229,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                   }}
                   items={[
                     { value: "all" as Filter, label: "All stages", count: count("all") },
-                    ...STATUS_ORDER.map((k) => ({ value: k as Filter, label: STATUS[k].label, count: count(k) })),
+                    ...FILTER_STATUSES.map((k) => ({ value: k as Filter, label: STATUS[k].label, count: count(k) })),
                   ]}
                 />
               )}
@@ -233,15 +249,17 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
         {firstRun ? (
           <EmptyState
             icon={<CarFront />}
-            title={procurementOnly ? "No procurement orders yet" : user.role === "finance" ? "No orders with Finance yet" : "No active orders yet"}
+            title={checkerView ? "No approved vehicles yet" : procurementOnly ? "No procurement orders yet" : user.role === "finance" ? "No orders with Finance yet" : "No active orders yet"}
             description={
-              procurementOnly
-                ? "Orders show up here once their vehicle is released."
-                : user.role === "finance"
-                  ? "Orders show up here once an employee sends the PO to Finance."
-                  : employeeView
-                    ? "Orders show up here once their PO is generated. Create an order to get started."
-                    : "Orders your employees create or upload show up here, with their stage and payment."
+              checkerView
+                ? "Vehicles show up here once you approve their release clearance — with where each one has got to."
+                : procurementOnly
+                  ? "Orders show up here once their vehicle is released."
+                  : user.role === "finance"
+                    ? "Orders show up here once an employee sends the PO to Finance."
+                    : employeeView
+                      ? "Orders show up here once their PO is generated. Create an order to get started."
+                      : "Orders your employees create or upload show up here, with their stage and payment."
             }
             action={
               <>

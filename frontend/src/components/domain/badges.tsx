@@ -74,7 +74,7 @@ export function SeverityBadge({ severity }: { severity: ExceptionSeverity }) {
   return <Badge variant={SEVERITY[severity]}>{severity[0].toUpperCase() + severity.slice(1)}</Badge>;
 }
 
-const ROLE_VARIANT: Record<Role, BadgeVariant> = { admin: "brand", employee: "info", finance: "warning", checker: "violet" };
+const ROLE_VARIANT: Record<Role, BadgeVariant> = { admin: "brand", employee: "info", finance: "warning", checker: "violet", customer: "neutral" };
 
 export function RoleBadge({ role }: { role: Role }) {
   return <Badge variant={ROLE_VARIANT[role]}>{ROLE_LABELS[role]}</Badge>;

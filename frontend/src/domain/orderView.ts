@@ -105,6 +105,16 @@ const POLICY: Record<Role, OrderViewPolicy> = {
     columns: ["vehicle", "customer", "stage", "people"],
     controls: { work: true, edit: false },
   },
+  // The buyer sees their order on the Customer portal's own screens, not the staff overview.
+  customer: {
+    sections: [],
+    orderGroups: [],
+    record: false,
+    ledger: false,
+    banners: [],
+    columns: ["vehicle", "stage"],
+    controls: { work: false, edit: false },
+  },
   admin: {
     // Oversight: what's stuck, what it was priced at, where the money is — then the whole file.
     sections: ["requests", "pricing", "payment", "file"],

@@ -16,6 +16,9 @@
  *                  generates the PO, requests and performs the release.
  * - Finance:       checks and clears payments (ledger + invoice), reconciliation.
  * - Checker:       release clearance (approve / put on hold) and order-change sign-off.
+ * - Customer:      the buyer. Sees the orders placed for them and how far each one has got,
+ *                  and nothing else — no queues, no exceptions, no other buyer's orders.
+ *                  The data itself is narrowed in domain/customers.
  */
 import type { Role } from "@/types/auth";
 
@@ -71,6 +74,9 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "audit.export",
   ],
   checker: ["dashboard.view", "orders.view", "orders.export", "exceptions.view", "approvals.view", "approvals.decide", "audit.view", "audit.export"],
+  // The buyer: their own orders only. "orders.view" opens /orders and /orders/AH-… for them;
+  // which orders those are is decided by domain/customers, never by this matrix.
+  customer: ["dashboard.view", "orders.view"],
 };
 
 export function can(role: Role | undefined, permission: Permission): boolean {

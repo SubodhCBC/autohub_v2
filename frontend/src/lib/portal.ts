@@ -2,10 +2,13 @@ import type { Role } from "@/types/auth";
 
 /**
  * Each role has its own portal, the first URL segment:
- *   /admin/dashboard, /employee/orders/AH-24990, /finance/reconciliation, /checker/approvals …
- * The pages are shared; the portal decides whose workspace you are in.
+ *   /admin/dashboard, /employee/orders/AH-24990, /finance/reconciliation, /checker/approvals,
+ *   /customer/orders …
+ * The pages are shared; the portal decides whose workspace you are in. The customer portal is
+ * the buyer's own: it reuses the same routes but every screen reads only their orders
+ * (domain/customers).
  */
-export const PORTALS = ["admin", "employee", "finance", "checker"] as const satisfies readonly Role[];
+export const PORTALS = ["admin", "employee", "finance", "checker", "customer"] as const satisfies readonly Role[];
 
 export function isPortal(value: unknown): value is Role {
   return typeof value === "string" && (PORTALS as readonly string[]).includes(value);

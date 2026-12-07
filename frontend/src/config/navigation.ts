@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  CarFront,
   ClipboardList,
   FileClock,
   LayoutDashboard,
@@ -27,6 +28,7 @@ export type NavItem = {
 
 export type NavSection = { title?: string; items: NavItem[] };
 
+/** Autohub staff — "everyone" for a menu item means every team, not the buyer. */
 const ALL: Role[] = ["admin", "employee", "finance", "checker"];
 
 /**
@@ -38,15 +40,24 @@ const ALL: Role[] = ["admin", "employee", "finance", "checker"];
 export const NAVIGATION: NavSection[] = [
   {
     items: [
-      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: ALL },
+      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: [...ALL, "customer"] },
       { label: "My work queue", href: "/queue", icon: FileClock, roles: ["employee", "finance"], badge: "queue" },
       { label: "Approvals", href: "/approvals", icon: BadgeCheck, roles: ["checker"], badge: "approvals" },
+      // The buyer's whole menu, beside Dashboard: the orders placed for them.
+      { label: "My orders", href: "/orders", icon: CarFront, roles: ["customer"] },
     ],
+  },
+  {
+    // The Checker's approved vehicles are orders, not requests: once it signs one off the vehicle is
+    // Cleared for release and then Released, so the list belongs here and carries no count — nothing
+    // in it is waiting for the Checker.
+    title: "Order",
+    items: [{ label: "Approved vehicles", href: "/orders", icon: BadgeCheck, roles: ["checker"] }],
   },
   {
     title: "Operations",
     items: [
-      // The checker works from Approvals (Pending approvals · Approved), like the other roles' work queue.
+      // The checker works from Approvals (Pending approvals), like the other roles' work queue.
       { label: "Orders", href: "/orders", icon: ClipboardList, roles: ["admin", "employee", "finance"] },
       { label: "Exceptions", href: "/exceptions", icon: TriangleAlert, roles: ALL, badge: "exceptions" },
     ],
@@ -79,10 +90,14 @@ export function navigationFor(role?: Role): NavSection[] {
   })).filter((section) => section.items.length > 0);
 }
 
-/** Title for the header, from the current path (with or without the portal prefix). */
-export function titleFor(fullPath: string) {
+/**
+ * Title for the header, from the current path (with or without the portal prefix). Pass the role
+ * where one path is named differently per role (/orders is "Approved vehicles" for the Checker).
+ */
+export function titleFor(fullPath: string, role?: Role) {
   const pathname = stripPortal(fullPath);
-  for (const s of NAVIGATION) {
+  const sections = role ? navigationFor(role) : NAVIGATION;
+  for (const s of sections) {
     for (const i of s.items) if (pathname === i.href || pathname.startsWith(`${i.href}/`)) return i.label;
   }
   return "Autohub";

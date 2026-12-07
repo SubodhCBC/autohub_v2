@@ -1,6 +1,7 @@
 "use client";
 
 import { ExceptionMeta } from "@/components/domain/ExceptionContext";
+import { CustomerOrderPage } from "./CustomerOrderPage";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
 import { SuccessDialog } from "@/components/domain/ConfirmDialogs";
@@ -102,8 +103,8 @@ const CONFIRM_TEXT: Partial<Record<ActionId, string>> = {
   validate: "The order details are confirmed. The order moves to Pricing, where you set the price breakdown.",
   generate_po: "The PO is generated from this price breakdown and sent to Finance, who raise the invoice.",
   generate_invoice: "The invoice is raised from the PO, posted to the ledger and emailed to the customer. The order moves to Awaiting payment.",
-  record_payment: "The payment is recorded against the invoice. Once the balance is paid in full, the order moves to Payment Completed, where Finance verifies and clears it.",
-  clear_payment: "The payment is cleared and the ledger is updated. The order then moves on by itself: highest-risk orders go to the Checker for release clearance, the rest are ready for release.",
+  record_payment:
+    "Finance confirms the funds are in the bank, records the payment against the invoice and clears it in the one step. The vehicle is marked paid, the ledger is updated and the order goes to the Checker for release clearance.",
   hold_payment: "The payment goes on hold. Nothing moves until Finance resumes it.",
   resume_payment: "The hold is lifted and the order goes back to where it was with Finance.",
   approve_release: "The vehicle is cleared for release. The employee is notified to release it.",
@@ -124,7 +125,6 @@ const SUCCESS: Partial<Record<ActionId, string>> = {
   generate_po: "PO generated and sent to Finance",
   generate_invoice: "Invoice generated and sent to the customer",
   record_payment: "Payment recorded",
-  clear_payment: "Payment cleared — the order has moved on",
   hold_payment: "Payment placed on hold",
   resume_payment: "Payment resumed",
   approve_release: "Clearance approved — the employee can release the vehicle",
@@ -148,6 +148,8 @@ export function OrderDetailPage({ mode = "view" }: { mode?: "view" | "work" }) {
   const { id } = useParams<{ id: string }>();
   const { db, user, run } = useWorkspace();
   if (!db || !user) return null;
+  // The buyer's own copy of their order — and only if it is theirs (domain/customers).
+  if (user.role === "customer") return <CustomerOrderPage />;
   const order = db.orders.find((o) => o.id === id);
   if (!order) {
     return (
@@ -358,7 +360,9 @@ function ShippingPanel({ db, order: o, user, work, run }: { db: Database; order:
   const saved = laterValues(o, "employee");
   const [values, setValues] = useState<Record<string, string>>(saved);
   const changed = Object.keys(saved).some((k) => (values[k] ?? "").trim() !== saved[k]);
-  const cleared = db.audit.find((e) => e.orderId === o.id && e.action === ACTIONS.clear_payment.label);
+  // Recording the payment clears it, so that is the event to credit; older orders have their own
+  // Clear payment entry.
+  const cleared = db.audit.find((e) => e.orderId === o.id && (e.action === ACTIONS.record_payment.label || e.action === ACTIONS.clear_payment.label));
   const filled = laterFieldsFor("employee").filter((f) => saved[columnOf(f)]);
   return (
     <Sub>
@@ -366,7 +370,7 @@ function ShippingPanel({ db, order: o, user, work, run }: { db: Database; order:
         <CircleCheck className="mt-px size-4 shrink-0 text-sage-600" />
         <p className="text-[13px] text-sage-800">
           <span className="font-semibold">Payment confirmed{cleared ? ` by ${userName(db, cleared.actorId)} · ${dateTime(cleared.at)}` : ""}.</span>{" "}
-          {o.highRisk ? "Highest risk — sent to the Checker for release clearance automatically." : "Moved to Ready for release automatically — no request needed."}
+          Sent to the Checker for release clearance automatically{o.highRisk ? " (highest risk)" : ""} — the vehicle can be released once it&apos;s approved.
         </p>
       </div>
       {canSave ? (
@@ -792,7 +796,7 @@ function storyOf(db: Database, o: Order): StoryEntry[] {
     out.push({ key: "paid", icon: <CircleDollarSign />, title: "Payment received", text: "Paid in full", by: userName(db, last.by), at: last.at, value: moneyExact(pays.reduce((n, x) => n + x.amount, 0)) });
   }
   if (o.paymentStatus === "cleared") {
-    const ev = lastBy(ACTIONS.clear_payment.label);
+    const ev = lastBy(ACTIONS.clear_payment.label) ?? lastBy(ACTIONS.record_payment.label);
     out.push({ key: "cleared", icon: <BadgeCheck />, title: "Payment cleared", text: "Ledger updated", by: ev && userName(db, ev.actorId), at: ev?.at ?? o.updatedAt });
   }
   const shipEv = lastBy(ACTIONS.save_shipping.label);

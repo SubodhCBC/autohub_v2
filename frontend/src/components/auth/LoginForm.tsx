@@ -14,6 +14,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -23,13 +24,14 @@ import { Logo } from "@/components/layout/Logo";
 import { authService } from "@/services/auth";
 import { setPendingUser, useSession } from "@/store/session";
 import { DEMO_PASSWORD, DEMO_USERS } from "@/mocks/session";
-import { ROLES, ROLE_LABELS, type Role } from "@/types/auth";
+import { ROLE_LABELS, SIGN_IN_ROLES, type Role } from "@/types/auth";
 
 const ROLE_META: Record<Role, { icon: LucideIcon; tab: string; blurb: string }> = {
   admin: { icon: ShieldCheck, tab: "Admin", blurb: "Users, roles and order oversight (view only)." },
   employee: { icon: ClipboardList, tab: "Employee", blurb: "Capture orders, vehicles and voyages." },
   finance: { icon: Landmark, tab: "Finance", blurb: "Invoice instructions, payments and reconciliation." },
   checker: { icon: BadgeCheck, tab: "Checker", blurb: "Review and approve vehicle releases." },
+  customer: { icon: UserRound, tab: "Customer", blurb: "Track the orders placed for you and where each vehicle is." },
 };
 
 export function LoginForm() {
@@ -87,9 +89,9 @@ export function LoginForm() {
       <div
         role="tablist"
         aria-label="Sign in as"
-        className="mt-8 grid grid-cols-4 gap-1 rounded-2xl border border-line bg-slate-50 p-1 shadow-inner shadow-slate-900/[0.02]"
+        className="mt-8 grid grid-cols-3 gap-1 rounded-2xl border border-line bg-slate-50 p-1 shadow-inner shadow-slate-900/[0.02] min-[420px]:grid-cols-5"
       >
-        {ROLES.map((r) => {
+        {SIGN_IN_ROLES.map((r) => {
           const { icon: Icon, tab } = ROLE_META[r];
           const active = r === role;
           return (
@@ -137,7 +139,7 @@ export function LoginForm() {
       </AnimatePresence>
 
       <form onSubmit={onSubmit} className="mt-7 space-y-5" noValidate>
-        <Field label="Work email" htmlFor="email">
+        <Field label={role === "customer" ? "Email" : "Work email"} htmlFor="email">
           <Input
             id="email"
             type="email"
@@ -194,7 +196,9 @@ export function LoginForm() {
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
               >
-                Password resets are handled by your Autohub administrator.
+                {role === "customer"
+                  ? "Ask the Autohub team that placed your order to send you a new temporary password."
+                  : "Password resets are handled by your Autohub administrator."}
               </motion.p>
             )}
           </AnimatePresence>
@@ -219,7 +223,15 @@ export function LoginForm() {
       </form>
 
       <p className="mt-8 border-t border-line pt-6 text-center text-[13px] text-ink-500">
-        Need access? <span className="font-medium text-ink-900">Contact your Autohub administrator</span>
+        {role === "customer" ? (
+          <>
+            First time here? <span className="font-medium text-ink-900">Your sign-in details are emailed with your first order</span>
+          </>
+        ) : (
+          <>
+            Need access? <span className="font-medium text-ink-900">Contact your Autohub administrator</span>
+          </>
+        )}
       </p>
     </motion.div>
   );

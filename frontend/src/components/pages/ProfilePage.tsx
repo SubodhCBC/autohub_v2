@@ -33,6 +33,10 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
 
 /** Email alerts each portal can opt in to. In-app notifications are always on. */
 const ALERTS: Record<Role, { id: string; label: string; hint: string }[]> = {
+  customer: [
+    { id: "stage", label: "Order progress", hint: "One of your vehicles reaches a new stage." },
+    { id: "release", label: "Vehicle released", hint: "A vehicle you ordered has been released." },
+  ],
   admin: [
     { id: "blocking", label: "Blocking exceptions", hint: "An exception stops a vehicle from being released." },
     { id: "approvals", label: "Approvals waiting", hint: "A checker request is still open after a day." },

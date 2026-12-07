@@ -4,7 +4,7 @@ import { FieldGroupCard } from "@/components/domain/FieldGroupCard";
 import { cardSurface } from "@/lib/surfaces";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, PencilLine, Ship, ShieldAlert, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CarFront, Check, CircleAlert, ClipboardCheck, CircleCheck, KeyRound, PencilLine, Ship, ShieldAlert, Sparkles, TriangleAlert, UserCheck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -21,6 +21,7 @@ import { findDuplicate, isValidChassis } from "@/domain/orders";
 import { groupFields } from "@/domain/orderFields";
 import { buildOrderInput, CREATE_FIELDS, fieldErrors, isRequired, matchCustomer, SECTION_LABEL, type CsvColumn, type OrderFieldSection } from "@/domain/imports";
 import { captureOrderToPoQueue, captureOrderWithException } from "@/store/db";
+import type { CustomerAccountCreated } from "@/domain/customers";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { sampleOrder } from "@/mocks/sampleOrder";
@@ -115,7 +116,18 @@ function SameAsBuyer({ on, buyer, onChange }: { on: boolean; buyer: string; onCh
   );
 }
 
-type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string; highRisk?: boolean; riskNote?: string };
+type Created = {
+  id: string;
+  vehicle: string;
+  vin: string;
+  customer: string;
+  exceptions: string[];
+  stopped?: string;
+  highRisk?: boolean;
+  riskNote?: string;
+  /** Set when this order opened the buyer's Customer portal account — shown here once. */
+  account?: CustomerAccountCreated;
+};
 
 /** Shown over the Review step after Create order: what was created, where it went, and what to do next. */
 function CreatedModal({ created: c, onView, onNew }: { created: Created | null; onView: () => void; onNew: () => void }) {
@@ -154,6 +166,26 @@ function CreatedModal({ created: c, onView, onNew }: { created: Created | null; 
         </>
       }
     >
+      {/*
+        The buyer's account was opened with this order and the temporary password emailed to
+        them. It is shown here once so the employee can read it out if the email goes astray;
+        it stops working the moment the buyer sets their own password.
+      */}
+      {c?.account && (
+        <div className="rounded-xl border border-sage-200 bg-sage-50/60 px-3.5 py-3 text-left">
+          <p className="flex items-center gap-2 text-[12.5px] font-semibold text-sage-800">
+            <KeyRound className="size-4" />
+            Customer portal access emailed
+          </p>
+          <p className="mt-1 text-[12.5px] text-ink-600">
+            {c.account.email} can now sign in on the Customer tab and follow this order. They&apos;ll be asked to choose their own password.
+          </p>
+          <p className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-[11.5px] font-medium text-ink-500">Temporary password</span>
+            <code className="rounded-lg bg-white px-2 py-1 font-mono text-[12.5px] font-semibold tracking-wide text-ink-900 ring-1 ring-sage-200 ring-inset">{c.account.tempPassword}</code>
+          </p>
+        </div>
+      )}
       {c && c.exceptions.length > 0 && (
         <p className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-left text-[13px] text-amber-800">
           <TriangleAlert className="mt-px size-4 shrink-0" />
@@ -300,6 +332,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
       stopped: r.stopped,
       highRisk,
       riskNote,
+      account: r.account,
     });
     setSaving(false);
   }

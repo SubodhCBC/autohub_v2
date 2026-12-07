@@ -20,7 +20,7 @@ import type {
 import { DEMO_USERS } from "./session";
 
 /** Bump on a schema change: every browser and the shared server copy reseed once. */
-export const DB_VERSION = 7;
+export const DB_VERSION = 9;
 
 /* Small seeded PRNG so every reset produces the same data. */
 function mulberry32(seed: number) {
@@ -151,6 +151,23 @@ function buildCharges(override: boolean): Charge[] {
   });
 }
 
+/**
+ * Customer portal accounts for the sample buyers — in the running system Create order opens
+ * one with a temporary password for each buyer's first order (domain/customers). Seeded
+ * accounts carry no password of their own, so the shared demo password signs them in.
+ */
+const CUSTOMER_ACCOUNTS: StaffUser[] = CUSTOMERS.map((c, i) => ({
+  id: `usr_cus_${String(i + 1).padStart(2, "0")}`,
+  employeeId: `CUS-${1001 + i}`,
+  name: c.contact,
+  email: c.email,
+  role: "customer",
+  title: c.name,
+  phone: c.phone,
+  status: "active",
+  mfa: false,
+}));
+
 /* ------------------------------------------------------------------ Orders */
 
 // How many orders sit at each stage today.
@@ -158,11 +175,11 @@ const STAGE_PLAN: [OrderStage, number][] = [
   // Created orders get their PO straight away; only two bulk-imported ones still wait for pricing.
   ["draft", 1],
   ["pricing", 1],
-  // With Finance: 0 part-paid & on hold, 1 and 3 waiting for their invoice,
-  // 2 invoiced with a remittance query, 4 paid in full and waiting to be cleared.
+  // With Finance: 1 and 3 waiting for their invoice, 2 invoiced with a remittance query,
+  // 0 and 4 invoiced and awaiting the customer's payment.
   ["awaiting_payment", 5],
-  // Clearing the payment moves an order on by itself, so none waits at Payment cleared;
-  // highest-risk orders go to the Checker for release clearance.
+  // Recording the payment clears it and sends the order straight to the Checker, so no order
+  // ever rests at Payment cleared.
   ["payment_cleared", 0],
   ["clearance", 4],
   ["clearance_hold", 1],
@@ -174,8 +191,9 @@ const STAGE_PLAN: [OrderStage, number][] = [
 const STEP_INTO: Partial<Record<OrderStage, { action: ActionId; pool: string[] }>> = {
   pricing: { action: "validate", pool: EMPLOYEES },
   awaiting_payment: { action: "generate_po", pool: EMPLOYEES },
-  payment_cleared: { action: "record_payment", pool: FINANCE },
-  clearance: { action: "clear_payment", pool: FINANCE },
+  // Record payment is Finance's last step: it records and clears the payment and hands the
+  // order to the Checker, so it is the step INTO clearance.
+  clearance: { action: "record_payment", pool: FINANCE },
   clearance_hold: { action: "hold_release", pool: CHECKERS },
   cleared: { action: "approve_release", pool: CHECKERS },
   released: { action: "release_vehicle", pool: EMPLOYEES },
@@ -281,10 +299,17 @@ export function createSeed(now = Date.now()): Database {
         stamp[step.action] = { at: iso(t), by: actorId };
         push(t, actorId, ACTIONS[step.action].label, step.action === "hold_release" ? `On hold · ${HOLD_REASON}` : "");
 
-        // Payment cleared on a highest-risk order: it goes to the Checker for release clearance by itself.
-        if (step.action === "clear_payment") {
-          order.highRisk = true;
-          approvals.push({ id: `apr_${++apr}`, orderId: id, kind: "release", requestedBy: actorId, requestedAt: iso(t), status: "pending", requestNote: "Highest risk — sent automatically when the payment cleared" });
+        // Paid: every order goes to the Checker for release clearance, not just highest-risk ones.
+        if (step.action === "record_payment") {
+          approvals.push({
+            id: `apr_${++apr}`,
+            orderId: id,
+            kind: "release",
+            requestedBy: actorId,
+            requestedAt: iso(t),
+            status: "pending",
+            requestNote: order.highRisk ? "Highest risk — sent automatically when the payment was recorded" : "Sent automatically when the payment was recorded",
+          });
         }
         if (step.action === "approve_release" || step.action === "hold_release") {
           const a = approvals.find((x) => x.orderId === id && x.kind === "release");
@@ -317,9 +342,9 @@ export function createSeed(now = Date.now()): Database {
         const paid = stamp.record_payment ?? { at: order.updatedAt, by: pick(FINANCE) };
         order.invoice.payments = [{ amount: order.invoice.total, reference: `TT-${n}`, at: paid.at, by: paid.by }];
         order.invoice.balance = 0;
+        // One step: recorded, funds confirmed, cleared and the ledger updated.
         order.paymentStatus = "cleared";
         order.reconciled = true;
-        push(Date.parse(paid.at) + 20 * 60_000, paid.by, ACTIONS.clear_payment.label, "Ledger updated");
       }
       if (stage === "released") order.releasedAt = order.updatedAt;
 
@@ -347,15 +372,14 @@ export function createSeed(now = Date.now()): Database {
     o.paymentStatus = "not_invoiced";
     for (let i = audit.length - 1; i >= 0; i--) if (audit[i].orderId === o.id && audit[i].action === ACTIONS.generate_invoice.label) audit.splice(i, 1);
   }
-  // One paid in full, waiting for Finance to clear it.
-  const received = at("awaiting_payment", 4);
-  if (received?.invoice) {
-    const t = Math.min(Date.parse(received.updatedAt) + 3 * HOUR, now - HOUR);
-    received.invoice.payments = [{ amount: received.invoice.total, reference: `TT-${received.id.slice(3)}`, at: iso(t), by: FINANCE[0] }];
-    received.invoice.balance = 0;
-    received.paymentStatus = "received";
-    received.updatedAt = iso(t);
-    audit.push({ id: `evt_${++evt}`, at: iso(t), actorId: FINANCE[0], actorRole: "finance", orderId: received.id, action: ACTIONS.record_payment.label, detail: "Paid in full · ready to clear" });
+  // Recording a payment clears it, so nothing is seeded as "paid but not cleared".
+  // One order with the Checker is marked highest risk, so the pre-PO risk check path shows in the data.
+  const risky = at("clearance", 0);
+  if (risky) {
+    risky.highRisk = true;
+    risky.highRiskNote = "High-value vehicle — verify the chassis and the export papers";
+    const req = approvals.find((a) => a.orderId === risky.id && a.kind === "release");
+    if (req) req.requestNote = `Highest risk — ${risky.highRiskNote}`;
   }
   addEx(at("awaiting_payment", 2), { type: "payment", reason: "Buyer name doesn't match the registered company name", severity: "low", blocking: false, ownerRole: "finance", fields: ["customer_name"], contextManual: true });
   // Raised by the checker during clearance — blocks approval until the employee fixes it.
@@ -380,7 +404,7 @@ export function createSeed(now = Date.now()): Database {
   audit.sort((a, b) => b.at.localeCompare(a.at));
   approvals.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
 
-  const db: Database = { version: DB_VERSION, seededAt: iso(now), settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true }, users: STAFF, orders, exceptions, approvals, audit };
+  const db: Database = { version: DB_VERSION, seededAt: iso(now), settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true }, users: [...STAFF, ...CUSTOMER_ACCOUNTS], orders, exceptions, approvals, audit };
   backfill(db);
   return db;
 }

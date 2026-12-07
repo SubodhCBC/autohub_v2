@@ -95,15 +95,23 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
             { label: "Pending approvals", value: pendingApprovals.length, icon: <Clock />, tone: "brand" as const, href: "/approvals?group=pending" },
             // Open release requests only — an order on hold is back with the employee, not waiting for clearance.
             { label: "Release clearance", value: pendingApprovals.filter((a) => a.kind === "release" && a.status === "pending").length, icon: <BadgeCheck />, tone: "neutral" as const, href: "/approvals?group=pending" },
-            { label: "Approved · 7 days", value: (approvals.find((g) => g.id === "approved")?.approvals ?? []).filter((a) => days7(a.decidedAt)).length, icon: <Activity />, tone: "sage" as const, href: "/approvals?group=approved" },
+            { label: "Approved · 7 days", value: (approvals.find((g) => g.id === "approved")?.approvals ?? []).filter((a) => days7(a.decidedAt)).length, icon: <Activity />, tone: "sage" as const, href: "/orders" },
             { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ];
 
-  // Orders by stage — the same card as the Employee dashboard. Checker: its Approvals groups (Pending · Approved).
+  // Orders by stage — the same card as the Employee dashboard. Checker: what is waiting for a
+  // decision, then the vehicles it has approved (Order › Approved vehicles, not an Approvals group).
   const stages: StageRow[] = isChecker
     ? approvals
         .filter((g) => g.id === "pending" || g.id === "approved")
-        .map((g) => ({ id: g.id, label: g.label, count: g.approvals.length, mine: g.pending, href: `/approvals?group=${g.id}`, done: g.id === "approved" }))
+        .map((g) => ({
+          id: g.id,
+          label: g.id === "approved" ? "Approved vehicles" : g.label,
+          count: g.approvals.length,
+          mine: g.pending,
+          href: g.id === "approved" ? "/orders" : `/approvals?group=${g.id}`,
+          done: g.id === "approved",
+        }))
     : queueStageRows(groups);
 
   // One row per order whose turn is this role's, in queue order.

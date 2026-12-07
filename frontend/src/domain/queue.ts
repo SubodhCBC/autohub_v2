@@ -61,6 +61,13 @@ export const EMPLOYEE_ORDER_TABS: OrdersPageTab[] = [
   { id: "ready", label: "Ready for Release/Released", statuses: [...EMPLOYEE_STATUSES.ready, "released"] },
 ];
 
+/**
+ * Checker › Order · Approved vehicles: the orders it has cleared for release. Once the Checker
+ * approves, the order is the employee's again — Cleared for release, then Released — so the list
+ * shows where each vehicle has got to rather than the decision that is already made.
+ */
+export const CHECKER_ORDER_TABS: OrdersPageTab[] = [{ id: "approved", label: "Approved vehicles", statuses: ["cleared", "released"] }];
+
 const GROUPS: Partial<Record<Role, GroupDef[]>> = {
   employee: [
     // Orders created in the app get their PO at creation; this holds the ones that still need one
@@ -125,8 +132,11 @@ export type OrdersPageTab = { id: string; label: string; statuses: StatusKey[] }
  * plus where finished orders sit. Other roles get none (Admin keeps the full register).
  * - Employee: Invoice & payment · Awaiting Checker · Ready for Release/Released
  * - Finance:  Generate invoice · Awaiting payment · Released
+ * - Checker:  Approved vehicles — what it has signed off, which is an order listing and not a
+ *   queue of work, so it lives under Order in the menu rather than under Approvals.
  */
 export function ordersPageTabs(role: Role): OrdersPageTab[] | null {
+  if (role === "checker") return CHECKER_ORDER_TABS;
   if (role === "employee") return EMPLOYEE_ORDER_TABS;
   if (role === "finance") return [...(GROUPS.finance ?? []).map((g) => ({ id: g.id, label: g.label, statuses: [...g.statuses] })), { id: "released", label: "Released", statuses: ["released"] }];
   return null;
@@ -342,5 +352,9 @@ export function approvalGroupOf(db: Database, orderId: string): ApprovalGroup | 
   return latest.status === "approved" ? groups.find((g) => g.id === "approved") : undefined;
 }
 
-/** The Checker's Approvals menu: Pending approvals and Approved. */
-export const checkerApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id === "pending" || g.id === "approved");
+/**
+ * The Checker's Approvals menu: Pending approvals only — what still needs a decision. What it has
+ * already approved is a list of vehicles, not work waiting, so it sits under Order › Approved
+ * vehicles (CHECKER_ORDER_TABS) with no count.
+ */
+export const checkerApprovalGroups = (db: Database) => approvalGroups(db).filter((g) => g.id === "pending");

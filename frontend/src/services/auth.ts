@@ -23,7 +23,13 @@ const mock: AuthService = {
     const fail = () => new ApiError("Those details don't match an account for this role.", 401);
     if (!user) throw fail();
 
-    const ok = user.passwordHash ? (await sha256(password)) === user.passwordHash : password === DEMO_PASSWORD && !!DEMO_USERS[user.role];
+    // A buyer's first sign-in uses the temporary password emailed with their order; once they
+    // have chosen their own, only the hash is checked (see domain/customers).
+    const ok = user.passwordHash
+      ? (await sha256(password)) === user.passwordHash
+      : user.tempPassword
+        ? password === user.tempPassword
+        : password === DEMO_PASSWORD && !!DEMO_USERS[user.role];
     if (!ok) throw fail();
     if (user.status === "invited") throw new ApiError("This account hasn't been activated yet. Use the invitation link from your administrator.", 403);
     if (user.status === "suspended") throw new ApiError("This account is suspended. Contact your Autohub administrator.", 403);

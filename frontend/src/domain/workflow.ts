@@ -204,6 +204,17 @@ export const STATUS: Record<StatusKey, StatusDef> = {
 /** Status keys in lifecycle order (for filters and pipelines). */
 export const STATUS_ORDER = Object.keys(STATUS) as StatusKey[];
 
+/**
+ * Statuses an order can't reach any more — kept in the glossary so saved orders and older audit
+ * entries still read, but left out of filters so no one is offered an always-empty view.
+ * Both went when Record payment became one step (record + verify + clear) that hands the order
+ * straight to the Checker: nothing rests at "paid, not cleared" or at "cleared, not yet routed".
+ */
+export const RETIRED_STATUSES: StatusKey[] = ["payment_received", "payment_cleared"];
+
+/** Statuses offered as filters: the lifecycle without the retired ones. */
+export const FILTER_STATUSES = STATUS_ORDER.filter((k) => !RETIRED_STATUSES.includes(k));
+
 const STAGE_STATUS: Record<OrderStage, StatusKey> = {
   draft: "draft",
   pricing: "pricing",
@@ -250,7 +261,7 @@ const STATUS_GATE: Partial<Record<ActionId, StatusKey[]>> = {
   release_vehicle: ["cleared"],
 };
 
-const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Checker", none: "nobody" };
+const OWNER_NAME: Record<StatusOwner, string> = { admin: "Admin", employee: "the Employee team", finance: "Finance", checker: "the Checker", customer: "the customer", none: "nobody" };
 
 /** Why a main-path action is still locked, or null when its turn has come. */
 export function statusGate(o: Order, action: ActionId): string | null {

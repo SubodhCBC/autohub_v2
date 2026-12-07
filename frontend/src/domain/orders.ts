@@ -7,6 +7,7 @@ import type { Customer, Database, FieldChange, Order, OrderException, Provenance
 import { ACTIONS, applyChanges, audit, canRun, describeChanges, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
 import { columnOf, CORE_KEYS, CREATE_FIELDS, normDate, ORDER_FIELDS, type CsvColumn, type OrderFieldSection } from "./orderFields";
+import { ensureCustomerAccount, type CustomerAccountCreated } from "./customers";
 
 /* ------------------------------------------------------------- Phases */
 
@@ -88,7 +89,7 @@ export function provenanceOf(o: Order, field: string): Provenance {
 }
 
 /** Create a draft order. Problems become exceptions — nothing is merged silently. */
-export function createOrder(db: Database, actor: Actor, input: NewOrderInput): { db: Database; id: string } {
+export function createOrder(db: Database, actor: Actor, input: NewOrderInput): { db: Database; id: string; account?: CustomerAccountCreated } {
   assertCan(actor.role, "orders.capture");
   const draft = structuredClone(db);
   // First order in an empty workspace starts the AH- sequence.
@@ -118,6 +119,11 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     provenance: Object.fromEntries(PROVENANCE_FIELDS.map((f) => [f, { by: actor.id, at: now, source: input.source ?? ("manual" as const) }])),
   };
   draft.orders.push(order);
+  // The buyer gets their own way in with their first order: an account on the Customer portal
+  // and a temporary password emailed to the address on the order (domain/customers). A buyer
+  // who already has a login keeps the password they have.
+  const account = ensureCustomerAccount(draft, actor, order.customer, id);
+  if (account) audit(draft, actor, "Customer portal access sent", `Temporary password emailed to ${account.email} · ${account.reference}`, id);
   audit(
     draft,
     actor,
@@ -163,7 +169,7 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     raise({ type: "duplicate", reason: `Possible duplicate of ${dupe.id} — same chassis number`, severity: "high", blocking: true });
   }
 
-  return { db: draft, id };
+  return { db: draft, id, account };
 }
 
 /* ------------------------------------------------------- Next actions */

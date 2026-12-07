@@ -81,25 +81,6 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
         doneBody: `${o.id} is paid in full, the ledger is updated and it has gone to the Checker for release clearance.`,
       };
     }
-    case "clear_payment": {
-      const paid = (o.invoice?.payments ?? []).reduce((s, p) => s + p.amount, 0);
-      return {
-        title: `Clear the payment for ${o.id}?`,
-        body: o.highRisk
-          ? "You confirm the payment is verified. The ledger is updated and the order goes to the Checker for release clearance (highest risk)."
-          : "You confirm the payment is verified. The ledger is updated and the order is ready for release.",
-        cta: "Clear payment",
-        to: o.highRisk ? "Checker" : "Employee team",
-        tone: "success",
-        facts: [
-          { label: "Invoice", value: o.invoice?.invoiceNo ?? "—" },
-          { label: "Received", value: moneyExact(paid) },
-          { label: "Payments", value: o.invoice?.payments?.length ?? 0 },
-        ],
-        doneTitle: "Payment cleared",
-        doneBody: o.highRisk ? `${o.id} is paid and cleared, and is now with the Checker for release clearance.` : `${o.id} is paid and cleared, and ready for release.`,
-      };
-    }
     case "hold_payment":
       return { title: "Put the payment on hold?", body: "Nothing moves on this order until Finance resumes the payment.", cta: "Put on hold", tone: "danger", facts: [{ label: "Purchase order", value: po }, { label: "Reason", value: reason }], doneTitle: "Payment on hold", doneBody: `${o.id} is on hold in Finance. Resume it once it's sorted out.` };
     case "resume_payment":

@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
+import { Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { NoAccess } from "./NoAccess";
@@ -72,6 +72,48 @@ const FULL = new Set(["notes", "buyer_address", "consignee_address", "vehicle_co
 const FULL_SPAN = "sm:col-span-2 xl:col-span-3";
 
 const DEFAULTS: Record<string, string> = { make: "Toyota", year: String(new Date().getFullYear() - 5), origin_port: "Nagoya", destination_port: "Auckland", destination: "NEW ZEALAND" };
+
+/**
+ * Shipping › Documents repeats what the Buyer step already asked for: the document
+ * consignee is the buyer unless the order says otherwise. Each pair is kept in step
+ * while "Document consignee is the buyer" is ticked, so nothing is typed twice.
+ */
+const DOC_FROM_BUYER: [buyerKey: string, docKey: string][] = [
+  ["customer_name", "consignee_name"],
+  ["phone", "consignee_phone"],
+  ["email", "consignee_email"],
+  ["buyer_address", "consignee_address"],
+];
+const DOC_MIRRORED = new Set(DOC_FROM_BUYER.map(([, doc]) => doc));
+
+/** The buyer's details copied onto the document consignee. */
+const mirrorBuyer = (d: Record<string, string>): Record<string, string> => ({
+  ...d,
+  ...Object.fromEntries(DOC_FROM_BUYER.map(([buyer, doc]) => [doc, d[buyer] ?? ""])),
+});
+
+/**
+ * Heads the Documents group. Ticked (the default) the consignee fields follow the Buyer
+ * step and stay read-only; unticked they open up, keeping the buyer's details as a
+ * starting point for a different consignee.
+ */
+function SameAsBuyer({ on, buyer, onChange }: { on: boolean; buyer: string; onChange: (on: boolean) => void }) {
+  return (
+    <div className={cn(FULL_SPAN, "rounded-xl border px-3.5 py-3 transition-colors duration-200", on ? "border-sage-200 bg-sage-50/60" : "border-slate-200 bg-slate-50")}>
+      <Checkbox
+        id="same-as-buyer"
+        checked={on}
+        onChange={(e) => onChange(e.target.checked)}
+        label="Document consignee is the buyer"
+        description={
+          on
+            ? `Filled from ${buyer || "the Buyer step"} and kept in step with it. Untick to send the documents to someone else.`
+            : "Typed below — the buyer's details are copied in as a starting point."
+        }
+      />
+    </div>
+  );
+}
 
 type Created = { id: string; vehicle: string; vin: string; customer: string; exceptions: string[]; stopped?: string; highRisk?: boolean; riskNote?: string };
 
@@ -143,6 +185,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const [raising, setRaising] = useState(false);
   const vessels = useMemo(() => [...new Set(db.orders.map((o) => o.voyage.vessel))].sort(), [db]);
   const [data, setData] = useState<Record<string, string>>({ ...DEFAULTS, vessel: vessels[0] ?? "" });
+  /** Shipping › Documents: the document consignee is the buyer (the usual case) until it's unticked. */
+  const [sameAsBuyer, setSameAsBuyer] = useState(true);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   /** Review › Mark highest risk: the confirmation window. */
@@ -159,7 +203,14 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   const REVIEW = SECTIONS.length;
 
   const v = (k: string) => (data[k] ?? "").trim();
-  const set = (k: string, value: string) => setData((d) => ({ ...d, [k]: value }));
+  /** Every edit goes through here, so the document consignee follows the buyer while it's ticked. */
+  const sync = (d: Record<string, string>) => (sameAsBuyer ? mirrorBuyer(d) : d);
+  const set = (k: string, value: string) => setData((d) => sync({ ...d, [k]: value }));
+  /** Ticked again: take the buyer's details back over the consignee fields. */
+  function setSameAsBuyerAnd(on: boolean) {
+    setSameAsBuyer(on);
+    if (on) setData(mirrorBuyer);
+  }
   const errors = fieldErrors(db, data);
   const sectionOf = (k: string) => CREATE_FIELDS.find((f) => f.key === k)?.section;
   const err = (k: string) => (submitted || touched.has(sectionOf(k)!) ? errors[k] : undefined);
@@ -191,17 +242,20 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   /** Typing an existing customer's name fills their details (the same match the CSV uses). */
   function setCustomerName(name: string) {
     const match = matchCustomer(db, name);
-    setData((d) => ({
-      ...d,
-      customer_name: name,
-      ...(match ? { email: match.email, phone: match.phone, buyer_address: match.address ?? d.buyer_address ?? "" } : {}),
-    }));
+    setData((d) =>
+      sync({
+        ...d,
+        customer_name: name,
+        ...(match ? { email: match.email, phone: match.phone, buyer_address: match.address ?? d.buyer_address ?? "" } : {}),
+      }),
+    );
   }
 
   /** Fill every section with a fresh set of details (never the same as the last press). */
   function autoFill() {
     // Only what Create order asks for — the rest is filled in after creation.
-    setData(Object.fromEntries(Object.entries(sampleOrder(db, vessels)).filter(([k]) => CREATE_KEYS.has(k))));
+    setSameAsBuyer(true);
+    setData(mirrorBuyer(Object.fromEntries(Object.entries(sampleOrder(db, vessels)).filter(([k]) => CREATE_KEYS.has(k)))));
     setSubmitted(false);
     setTouched(new Set());
     setReached(REVIEW);
@@ -253,6 +307,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   /** Start the next order clean (Next.js keeps this page's state between visits). */
   function startNew() {
     setData({ ...DEFAULTS, vessel: vessels[0] ?? "" });
+    setSameAsBuyer(true);
     setSubmitted(false);
     setStep(0);
     setReached(0);
@@ -264,6 +319,8 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
   function renderField(f: CsvColumn) {
     const id = `f-${f.key}`;
     const suggestions = f.key === "vessel" ? vessels : f.suggestions;
+    // Taken from the Buyer step — read-only until "Document consignee is the buyer" is unticked.
+    const locked = sameAsBuyer && DOC_MIRRORED.has(f.key);
     let control: ReactNode;
     if (f.type === "select") {
       control = <Select id={id} value={data[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} options={f.options ?? []} />;
@@ -279,6 +336,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
             autoComplete="off"
             list={suggestions ? `${id}-list` : undefined}
             value={data[f.key] ?? ""}
+            disabled={locked}
             invalid={!!err(f.key) || (f.key === "vin" && !!v("vin") && !vinOk)}
             placeholder={`e.g. ${f.example}`}
             className={cn(f.key === "vin" && "font-mono tracking-wide uppercase placeholder:normal-case placeholder:font-sans")}
@@ -427,6 +485,7 @@ function ManualForm({ db, user }: { db: Database; user: SessionUser }) {
               const filled = g.fields.filter((f) => v(f.key)).length;
               return (
                 <FieldGroupCard key={g.title} index={gi + 1} title={g.title} complete={filled === g.fields.length} status={`${filled} of ${g.fields.length} filled`}>
+                  {g.title === "Documents" && <SameAsBuyer on={sameAsBuyer} buyer={v("customer_name")} onChange={setSameAsBuyerAnd} />}
                   {fieldsOf(g.fields)}
                 </FieldGroupCard>
               );

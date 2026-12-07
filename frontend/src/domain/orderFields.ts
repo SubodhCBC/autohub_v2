@@ -91,7 +91,7 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "email", column: "BUYER EMAIL", label: "Buyer email", section: "customer", required: true, type: "email", example: "orders@harbourmotors.test" },
   { key: "consignee_cd", later: "finance", column: "DOCUMENT CONSIGNEE CD", label: "Document consignee code", section: "freight", example: "76314" },
   { key: "consignee_branch", later: "finance", column: "DOCUMENT CONSIGNEE BRANCH NO", label: "Document consignee branch no.", section: "freight", example: "0" },
-  { key: "consignee_name", column: "DOCUMENT CONSIGNEE NAME", label: "Document consignee name", section: "freight", example: "Harbour Motors Ltd", hint: "Leave blank when it's the buyer" },
+  { key: "consignee_name", column: "DOCUMENT CONSIGNEE NAME", label: "Document consignee name", section: "freight", example: "Harbour Motors Ltd", hint: "The buyer, unless the documents go to someone else" },
   { key: "consignee_address", column: "DOCUMENT CONSIGNEE ADDRESS", label: "Document consignee address", section: "freight", example: "12 Quay Street, Auckland 1010" },
   { key: "consignee_phone", column: "DOCUMENT CONSIGNEE PHONE NUMBER", label: "Document consignee phone", section: "freight", example: "09 555 0140" },
   { key: "consignee_email", column: "DOCUMENT CONSIGNEE EMAIL", label: "Document consignee email", section: "freight", type: "email", example: "orders@harbourmotors.test" },

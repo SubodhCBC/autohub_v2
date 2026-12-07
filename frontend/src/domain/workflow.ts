@@ -15,18 +15,18 @@ import { columnOf, INSPECTION_FIELDS, INVOICE_EDIT_FIELDS, laterFieldsFor, value
  * fields only, so every role and every open tab sees the same name at the same
  * moment (changes sync live through the shared store).
  *
- *   Draft → Pricing → Invoice pending → Awaiting payment (⇄ Payment on hold)
- *   → Payment received → Payment cleared
+ *   Draft → Pricing → Invoice pending → Awaiting payment
  *   → Under clearance (⇄ Clearance on hold) → Cleared for release → Released
  *
  *   Employee: Draft, Pricing (Generate PO), Clearance on hold (fix + Resubmit),
- *             Cleared for release (Release vehicle); shipping details from Payment cleared on
- *   (Clearing the payment moves the order on by itself — see routeAfterPayment.)
+ *             Cleared for release (Release vehicle); shipping details from the clearance on
  *   Finance:  Invoice pending (Generate invoice — raised from the PO and sent to
- *             the customer), Awaiting payment (Record payment), Payment received
- *             (Clear payment — updates the ledger and hands over to the employee),
- *             Payment on hold (Resume)
- *   Checker:  Under clearance (Approve clearance / Put on hold / Raise exception)
+ *             the customer), Awaiting payment (Record payment — the funds are verified,
+ *             the payment recorded and cleared and the ledger updated, all in one step, so
+ *             Finance's work on the order ends there)
+ *   Checker:  Under clearance (Approve clearance / Put on hold / Raise exception) —
+ *             EVERY order needs this sign-off once its payment is in, not only the
+ *             highest-risk ones (see routeAfterPayment)
  *
  * Steps (progress bar): Order · Price · Payment · Clearance · Release
  * Payment badge:        Not billed · Unpaid · Paid · On hold   (components/domain/badges)
@@ -81,8 +81,11 @@ export const ACTIONS: Record<ActionId, ActionRule> = {
   edit_charges: { roles: ["employee"], from: ["draft", "pricing"], label: "Edit price breakdown" },
   generate_po: { roles: ["employee"], from: ["draft", "pricing"], label: "Generate PO" },
   generate_invoice: { roles: ["finance"], from: ["awaiting_payment"], label: "Generate invoice" },
+  // Finance's last step on the order: the funds are verified, the payment recorded and cleared,
+  // the ledger updated and the order sent to the Checker — all in one window.
   record_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Record payment" },
-  clear_payment: { roles: ["finance"], from: ["awaiting_payment"], label: "Clear payment" },
+  // Merged into Record payment. Kept (with no roles) so older audit entries still read.
+  clear_payment: { roles: [], from: ["awaiting_payment"], label: "Clear payment" },
   // Payments are taken in full, in one go: no holds. Kept (with no roles) so older audit entries still read.
   hold_payment: { roles: [], from: ["awaiting_payment"], label: "Put payment on hold" },
   resume_payment: { roles: [], from: ["awaiting_payment"], label: "Resume payment" },
@@ -296,7 +299,8 @@ export function canRun(db: Database, actor: Actor, action: ActionId, order?: Ord
   if (!order) return null;
   const blocked = blockingExceptions(db, order.id).length > 0;
   if ((action === "validate" || action === "generate_po") && blocked) return "Fix the blocking exceptions first.";
-  if (action === "clear_payment" && blockingExceptions(db, order.id).some((e) => e.ownerRole === "finance")) return "Resolve the blocking payment exception first.";
+  // Recording the payment also clears it, so a blocking payment exception stops it here.
+  if (action === "record_payment" && blockingExceptions(db, order.id).some((e) => e.ownerRole === "finance")) return "Resolve the blocking payment exception first.";
   // Highest risk: the Checker's risk check (inspection) comes back verified before the PO is generated.
   // Checked before the price breakdown, so the page (which lifts "Set the price breakdown first" while
   // amounts are entered on screen) never shows Generate PO as ready while the risk check is still open.
@@ -500,22 +504,19 @@ export function runAction(
       const files = payload.attachments?.length ? payload.attachments : undefined;
       inv.payments = [...(inv.payments ?? []), { amount, reference: ref, ...(note ? { note } : {}), ...(files ? { attachments: files } : {}), at: now, by: actor.id }];
       inv.balance = Math.max(0, Math.round((inv.balance - amount) * 100) / 100);
-      order.updatedAt = now;
-      // Paid in full (the only kind of payment): it waits in Payment Completed for Finance to verify and clear it.
-      order.paymentStatus = "received";
-      detail = `${nzd(amount)} received · ref ${ref} · paid in full · ready to clear`;
-      if (note) detail += ` · ${note}`;
-      if (files) detail += ` · ${files.length} file${files.length === 1 ? "" : "s"} attached (${files.map((f) => f.fileName).join(", ")})`;
-      break;
-    }
-    case "clear_payment": {
-      // Cleared: update the ledger, then the order moves on by itself (no Request release step).
-      const inv = order.invoice!;
+      // Recording the payment clears it: Finance confirms the funds in the same window, so the
+      // ledger is updated here and the vehicle counts as paid. There is no separate Clear payment.
       order.paymentStatus = "cleared";
       order.reconciled = true;
       notify(draft, orderId, customer, "email", `Invoice ${inv.invoiceNo} for your ${vehicle} — paid in full`);
-      const to = routeAfterPayment(draft, order, actor.id, now);
-      detail = [`Payment cleared · ${nzd(inv.total)} · funds confirmed in the bank · ledger updated · invoice ${inv.invoiceNo}`, to === "clearance" ? "sent to the Checker for release clearance (highest risk)" : "ready for release", payload.reason?.trim()]
+      // Paid, so it goes to the Checker for the final sign-off before the employee can release it.
+      routeAfterPayment(draft, order, actor.id, now);
+      detail = [
+        `${nzd(amount)} received · ref ${ref} · paid in full · funds confirmed in the bank · ledger updated · invoice ${inv.invoiceNo}`,
+        "sent to the Checker for release clearance",
+        note,
+        files && `${files.length} file${files.length === 1 ? "" : "s"} attached (${files.map((f) => f.fileName).join(", ")})`,
+      ]
         .filter(Boolean)
         .join(" · ");
       break;
@@ -685,20 +686,28 @@ export function runAction(
 /* ------------------------------------------------------------------ helpers */
 
 /**
- * After Finance clears the payment the order moves on by itself: orders marked highest risk go to the
- * Checker for release clearance; every other order is ready for release. Returns where it went.
+ * Once the payment is in, the order goes to the Checker for release clearance — EVERY order, not
+ * only the ones marked highest risk (those carry their note into the request). The employee can
+ * release the vehicle after the Checker approves, so nothing leaves the yard unchecked.
  */
-export function routeAfterPayment(db: Database, order: Order, by: string, now: string): "clearance" | "cleared" {
+export function routeAfterPayment(db: Database, order: Order, by: string, now: string): "clearance" {
   order.updatedAt = now;
-  if (order.highRisk) {
-    db.approvals.unshift({ id: uid("apr"), orderId: order.id, kind: "release", requestedBy: by, requestedAt: now, status: "pending", requestNote: order.highRiskNote ? `Highest risk — ${order.highRiskNote}` : "Highest risk — sent automatically when the payment cleared" });
-    order.stage = "clearance";
-    notify(db, order.id, "Checker team", "in_app", `${order.id} is waiting for release clearance (highest risk)`);
-    return "clearance";
-  }
-  order.stage = "cleared";
-  notify(db, order.id, "Employee team", "in_app", `${order.id} payment cleared — ready for release`);
-  return "cleared";
+  db.approvals.unshift({
+    id: uid("apr"),
+    orderId: order.id,
+    kind: "release",
+    requestedBy: by,
+    requestedAt: now,
+    status: "pending",
+    requestNote: order.highRisk
+      ? order.highRiskNote
+        ? `Highest risk — ${order.highRiskNote}`
+        : "Highest risk — sent automatically when the payment was recorded"
+      : "Sent automatically when the payment was recorded",
+  });
+  order.stage = "clearance";
+  notify(db, order.id, "Checker team", "in_app", `${order.id} is paid — waiting for release clearance${order.highRisk ? " (highest risk)" : ""}`);
+  return "clearance";
 }
 
 export function notify(db: Database, orderId: string, to: string, channel: Notice["channel"], subject: string) {

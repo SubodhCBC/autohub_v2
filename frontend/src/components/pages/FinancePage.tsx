@@ -1,8 +1,6 @@
 "use client";
 
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
-import { ClearPaymentModal, clearToast } from "@/components/domain/ClearPaymentModal";
-import { toast } from "@/components/ui/Toast";
 import { NoAccess } from "./NoAccess";
 import { can } from "@/domain/permissions";
 import { ACTIONS, statusOf } from "@/domain/workflow";
@@ -30,7 +28,7 @@ import { moneyCompact, moneyExact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order } from "@/types/domain";
 
-type Filter = "invoice" | "awaiting" | "completed" | "cleared";
+type Filter = "invoice" | "awaiting" | "cleared";
 type Run = ReturnType<typeof useWorkspace>["run"];
 
 const total = (o: Order) => o.invoice?.total ?? o.charges.reduce((s, c) => s + c.amount, 0);
@@ -51,11 +49,11 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   // Payment steps are workflow actions — the same table the order page uses.
   const isFinance = ACTIONS.record_payment.roles.includes(user.role);
   // The same groups as Finance's work queue (domain/queue): Generate invoice · Awaiting payment
-  // (on-hold POs included, as in the queue, sidebar and dashboards) · Payment Completed, then cleared.
+  // (on-hold POs included, as in the queue, sidebar and dashboards), then cleared. Recording a
+  // payment clears it, so there is no "paid but not cleared" group in between.
   const groups: Record<Filter, Order[]> = {
     invoice: db.orders.filter((o) => statusOf(o).key === "invoice_pending"),
-    awaiting: db.orders.filter((o) => statusOf(o).key === "awaiting_payment" || statusOf(o).key === "payment_hold"),
-    completed: db.orders.filter((o) => statusOf(o).key === "payment_received"),
+    awaiting: db.orders.filter((o) => ["awaiting_payment", "payment_hold", "payment_received"].includes(statusOf(o).key)),
     cleared: db.orders.filter((o) => o.paymentStatus === "cleared"),
   };
   const now = useNow();
@@ -80,9 +78,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
   const [payingId, setPayingId] = useState<string | null>(null);
   const paying = payingId ? db?.orders.find((x) => x.id === payingId) : undefined;
   const openPay = (o: Order) => setPayingId(o.id);
-  // Clear payment: one window over the list too.
-  const [clearingId, setClearingId] = useState<string | null>(null);
-  const clearing = clearingId ? db.orders.find((x) => x.id === clearingId) : undefined;
 
   // Each step runs review → confirm → done (ActionFlow); the success screen replaces the toast.
 
@@ -124,7 +119,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
             items={[
               { value: "invoice", label: "Generate invoice", count: groups.invoice.length },
               { value: "awaiting", label: "Awaiting payment", count: groups.awaiting.length },
-              { value: "completed", label: "Payment Completed", count: groups.completed.length },
               { value: "cleared", label: "Payment cleared", count: groups.cleared.length },
             ]}
           />
@@ -186,10 +180,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                       <Link href={`/queue/${o.id}/invoice`} className={buttonClasses("primary", "sm")}>
                         {ACTIONS.generate_invoice.label} <ArrowRight />
                       </Link>
-                    ) : isFinance && o.stage === "awaiting_payment" && statusOf(o).key !== "awaiting_payment" && o.paymentStatus !== "held" ? (
-                      <Button size="sm" rightIcon={<ArrowRight />} onClick={() => setClearingId(o.id)}>
-                        {ACTIONS.clear_payment.label}
-                      </Button>
                     ) : isFinance && o.stage === "awaiting_payment" ? (
                       <div className="flex justify-end gap-2">
                         <Button size="sm" variant="success" onClick={() => openPay(o)}>
@@ -219,20 +209,6 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
           run={(a, id, payload) => run(a, id, payload)}
           onRecorded={() => {
             setPayingId(null);
-          }}
-        />
-      )}
-
-      {clearing && (
-        <ClearPaymentModal
-          db={db}
-          order={clearing}
-          open={!!clearingId}
-          onClose={() => setClearingId(null)}
-          run={(a, id, payload) => run(a, id, payload)}
-          onCleared={(r) => {
-            toast.success(...clearToast(clearing.id, r));
-            setClearingId(null);
           }}
         />
       )}

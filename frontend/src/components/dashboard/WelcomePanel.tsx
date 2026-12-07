@@ -146,8 +146,8 @@ const FIRST_STEPS: Record<Role, { title: string; text: string; href?: string }[]
   ],
   finance: [
     { title: "Generate the invoice", text: "Raised from the employee's PO and emailed to the buyer.", href: "/queue?group=invoice" },
-    { title: "Record the payment in full", text: "The order moves to Payment Completed.", href: "/queue?group=payment" },
-    { title: "Clear it", text: "The ledger updates and the order moves on by itself.", href: "/queue?group=clear" },
+    { title: "Record the payment in full", text: "Confirm the funds and record it — that clears it and updates the ledger.", href: "/queue?group=payment" },
+    { title: "Keep payment queries moving", text: "Resolve anything Finance owns so a payment isn't held up.", href: "/exceptions" },
   ],
   checker: [
     { title: "Risk-check highest-risk orders", text: "Approve before the PO is generated.", href: "/approvals?group=pending" },

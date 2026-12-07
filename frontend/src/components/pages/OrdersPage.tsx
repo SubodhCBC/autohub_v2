@@ -25,8 +25,9 @@ import { blockingExceptions, STAGE_INDEX, stageMeta, STATUS, STATUS_ORDER, statu
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { ordersPageTabs, queueFor, queueStageLabel, withCheckerIds } from "@/domain/queue";
+import { showsColumn, type OrderColumnId } from "@/domain/orderView";
 import { downloadCsv } from "@/lib/csv";
-import { date, moneyCompact } from "@/lib/format";
+import { date, moneyCompact, moneyExact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, Order, OrderStage } from "@/types/domain";
 
@@ -68,6 +69,9 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
 
   // Stage names follow the viewer's own work queue (e.g. Employee: "Awaiting payment").
   const queueGroups = useMemo(() => queueFor(db, user.role), [db, user.role]);
+  // Columns this role gets (domain/orderView): Finance trades the voyage for the money, the
+  // Checker carries neither. Every role keeps the order number, so it isn't listed there.
+  const col = (id: OrderColumnId) => showsColumn(user.role, id);
 
   const blockedIds = useMemo(
     () => new Set(db.exceptions.filter((e) => e.status === "open" && e.blocking).map((e) => e.orderId)),
@@ -143,7 +147,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           <>
             <StatCard label="Generate invoice" value={count("invoice")} icon={<ClipboardList />} tone="brand" />
             <StatCard label="Awaiting payment" value={count("payment")} icon={<Clock3 />} tone="neutral" />
-            <StatCard label="Payment Completed" value={count("clear")} icon={<CircleDollarSign />} tone="neutral" />
+            <StatCard label="Payment cleared" value={orders.filter((o) => o.paymentStatus === "cleared").length} icon={<CircleDollarSign />} tone="neutral" />
             <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" />
           </>
         ) : employeeView ? (
@@ -259,12 +263,13 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
             <THead>
               <tr>
                 <TH>Order</TH>
-                <TH>Vehicle</TH>
-                <TH>Customer</TH>
-                <TH className="hidden 2xl:table-cell">Voyage</TH>
-                <TH>Stage</TH>
-                <TH>Payment</TH>
-                <PeopleHeads />
+                {col("vehicle") && <TH>Vehicle</TH>}
+                {col("customer") && <TH>Customer</TH>}
+                {col("voyage") && <TH className="hidden 2xl:table-cell">Voyage</TH>}
+                {col("money") && <TH>Invoice</TH>}
+                {col("stage") && <TH>Stage</TH>}
+                {col("payment") && <TH>Payment</TH>}
+                {col("people") && <PeopleHeads />}
               </tr>
             </THead>
             <TBody>
@@ -289,37 +294,68 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                         </p>
                       )}
                     </TD>
-                    <TD>
-                      <div className="flex items-center gap-3">
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                          <CarFront className="size-4" />
-                        </span>
-                        <div className="min-w-0 whitespace-nowrap">
-                          <p className="truncate font-medium text-ink-800">{vehicleName(o)}</p>
-                          <p className="truncate font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>
+                    {col("vehicle") && (
+                      <TD>
+                        <div className="flex items-center gap-3">
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
+                            <CarFront className="size-4" />
+                          </span>
+                          <div className="min-w-0 whitespace-nowrap">
+                            <p className="truncate font-medium text-ink-800">{vehicleName(o)}</p>
+                            <p className="truncate font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>
+                          </div>
                         </div>
-                      </div>
-                    </TD>
-                    <TD className="max-w-[200px]">
-                      <p className="truncate text-ink-700">{o.customer.name}</p>
-                      <p className="text-caption truncate">
-                        {o.customer.type === "dealer" ? "Dealer" : "Private"} · {o.customer.region}
-                      </p>
-                    </TD>
-                    <TD className="hidden whitespace-nowrap 2xl:table-cell">
-                      <p className="text-ink-700">{o.voyage.vessel.replace("MV ", "")}</p>
-                      <p className="text-caption">
-                        {o.voyage.originPort} → {o.voyage.destinationPort} · {o.voyage.arrivedAt ? "landed" : `ETA ${date(o.voyage.eta)}`}
-                      </p>
-                    </TD>
-                    <TD>
-                      <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
-                    </TD>
-                    <TD>
-                      <PaymentBadge status={o.paymentStatus} />
-                      {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Blocked</p>}
-                    </TD>
-                    <PeopleCells db={db} created={createdOf(o)} />
+                      </TD>
+                    )}
+                    {col("customer") && (
+                      <TD className="max-w-[200px]">
+                        <p className="truncate text-ink-700">{o.customer.name}</p>
+                        <p className="text-caption truncate">
+                          {o.customer.type === "dealer" ? "Dealer" : "Private"} · {o.customer.region}
+                        </p>
+                      </TD>
+                    )}
+                    {col("voyage") && (
+                      <TD className="hidden whitespace-nowrap 2xl:table-cell">
+                        <p className="text-ink-700">{o.voyage.vessel.replace("MV ", "")}</p>
+                        <p className="text-caption">
+                          {o.voyage.originPort} → {o.voyage.destinationPort} · {o.voyage.arrivedAt ? "landed" : `ETA ${date(o.voyage.eta)}`}
+                        </p>
+                      </TD>
+                    )}
+                    {/* What is billed and what is still owed — the PO amount until the invoice is raised. */}
+                    {col("money") && (
+                      <TD className="whitespace-nowrap">
+                        {o.invoice?.invoiceNo ? (
+                          <>
+                            <p className="font-mono text-[12px] tracking-tight text-ink-700">{o.invoice.invoiceNo}</p>
+                            <p className="text-[12.5px] font-medium text-ink-800 tabular-nums">
+                              {moneyExact(o.invoice.total)}
+                              {o.invoice.balance > 0.005 && <span className="font-normal text-amber-700"> · {moneyExact(o.invoice.balance)} due</span>}
+                            </p>
+                          </>
+                        ) : o.billing?.po ? (
+                          <>
+                            <p className="font-mono text-[12px] tracking-tight text-ink-400">{o.billing.po.number}</p>
+                            <p className="text-[12.5px] text-ink-500 tabular-nums">{moneyExact(o.billing.po.amount)} · PO</p>
+                          </>
+                        ) : (
+                          <p className="text-ink-400">—</p>
+                        )}
+                      </TD>
+                    )}
+                    {col("stage") && (
+                      <TD>
+                        <StatusBadge order={o} label={queueStageLabel(queueGroups, o)} />
+                      </TD>
+                    )}
+                    {col("payment") && (
+                      <TD>
+                        <PaymentBadge status={o.paymentStatus} />
+                        {blocked && <p className={cn("mt-1 text-[11.5px] font-medium text-red-600")}>Blocked</p>}
+                      </TD>
+                    )}
+                    {col("people") && <PeopleCells db={db} created={createdOf(o)} />}
                   </motion.tr>
                 );
               })}

@@ -39,7 +39,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
     const at = releasedAt(o);
     return !!at && now - Date.parse(at) < 7 * 86_400_000;
   }).length;
-  // Distinct orders: one with an open Checker request can also sit in Awaiting payment / Payment Completed.
+  // Distinct orders: one with an open Checker request can also sit in Awaiting payment at the same time.
   const inFlight = new Set(groups.flatMap((g) => g.orders.map((o) => o.id))).size;
   const firstRun = db.orders.length === 0;
   const today = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });

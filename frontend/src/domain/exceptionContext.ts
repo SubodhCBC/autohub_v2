@@ -20,7 +20,8 @@ export const STAGE_LABEL: Record<ExceptionStage, string> = {
   po: "Price & PO",
   invoice: "Generate invoice",
   payment: "Awaiting payment",
-  paid: "Payment Completed",
+  // Recording the payment clears it, so this is simply "paid".
+  paid: "Payment cleared",
   checker: "Awaiting Checker",
   ready: "Ready for release",
   released: "Released",
@@ -36,6 +37,7 @@ const STATUS_STAGE: Record<StatusKey, ExceptionStage> = {
   invoice_pending: "invoice",
   awaiting_payment: "payment",
   payment_hold: "payment",
+  // Legacy data only: recording a payment now clears it in the same step.
   payment_received: "paid",
   payment_cleared: "paid",
   under_clearance: "checker",

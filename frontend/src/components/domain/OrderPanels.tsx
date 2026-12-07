@@ -379,7 +379,6 @@ const PAIR: Partial<Record<ActionId, ActionId>> = {
   approve_release: "hold_release",
   approve_change: "reject_change",
   record_payment: "hold_payment",
-  clear_payment: "hold_payment",
   confirm_stock_found: "confirm_stock_not_found",
   pass_inspection: "fail_inspection",
 };

@@ -12,7 +12,6 @@ import {
   HandCoins,
   Timer,
   ArrowRight,
-  BadgeCheck,
   ChartColumn,
   CircleCheck,
   CircleDollarSign,
@@ -42,10 +41,12 @@ const SERIES = [
   { key: "released" as const, label: "Released", color: "#e5271a" },
 ];
 
-/** The same payment names as Invoices & payments and the work queues. */
+/**
+ * The same payment names as Invoices & payments and the work queues. Two states only:
+ * recording a payment clears it, so nothing sits "paid but not cleared".
+ */
 const PAY = [
   { key: "cleared", label: "Payment cleared", color: "#12b76a", icon: CircleCheck },
-  { key: "completed", label: "Payment Completed", color: "#0ea5e9", icon: BadgeCheck },
   { key: "awaiting", label: "Awaiting payment", color: "#f59e0b", icon: Clock },
 ] as const;
 

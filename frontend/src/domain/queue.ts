@@ -34,14 +34,19 @@ type GroupDef = {
 
 /**
  * The employee's order statuses after the PO, by group — shared by My work queue and the Orders page tabs.
- * Awaiting payment and Payment Completed use exactly Finance's statuses, so both portals always show the
- * same counts. Invoice pending (Finance's "Generate invoice") is Finance's own step: it isn't a group in
- * the employee's queue, and those orders are on the employee's Orders page ("Invoice & payment" tab).
+ *
+ * Awaiting payment covers the whole stretch the order is with Finance after the invoice. An order
+ * leaves it when Finance records the payment — one step that verifies the funds, records and clears
+ * the payment and marks the vehicle paid — and it then goes straight to the Checker. The old
+ * "payment received, not yet cleared" resting point is gone, so Finance and the employee show the
+ * same Awaiting payment list.
+ *
+ * Invoice pending (Finance's "Generate invoice") is Finance's own step: it isn't a group in the employee's
+ * queue, and those orders are on the employee's Orders page ("Invoice & payment" tab).
  */
 const EMPLOYEE_STATUSES = {
   invoice: ["invoice_pending"],
-  payment: ["awaiting_payment", "payment_hold"],
-  paid: ["payment_received"],
+  payment: ["awaiting_payment", "payment_hold", "payment_received"],
   checker: ["under_clearance", "clearance_hold"],
   ready: ["cleared"],
 } satisfies Record<string, StatusKey[]>;
@@ -51,7 +56,7 @@ const EMPLOYEE_STATUSES = {
  * (released orders sit with Ready for release).
  */
 export const EMPLOYEE_ORDER_TABS: OrdersPageTab[] = [
-  { id: "payment", label: "Invoice & payment", statuses: [...EMPLOYEE_STATUSES.invoice, ...EMPLOYEE_STATUSES.payment, ...EMPLOYEE_STATUSES.paid] },
+  { id: "payment", label: "Invoice & payment", statuses: [...EMPLOYEE_STATUSES.invoice, ...EMPLOYEE_STATUSES.payment] },
   { id: "checker", label: "Awaiting Checker", statuses: EMPLOYEE_STATUSES.checker },
   { id: "ready", label: "Ready for Release/Released", statuses: [...EMPLOYEE_STATUSES.ready, "released"] },
 ];
@@ -61,20 +66,23 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
     // Orders created in the app get their PO at creation; this holds the ones that still need one
     // (bulk-imported orders to price, or orders stopped by a blocking exception).
     { id: "po", label: "Price & PO", hint: "Set the price breakdown and generate the PO. Highest-risk orders wait for the Checker's risk check before the PO", statuses: ["draft", "pricing"], cleanOnly: true },
-    { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice sent, waiting for the customer's payment in full", statuses: EMPLOYEE_STATUSES.payment },
-    { id: "paid", label: "Payment Completed", hint: "Customer has paid in full — Finance is verifying and clearing the payment", statuses: EMPLOYEE_STATUSES.paid },
+    // Stays here for the whole Finance phase. Finance's Record payment — which also clears it — is
+    // what takes an order out of this group, straight to the Checker.
+    { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice sent, waiting for the customer's payment to be received and cleared", statuses: EMPLOYEE_STATUSES.payment },
     {
       id: "checker",
       label: "Awaiting Checker",
-      hint: "Highest-risk orders wait here for the Checker: the risk check before the PO, and release clearance once the payment clears. Anything put on hold comes back here for you to fix and resubmit",
+      hint: "Every paid order waits here for the Checker's release clearance, and highest-risk orders also for the risk check before the PO. Anything put on hold comes back here for you to fix and resubmit",
       statuses: EMPLOYEE_STATUSES.checker,
     },
-    { id: "ready", label: "Ready for release", hint: "Payment cleared (and, for highest-risk orders, cleared by the Checker) — release the vehicle", statuses: EMPLOYEE_STATUSES.ready },
+    { id: "ready", label: "Ready for release", hint: "Paid and approved by the Checker — release the vehicle", statuses: EMPLOYEE_STATUSES.ready },
   ],
   finance: [
     { id: "invoice", label: "Generate invoice", hint: "PO received from the employee — generate the invoice and send it to the customer", statuses: ["invoice_pending"] },
-    { id: "payment", label: "Awaiting payment", hint: "Invoice sent — check and record the customer's payment in full", statuses: ["awaiting_payment", "payment_hold"] },
-    { id: "clear", label: "Payment Completed", hint: "Paid in full — verify the payment and clear it. The ledger is updated and the employee requests the release", statuses: ["payment_received"] },
+    // Finance's last step on an order: Record payment verifies the funds, records and clears the
+    // payment and updates the ledger in one go, then the order goes to the Checker. There is no
+    // "Payment Completed" group to follow it into.
+    { id: "payment", label: "Awaiting payment", hint: "Invoice sent — verify the funds and record the customer's payment in full. That clears it and marks the vehicle paid", statuses: ["awaiting_payment", "payment_hold", "payment_received"] },
   ],
   checker: [{ id: "clearance", label: "Release clearance", hint: "Verify the vehicle details — approve, put on hold with a reason, or raise an exception", statuses: ["under_clearance"] }],
 };
@@ -92,9 +100,9 @@ export const ORDER_TABS: OrderTab[] = [
   { id: "order", label: "Order", statuses: [] },
   { id: "pricing", label: "Pricing & PO", statuses: ["draft", "pricing"] },
   { id: "payment", label: "Payment", statuses: ["invoice_pending", "awaiting_payment", "payment_hold", "payment_received"] },
-  // Passed through automatically when the payment clears; holds the shipping details.
+  // Passed through automatically when the payment is recorded; holds the shipping details.
   { id: "release_request", label: "Release request", statuses: ["payment_cleared"] },
-  // Only highest-risk orders go through the Checker's release clearance.
+  // Every paid order goes through the Checker's release clearance.
   { id: "clearance", label: "Clearance", statuses: ["under_clearance", "clearance_hold"] },
   { id: "release", label: "Release", statuses: ["cleared", "released"] },
 ];
@@ -115,8 +123,8 @@ export type OrdersPageTab = { id: string; label: string; statuses: StatusKey[] }
 /**
  * Orders page tabs for a role that works from a queue — the same groups as its My work queue,
  * plus where finished orders sit. Other roles get none (Admin keeps the full register).
- * - Employee: Awaiting Payment · Awaiting Checker · Ready for Release/Released
- * - Finance:  Generate invoice · Awaiting payment · Clear payment · Released
+ * - Employee: Invoice & payment · Awaiting Checker · Ready for Release/Released
+ * - Finance:  Generate invoice · Awaiting payment · Released
  */
 export function ordersPageTabs(role: Role): OrdersPageTab[] | null {
   if (role === "employee") return EMPLOYEE_ORDER_TABS;
@@ -159,7 +167,7 @@ export function withCheckerAt(db: Database, orderId: string): string {
  * When the order reached the stage it's at now — every portal lists its queues latest first by this,
  * so Employee, Finance, Checker and Admin show the same orders in the same order:
  * Price & PO (created / risk check passed) · Generate invoice (PO generated) · Awaiting payment (invoice sent) ·
- * Payment Completed (paid) · Awaiting Checker (`withCheckerAt`) · cleared / released (last change).
+ * Awaiting Checker (`withCheckerAt`) · cleared / released (last change).
  */
 export function enteredStageAt(db: Database, o: Order): string {
   switch (statusOf(o).key) {
@@ -193,6 +201,12 @@ const latestWithChecker = (db: Database) => (a: string, b: string) => withChecke
  * on a Price & PO order or an order change on a paid one came to the Checker later than its stage began.
  */
 export function queueGroupSort(db: Database, role: Role, groupId: string): (a: Order, b: Order) => number {
+  // Employee › Awaiting payment spans the whole Finance phase, so rows keep the order they arrived in
+  // (when the invoice was sent): recording a payment leaves the row where it is instead of jumping it.
+  if (role === "employee" && groupId === "payment") {
+    const at = (o: Order) => o.invoice?.postedAt ?? enteredStageAt(db, o);
+    return (a, b) => at(b).localeCompare(at(a));
+  }
   if (role === "employee" && groupId === "checker") {
     const cmp = latestWithChecker(db);
     return (a, b) => cmp(a.id, b.id);

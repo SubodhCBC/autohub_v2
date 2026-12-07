@@ -69,7 +69,7 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
       const inv = o.invoice?.invoiceNo ?? po;
       return {
         title: `Record ${moneyExact(amount)} — paid in full?`,
-        body: "The invoice is paid in full. The order moves to Payment Completed, where you verify the funds and clear it.",
+        body: "You confirm the funds are in the bank. The payment is recorded and cleared, the ledger is updated and the order goes to the Checker for release clearance.",
         cta: "Record payment",
         facts: [
           { label: "Invoice", value: inv },
@@ -77,8 +77,8 @@ export function stepCopy(id: ActionId, o: Order, ctx: StepContext = {}): FlowCop
           { label: "Reference", value: ctx.reference?.trim() || "—" },
         ],
         tone: "success",
-        doneTitle: "Payment received",
-        doneBody: `${o.id} is paid in full and waiting in Payment Completed.`,
+        doneTitle: "Payment recorded & cleared",
+        doneBody: `${o.id} is paid in full, the ledger is updated and it has gone to the Checker for release clearance.`,
       };
     }
     case "clear_payment": {

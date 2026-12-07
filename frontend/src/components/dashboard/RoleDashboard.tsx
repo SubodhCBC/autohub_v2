@@ -88,7 +88,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
               tone: "amber" as const,
               href: "/queue?group=payment",
             },
-            { label: "Payment Completed", value: count("clear"), icon: <BadgeCheck />, tone: "brand" as const, href: "/queue?group=clear" },
+            { label: "Payment cleared", value: db.orders.filter((o) => o.paymentStatus === "cleared").length, icon: <BadgeCheck />, tone: "brand" as const, href: "/invoices" },
             { label: "Open exceptions", value: withExceptions, icon: <TriangleAlert />, tone: "brand" as const },
           ]
         : [

@@ -35,7 +35,6 @@ const PAYMENT_EVENTS: { label: string; icon: typeof Banknote; tone: string }[] =
   { label: ACTIONS.record_payment.label, icon: Banknote, tone: "bg-sage-50 text-sage-700 ring-sage-100" },
   { label: ACTIONS.hold_payment.label, icon: PauseCircle, tone: "bg-brand-50 text-brand-700 ring-brand-100" },
   { label: ACTIONS.resume_payment.label, icon: PlayCircle, tone: "bg-amber-50 text-amber-700 ring-amber-100" },
-  { label: ACTIONS.clear_payment.label, icon: CircleCheck, tone: "bg-sage-50 text-sage-700 ring-sage-100" },
 ];
 
 const DOC_LABEL: Record<BillingDocKind, string> = { po: "View PO", invoice: "View invoice" };

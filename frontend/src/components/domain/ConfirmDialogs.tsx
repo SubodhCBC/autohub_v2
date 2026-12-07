@@ -52,12 +52,12 @@ function Facts({ facts }: { facts?: DialogFact[] }) {
   return (
     <motion.dl variants={item} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
       {facts.map((f, i) => (
-        <div key={f.label} className={cn("flex items-baseline justify-between gap-4 px-4 py-3 transition-colors duration-200 hover:bg-slate-50/80", i > 0 && "border-t border-slate-100")}>
-          <dt className="flex shrink-0 items-center gap-2 text-ink-500">
+        <div key={f.label} className={cn("flex flex-col gap-0.5 px-3.5 py-2.5 transition-colors duration-200 hover:bg-slate-50/80 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-4 sm:py-3", i > 0 && "border-t border-slate-100")}>
+          <dt className="flex shrink-0 items-center gap-2 text-[12px] text-ink-500 sm:text-[13px]">
             <span aria-hidden className="size-1 rounded-full bg-slate-300" />
             {f.label}
           </dt>
-          <dd className={cn("min-w-0 text-right font-semibold break-words text-ink-900 tabular-nums", f.mono && "font-mono text-[12.5px] tracking-tight")}>{f.value}</dd>
+          <dd className={cn("min-w-0 font-semibold break-words text-ink-900 tabular-nums sm:text-right", f.mono && "font-mono text-[12.5px] tracking-tight")}>{f.value}</dd>
         </div>
       ))}
     </motion.dl>
@@ -92,7 +92,7 @@ function Hero({ tone, icon, eyebrow, title, sub, chip, success }: { tone: Tone; 
   const t = TONE[tone];
   const reduce = useReducedMotion();
   return (
-    <div className={cn("relative overflow-hidden bg-gradient-to-b to-white px-7 pt-12 pb-7 text-center sm:px-10", t.wash)}>
+    <div className={cn("relative overflow-hidden bg-gradient-to-b to-white px-5 pt-10 pb-6 text-center sm:px-8 sm:pt-11 sm:pb-7", t.wash)}>
       {/* Fine dot texture, fading out downwards */}
       <div
         aria-hidden
@@ -164,7 +164,7 @@ const Sheen = () => (
 /** Cancel + action buttons, cascading in after the content. */
 function Actions({ children, single }: { children: ReactNode; single?: boolean }) {
   return (
-    <motion.div variants={item} className={cn("grid grid-cols-1 gap-3 border-t border-slate-100 pt-5", !single && "sm:grid-cols-2")}>
+    <motion.div variants={item} className={cn("grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 sm:pt-5", !single && "sm:grid-cols-2")}>
       {children}
     </motion.div>
   );
@@ -202,7 +202,7 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onClose} title={typeof title === "string" ? title : "Please confirm"} bare dismissible={!loading}>
       <Hero tone={tone} icon={icon} eyebrow="Please confirm" title={title} sub={body} />
-      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-7 pt-1 pb-7 sm:px-10">
+      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-4 pt-1 pb-5 sm:px-7 sm:pb-7">
         {to && (
           <motion.p variants={item} className="flex justify-center">
             <span className="inline-flex max-w-full items-center gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-[12.5px] text-ink-500 ring-1 ring-slate-200/80 ring-inset">
@@ -266,7 +266,7 @@ export function SuccessDialog({
   return (
     <Modal open={open} onClose={onClose} title={typeof title === "string" ? title : "Done"} bare>
       <Hero tone="success" icon={<DoneCheck />} title={title} sub={body} chip={chip} success />
-      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-7 pt-1 pb-7 sm:px-10">
+      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-4 pt-1 pb-5 sm:px-7 sm:pb-7">
         <Facts facts={facts} />
         {children && <motion.div variants={item}>{children}</motion.div>}
         <Actions single={!actions}>

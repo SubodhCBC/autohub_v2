@@ -158,10 +158,10 @@ function CreatedModal({ created: c, onView, onNew }: { created: Created | null; 
       }
       actions={
         <>
-          <Button variant="secondary" size="lg" leftIcon={<PencilLine />} onClick={onNew} className="w-full justify-center">
+          <Button variant="secondary" size="lg" leftIcon={<PencilLine />} onClick={onNew} className="h-auto min-h-11 w-full justify-center px-3.5 py-2.5 text-center">
             Create another order
           </Button>
-          <Button size="lg" rightIcon={<ArrowRight />} onClick={onView} className="w-full justify-center">
+          <Button size="lg" rightIcon={<ArrowRight className="shrink-0" />} onClick={onView} className="order-first h-auto min-h-11 w-full justify-center px-3.5 py-2.5 text-center sm:order-none">
             {c?.highRisk && !c.stopped ? "Open in Awaiting Checker" : <>Open in Price &amp; PO</>}
           </Button>
         </>
@@ -178,7 +178,7 @@ function CreatedModal({ created: c, onView, onNew }: { created: Created | null; 
             <KeyRound className="size-4" />
             Customer portal access emailed
           </p>
-          <p className="mt-1 text-[12.5px] text-ink-600">
+          <p className="mt-1 break-words text-[12.5px] text-ink-600">
             {c.account.email} can now sign in on the Customer tab and follow this order. They&apos;ll be asked to choose their own password.
           </p>
           <p className="mt-2 flex flex-wrap items-center gap-2">

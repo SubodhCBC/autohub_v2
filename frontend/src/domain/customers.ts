@@ -86,27 +86,49 @@ export function ensureCustomerAccount(draft: Database, actor: Actor, customer: C
   if (!email) return undefined;
   if (customerAccountFor(draft, email)) return undefined;
 
-  const tempPassword = newTempPassword();
-  const reference = nextCustomerRef(draft);
-  const account: StaffUser = {
+  const account = buildCustomerAccount(draft, actor, { name: customer.contact?.trim() || customer.name, email, company: customer.name, phone: customer.phone });
+  draft.users.push(account);
+  notify(draft, orderId, email, "email", `Your Autohub order ${orderId} — your customer portal sign-in details`);
+  return { email, tempPassword: account.tempPassword!, reference: account.employeeId };
+}
+
+/** The details an admin types to open a buyer's account by hand (Users & roles › Invite a user). */
+export type NewCustomerAccount = { name: string; email: string; company?: string; phone?: string };
+
+/**
+ * A Customer portal account with a temporary password, ready to be pushed onto the database.
+ * The one place an account is shaped, so an order opening one and an admin inviting one
+ * produce exactly the same thing: active straight away, signing in on the temporary password,
+ * and made to choose their own before the portal opens.
+ */
+export function buildCustomerAccount(db: Database, actor: Actor, input: NewCustomerAccount): StaffUser {
+  const email = input.email.trim();
+  return {
     id: `usr_cus_${crypto.randomUUID().slice(0, 8)}`,
-    employeeId: reference,
-    name: customer.contact?.trim() || customer.name,
+    employeeId: nextCustomerRef(db),
+    name: input.name.trim() || email,
     email,
     role: "customer",
-    title: customer.name,
-    phone: customer.phone || undefined,
+    title: input.company?.trim() || input.name.trim() || "Customer",
+    phone: input.phone?.trim() || undefined,
     status: "active",
     mfa: false,
     // Held in the clear until it is used — see the note at the top of this file.
-    tempPassword,
+    tempPassword: newTempPassword(),
     mustChangePassword: true,
     invitedAt: new Date().toISOString(),
     invitedBy: actor.id,
   };
-  draft.users.push(account);
-  notify(draft, orderId, email, "email", `Your Autohub order ${orderId} — your customer portal sign-in details`);
-  return { email, tempPassword, reference };
+}
+
+/**
+ * Lost or never arrived: issue a fresh temporary password for a buyer. Whatever password they
+ * had stops working, and they choose a new one of their own at their next sign-in.
+ */
+export function resetCustomerAccess(account: StaffUser): string {
+  const tempPassword = newTempPassword();
+  Object.assign(account, { tempPassword, passwordHash: undefined, mustChangePassword: true, status: "active" });
+  return tempPassword;
 }
 
 /* ------------------------------------------------------- What the buyer sees */

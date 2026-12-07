@@ -24,7 +24,7 @@ import { Logo } from "@/components/layout/Logo";
 import { authService } from "@/services/auth";
 import { setPendingUser, useSession } from "@/store/session";
 import { DEMO_PASSWORD, DEMO_USERS } from "@/mocks/session";
-import { ROLE_LABELS, SIGN_IN_ROLES, type Role } from "@/types/auth";
+import { ROLES, ROLE_LABELS, type Role } from "@/types/auth";
 
 const ROLE_META: Record<Role, { icon: LucideIcon; tab: string; blurb: string }> = {
   admin: { icon: ShieldCheck, tab: "Admin", blurb: "Users, roles and order oversight (view only)." },
@@ -33,6 +33,34 @@ const ROLE_META: Record<Role, { icon: LucideIcon; tab: string; blurb: string }> 
   checker: { icon: BadgeCheck, tab: "Checker", blurb: "Review and approve vehicle releases." },
   customer: { icon: UserRound, tab: "Customer", blurb: "Track the orders placed for you and where each vehicle is." },
 };
+
+/** One option in the role switcher. `wide` is the buyer's full-width row under the team row. */
+function RoleTab({ role, active, onSelect, wide }: { role: Role; active: boolean; onSelect: (r: Role) => void; wide?: boolean }) {
+  const { icon: Icon, tab } = ROLE_META[role];
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={() => onSelect(role)}
+      className={cn(
+        "relative flex h-10 items-center justify-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
+        active ? "text-ink-900" : "text-ink-500 hover:text-ink-900",
+      )}
+    >
+      {active && (
+        <motion.span
+          layoutId="role-tab"
+          className="absolute inset-0 rounded-xl bg-white shadow-sm ring-1 shadow-slate-900/5 ring-line"
+          transition={{ type: "spring", stiffness: 450, damping: 34 }}
+        />
+      )}
+      <Icon className={cn("relative size-4 shrink-0", active ? "text-brand-600" : "text-ink-400")} />
+      <span className="relative">{tab}</span>
+      {wide && <span className={cn("relative text-[12px] font-normal", active ? "text-ink-500" : "text-ink-400")}>· buyer</span>}
+    </button>
+  );
+}
 
 export function LoginForm() {
   const router = useRouter();
@@ -85,51 +113,32 @@ export function LoginForm() {
       <h1 className="text-[30px] leading-tight font-bold tracking-tight text-ink-900">Welcome back</h1>
       <p className="mt-1.5 text-[15px] text-ink-500">Sign in to the Autohub Continuity workspace.</p>
 
-      {/* Role switcher */}
-      <div
-        role="tablist"
-        aria-label="Sign in as"
-        className="mt-8 grid grid-cols-3 gap-1 rounded-2xl border border-line bg-slate-50 p-1 shadow-inner shadow-slate-900/[0.02] min-[420px]:grid-cols-5"
-      >
-        {SIGN_IN_ROLES.map((r) => {
-          const { icon: Icon, tab } = ROLE_META[r];
-          const active = r === role;
-          return (
-            <button
-              key={r}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => selectRole(r)}
-              className={cn(
-                "relative flex h-10 items-center justify-center gap-1.5 rounded-xl text-[12.5px] font-medium transition-colors",
-                active ? "text-ink-900" : "text-ink-500 hover:text-ink-900",
-              )}
-            >
-              {active && (
-                <motion.span
-                  layoutId="role-tab"
-                  className="absolute inset-0 rounded-xl bg-white shadow-sm ring-1 shadow-slate-900/5 ring-line"
-                  transition={{ type: "spring", stiffness: 450, damping: 34 }}
-                />
-              )}
-              <Icon className={cn("relative hidden size-3.5 shrink-0 min-[420px]:block", active && "text-brand-600")} />
-              <span className="relative">{tab}</span>
-            </button>
-          );
-        })}
+      {/*
+        Role switcher. The four Autohub teams share a segmented row; the buyer sits on its own
+        beneath it, because a customer account is a different kind of login (no staff number, no
+        authenticator) — and because five labels in one row of a 440px card leaves no room to read.
+      */}
+      <div role="tablist" aria-label="Sign in as" className="mt-8 rounded-2xl border border-line bg-slate-50 p-1 shadow-inner shadow-slate-900/[0.02]">
+        <div className="grid grid-cols-2 gap-1 min-[380px]:grid-cols-4">
+          {ROLES.map((r) => (
+            <RoleTab key={r} role={r} active={r === role} onSelect={selectRole} />
+          ))}
+        </div>
+        <div className="mt-1 border-t border-line/80 pt-1">
+          <RoleTab role="customer" active={role === "customer"} onSelect={selectRole} wide />
+        </div>
       </div>
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.p
           key={role}
-          className="mt-3 flex items-baseline gap-1.5 px-1 text-[13px] text-ink-500"
+          className="mt-3.5 flex items-start gap-2 px-1 text-[13px] leading-relaxed text-ink-500"
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 4 }}
           transition={{ duration: 0.18 }}
         >
-          <span className="size-1.5 shrink-0 -translate-y-px rounded-full bg-brand-500" />
+          <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-brand-500" />
           <span>
             <span className="font-medium text-ink-700">{ROLE_LABELS[role]}</span>
             <span className="px-1.5 text-slate-300">·</span>

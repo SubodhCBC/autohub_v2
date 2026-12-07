@@ -8,6 +8,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   BadgeCheck,
   Briefcase,
+  CarFront,
   KeyRound,
   Shield,
   Users,
@@ -45,17 +46,26 @@ import { dateTime, relative } from "@/lib/format";
 import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
-import { ROLES, ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
+import { SIGN_IN_ROLES, ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
+import { buildCustomerAccount, resetCustomerAccess } from "@/domain/customers";
 import type { Database, StaffUser } from "@/types/domain";
 
-/** Admins invite operational roles; admin accounts are provisioned separately. */
-const INVITABLE: Role[] = ["employee", "finance", "checker"];
+/**
+ * Admins invite operational roles; admin accounts are provisioned separately. A buyer can be
+ * invited too — Create order opens their account automatically, so this is for the buyer whose
+ * order carried no email, or who needs their access sent again.
+ */
+const INVITABLE: Role[] = ["employee", "finance", "checker", "customer"];
+
+/** A buyer's account: no staff number, no work address, and a temporary password instead of a link. */
+const isBuyer = (role: Role) => role === "customer";
 
 const ROLE_CARDS: Record<string, { icon: ReactNode; blurb: string }> = {
   admin: { icon: <Shield />, blurb: "Oversees the workspace — users, rules and every order, view only" },
   employee: { icon: <Briefcase />, blurb: "Captures orders and works the queue" },
   finance: { icon: <Wallet />, blurb: "Invoices, payments and payment clearing" },
   checker: { icon: <BadgeCheck />, blurb: "Risk checks before the PO and release clearance" },
+  customer: { icon: <CarFront />, blurb: "A buyer — follows the orders placed for them, nothing else" },
 };
 
 const EMPTY_INVITE = {
@@ -78,9 +88,14 @@ const PHONE_RE = /^\+?[\d\s()-]{7,20}$/;
 /** The user's fields — one form for Invite a user and Edit user, so both always ask for the same things. */
 type UserForm = typeof EMPTY_INVITE;
 
-/** Required: name, a valid work email and phone, street, city, postcode and country. */
+/**
+ * Staff — name, a valid work email and phone, street, city, postcode and country.
+ * A buyer is not an employee: all Autohub needs is who they are and where to email them.
+ */
 const userFormValid = (v: UserForm) =>
-  !!v.name.trim() && EMAIL_RE.test(v.email.trim()) && PHONE_RE.test(v.phone.trim()) && !!v.street.trim() && !!v.city.trim() && !!v.postcode.trim() && !!v.country.trim();
+  isBuyer(v.role)
+    ? !!v.name.trim() && EMAIL_RE.test(v.email.trim()) && (!v.phone.trim() || PHONE_RE.test(v.phone.trim()))
+    : !!v.name.trim() && EMAIL_RE.test(v.email.trim()) && PHONE_RE.test(v.phone.trim()) && !!v.street.trim() && !!v.city.trim() && !!v.postcode.trim() && !!v.country.trim();
 
 /** A saved user as form values (Edit user starts from these). */
 const formOf = (u: StaffUser): UserForm => ({
@@ -163,13 +178,14 @@ function RoleCard({ role, active, locked, onClick }: { role: Role; active: boole
  */
 function UserFormFields({ value, onChange, lockedRole }: { value: UserForm; onChange: (v: UserForm) => void; lockedRole?: boolean }) {
   const set = (k: keyof UserForm) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
+  const buyer = isBuyer(value.role);
   return (
     <>
       <UserSection icon={<Shield />} title="Role" caption={lockedRole ? "Set when the user was invited" : "What they can do in Autohub"}>
         {lockedRole ? (
           <RoleCard role={value.role} active locked />
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Role">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Role">
             {INVITABLE.map((r) => (
               <RoleCard key={r} role={r} active={value.role === r} onClick={() => onChange({ ...value, role: r })} />
             ))}
@@ -177,23 +193,25 @@ function UserFormFields({ value, onChange, lockedRole }: { value: UserForm; onCh
         )}
       </UserSection>
 
-      <UserSection icon={<User />} title="Personal & contact" caption="How the team reaches them">
+      <UserSection icon={<User />} title={buyer ? "Buyer & contact" : "Personal & contact"} caption={buyer ? "Who they are, and where their sign-in details go" : "How the team reaches them"}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Full name" required>
-            <Input leftIcon={<User />} value={value.name} onChange={set("name")} placeholder="e.g. Kahu Mitchell" autoComplete="name" />
+          <Field label={buyer ? "Contact name" : "Full name"} required>
+            <Input leftIcon={<User />} value={value.name} onChange={set("name")} placeholder={buyer ? "e.g. Ben Harris" : "e.g. Kahu Mitchell"} autoComplete="name" />
           </Field>
-          <Field label="Job title">
-            <Input leftIcon={<Briefcase />} value={value.title} onChange={set("title")} placeholder="e.g. Logistics Coordinator" />
+          <Field label={buyer ? "Company" : "Job title"} hint={buyer ? "Shown as the buyer on their orders." : undefined}>
+            <Input leftIcon={<Briefcase />} value={value.title} onChange={set("title")} placeholder={buyer ? "e.g. Harbourview Motors" : "e.g. Logistics Coordinator"} />
           </Field>
-          <Field label="Work email" required>
-            <Input leftIcon={<Mail />} type="email" value={value.email} onChange={set("email")} placeholder="name@autohub.test" autoComplete="email" />
+          <Field label={buyer ? "Email" : "Work email"} required hint={buyer ? "The address on their orders — it's what they sign in with." : undefined}>
+            <Input leftIcon={<Mail />} type="email" value={value.email} onChange={set("email")} placeholder={buyer ? "orders@buyer.test" : "name@autohub.test"} autoComplete="email" />
           </Field>
-          <Field label="Phone" required>
+          <Field label="Phone" required={!buyer}>
             <Input leftIcon={<Phone />} type="tel" value={value.phone} onChange={set("phone")} placeholder="+64 21 555 0142" autoComplete="tel" />
           </Field>
         </div>
       </UserSection>
 
+      {/* A buyer's address belongs on their order, not on their login. */}
+      {!buyer && (
       <UserSection icon={<MapPin />} title="Address" caption="Work address">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Street address" required className="sm:col-span-2 lg:col-span-3">
@@ -216,6 +234,7 @@ function UserFormFields({ value, onChange, lockedRole }: { value: UserForm; onCh
           </Field>
         </div>
       </UserSection>
+      )}
     </>
   );
 }
@@ -286,9 +305,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   const actor = { id: me.id, role: me.role };
   const lastActive = (id: string) => db.audit.find((e) => e.actorId === id)?.at;
 
-  // Staff only — buyers have Customer portal accounts, opened by Create order (domain/customers),
-  // and are not invited, suspended or given roles here.
-  const staff = useMemo(() => db.users.filter((u) => u.role !== "customer"), [db]);
+  const staff = db.users;
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -302,6 +319,16 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
     const email = form.email.trim().toLowerCase();
     if (db.users.some((u) => u.email === email)) {
       toast.error("Already a user", email);
+      return;
+    }
+    // A buyer's account is the same one Create order opens: active, on a temporary password,
+    // and made to choose their own at their first sign-in (domain/customers).
+    if (isBuyer(form.role)) {
+      const buyer = buildCustomerAccount(db, actor, { name: form.name, email, company: form.title, phone: form.phone });
+      update(actor, "Customer portal access sent", `${buyer.title} · ${buyer.email}`, (d) => d.users.push(buyer), "users.manage");
+      setInviting(false);
+      setForm(EMPTY_INVITE);
+      setInvited(buyer);
       return;
     }
     const newUser: StaffUser = {
@@ -333,6 +360,18 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   }
 
   const inviteLink = (u: StaffUser) => `${typeof window === "undefined" ? "" : window.location.origin}/login/activate?token=${u.inviteToken}`;
+
+  /** Buyer lost their password (or never got the email): issue a new temporary one. */
+  function resendAccess(u: StaffUser) {
+    let next: StaffUser | undefined;
+    update(actor, "Customer portal access re-sent", `${u.title} · ${u.email}`, (d) => {
+      const account = d.users.find((x) => x.id === u.id);
+      if (!account) return;
+      resetCustomerAccess(account);
+      next = account;
+    }, "users.manage");
+    if (next) setInvited({ ...next });
+  }
 
   function copyLink(u: StaffUser) {
     navigator.clipboard?.writeText(inviteLink(u)).then(
@@ -433,7 +472,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
         {(
           [
             { id: "users", label: "Users", sub: "People & access", icon: <Users />, count: staff.length },
-            { id: "roles", label: "Roles", sub: "Permissions by role", icon: <KeyRound />, count: ROLES.length },
+            { id: "roles", label: "Roles", sub: "Permissions by role", icon: <KeyRound />, count: SIGN_IN_ROLES.length },
           ] as const
         ).map((t) => {
           const active = tab === t.id;
@@ -501,7 +540,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                   setFilter(v);
                   paged.setPage(1);
                 }}
-                items={[{ value: "all", label: "All", count: staff.length }, ...ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], count: staff.filter((u) => u.role === r).length }))]}
+                items={[{ value: "all", label: "All", count: staff.length }, ...SIGN_IN_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], count: staff.filter((u) => u.role === r).length }))]}
               />
             }
             toolbar={
@@ -564,6 +603,11 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                           </Button>
                         ) : (
                           <div className="flex justify-end gap-1.5">
+                            {isBuyer(u.role) && (
+                              <Button size="sm" variant="secondary" leftIcon={<KeyRound />} onClick={() => resendAccess(u)}>
+                                Re-send access
+                              </Button>
+                            )}
                             <Button size="sm" variant="secondary" leftIcon={<Pencil />} onClick={() => openEdit(u)}>
                               Edit
                             </Button>
@@ -622,7 +666,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
       <Modal
         open={!!invited}
         onClose={() => setInvited(null)}
-        title="Invitation ready"
+        title={invited && isBuyer(invited.role) ? "Portal access ready" : "Invitation ready"}
         description={invited ? `${invited.name} · ${ROLE_LABELS[invited.role]}` : undefined}
         icon={<MailCheck />}
         footer={
@@ -630,15 +674,48 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
             <Button variant="secondary" onClick={() => setInvited(null)}>
               Done
             </Button>
-            {invited && (
-              <Button leftIcon={<Copy />} onClick={() => copyLink(invited)}>
-                Copy activation link
-              </Button>
-            )}
+            {invited &&
+              (isBuyer(invited.role) ? (
+                <Button
+                  leftIcon={<Copy />}
+                  onClick={() =>
+                    navigator.clipboard?.writeText(invited.tempPassword ?? "").then(
+                      () => toast.success("Temporary password copied", invited.email),
+                      () => toast.error("Couldn't copy", "Copy it from the dialog instead."),
+                    )
+                  }
+                >
+                  Copy password
+                </Button>
+              ) : (
+                <Button leftIcon={<Copy />} onClick={() => copyLink(invited)}>
+                  Copy activation link
+                </Button>
+              ))}
           </>
         }
       >
-        {invited && (
+        {/* A buyer signs in with a temporary password emailed to them — there is no activation link. */}
+        {invited && isBuyer(invited.role) && (
+          <div className="space-y-4">
+            <p className="text-[13px] leading-relaxed text-ink-700">
+              We&apos;ve emailed <span className="font-semibold text-ink-900">{invited.email}</span> their sign-in details. They sign in on the Customer tab and choose their own password straight away.
+            </p>
+            <div className="flex items-center gap-3 rounded-xl border border-sage-200 bg-sage-50/60 p-3">
+              <KeyRound className="size-4 shrink-0 text-sage-700" />
+              <div className="min-w-0">
+                <p className="text-[11.5px] font-semibold tracking-[0.06em] text-sage-800 uppercase">Temporary password</p>
+                <code className="font-mono text-[14px] font-semibold tracking-wide text-ink-900">{invited.tempPassword}</code>
+              </div>
+            </div>
+            <ul className="space-y-1.5 text-[12.5px] text-ink-500">
+              <li>• It stops working as soon as they set their own password.</li>
+              <li>• They&apos;ll see the orders placed for {invited.email} — nothing else.</li>
+              <li>• Lost it? Use &ldquo;Re-send access&rdquo; on their row for a new one.</li>
+            </ul>
+          </div>
+        )}
+        {invited && !isBuyer(invited.role) && (
           <div className="space-y-4">
             <p className="text-[13px] leading-relaxed text-ink-700">
               Send this one-time link to <span className="font-semibold text-ink-900">{invited.email}</span>. They&apos;ll set a password and enrol an authenticator app, then sign in on the {ROLE_LABELS[invited.role]} tab.
@@ -860,7 +937,7 @@ function RolesTab({ db }: { db: Database }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {ROLES.map((r) => {
+        {SIGN_IN_ROLES.map((r) => {
           const members = db.users.filter((u) => u.role === r);
           const active = members.filter((u) => u.status === "active").length;
           const invited = members.filter((u) => u.status === "invited").length;

@@ -21,6 +21,12 @@ export type QueueGroup = {
   orders: Order[];
   /** Orders in this group whose turn is this role's. */
   actionable: Order[];
+  /**
+   * Orders here stopped by an open blocking exception. They stay in the group — an order that
+   * vanishes from every queue is an order nobody remembers — but they are never this role's
+   * turn, so they don't reach `actionable` or the sidebar badge. Lists mark them "Blocked".
+   */
+  blocked: Order[];
 };
 
 type GroupDef = {
@@ -28,8 +34,6 @@ type GroupDef = {
   label: string;
   hint: string;
   statuses: StatusKey[];
-  /** Leave out orders with an open blocking exception — they wait on the Exceptions page instead. */
-  cleanOnly?: boolean;
 };
 
 /**
@@ -72,7 +76,7 @@ const GROUPS: Partial<Record<Role, GroupDef[]>> = {
   employee: [
     // Orders created in the app get their PO at creation; this holds the ones that still need one
     // (bulk-imported orders to price, or orders stopped by a blocking exception).
-    { id: "po", label: "Price & PO", hint: "Set the price breakdown and generate the PO. Highest-risk orders wait for the Checker's risk check before the PO", statuses: ["draft", "pricing"], cleanOnly: true },
+    { id: "po", label: "Price & PO", hint: "Set the price breakdown and generate the PO. An order stopped by a blocking exception stays here, marked Blocked, until it's resolved", statuses: ["draft", "pricing"] },
     // Stays here for the whole Finance phase. Finance's Record payment — which also clears it — is
     // what takes an order out of this group, straight to the Checker.
     { id: "payment", label: "Awaiting payment", hint: "With Finance — invoice sent, waiting for the customer's payment to be received and cleared", statuses: EMPLOYEE_STATUSES.payment },
@@ -268,15 +272,30 @@ export function queueFor(db: Database, role: Role): QueueGroup[] {
   const withChecker = role === "employee" ? withCheckerIds(db) : new Set<string>();
   const waitingOnChecker = (o: Order) => withChecker.has(o.id) && !onCheckerHold(o);
   return (GROUPS[role] ?? []).map((g) => {
-    const base = g.statuses.flatMap((s) => byStatus.get(s) ?? []).filter((o) => !g.cleanOnly || blockingExceptions(db, o.id).length === 0);
+    const base = g.statuses.flatMap((s) => byStatus.get(s) ?? []);
     const orders =
       g.id === "po" && role === "employee"
         ? base.filter((o) => !withChecker.has(o.id))
         : g.id === "checker" && role === "employee"
           ? db.orders.filter((o) => withChecker.has(o.id)).sort((a, b) => latestWithChecker(db)(a.id, b.id))
           : base;
+    const blocked = orders.filter((o) => blockingExceptions(db, o.id).length > 0);
+    /*
+     * Price & PO: a blocking exception stops the order being priced, so it isn't this role's
+     * turn — but it stays in the list, marked Blocked, rather than disappearing. Awaiting
+     * Checker is the exception to the exception: an order the Checker put on hold is back with
+     * the employee precisely to fix what was flagged, so it stays actionable.
+     */
+     const stoppedHere = g.id === "po" ? new Set(blocked.map((o) => o.id)) : new Set<string>();
     // Waiting on a Checker request isn't the employee's turn; a held order (back with you) is.
-    return { ...g, orders, actionable: orders.filter((o) => (g.id === "checker" && role === "employee" ? onCheckerHold(o) : STATUS[statusOf(o).key].owner === role && !waitingOnChecker(o))) };
+    return {
+      ...g,
+      orders,
+      blocked,
+      actionable: orders.filter((o) =>
+        g.id === "checker" && role === "employee" ? onCheckerHold(o) : !stoppedHere.has(o.id) && STATUS[statusOf(o).key].owner === role && !waitingOnChecker(o),
+      ),
+    };
   });
 }
 

@@ -135,11 +135,13 @@ function CreatedModal({ created: c, onView, onNew }: { created: Created | null; 
   return (
     <SuccessDialog
       open={!!c}
+      // Carries the buyer's temporary password and a choice of next step — it waits to be read.
+      autoCloseMs={0}
       onClose={onNew}
       title={c?.highRisk && !c.stopped ? "Order created · risk check sent" : "Order created"}
       body={
         c?.stopped
-          ? "Saved to Price & PO with a blocking exception."
+          ? "Saved to Price & PO, marked Blocked: an exception stops it being priced until it's resolved."
           : c?.highRisk
             ? "Saved and sent to the Checker for a risk check. It waits in My work queue › Awaiting Checker."
             : "Saved and sent to Price & PO."
@@ -201,7 +203,7 @@ function CreatedModal({ created: c, onView, onNew }: { created: Created | null; 
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.06em] text-brand-700 uppercase">Next step</p>
             <p className="text-[13px] text-ink-800">{c.stopped
-                ? "Resolve the exception, then set the price breakdown and generate the PO."
+                ? "Resolve the exception — from the order or the Exceptions page — then set the price breakdown and generate the PO."
                 : c.highRisk
                   ? "The Checker reviews the risk check. Pricing & PO opens once it's approved."
                   : "Set the price breakdown and generate the PO."}</p>

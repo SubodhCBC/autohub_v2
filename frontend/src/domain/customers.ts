@@ -20,7 +20,7 @@
  */
 import type { Actor } from "./workflow";
 import { notify } from "./workflow";
-import type { Customer, Database, Order, StaffUser } from "@/types/domain";
+import type { Customer, CustomerRegistration, Database, Order, StaffUser } from "@/types/domain";
 import type { SessionUser } from "@/types/auth";
 
 /** A customer account and its orders are matched on this. */
@@ -129,6 +129,51 @@ export function resetCustomerAccess(account: StaffUser): string {
   const tempPassword = newTempPassword();
   Object.assign(account, { tempPassword, passwordHash: undefined, mustChangePassword: true, status: "active" });
   return tempPassword;
+}
+
+/* --------------------------------------------------------- Self-registration */
+
+/** Why a registration couldn't go ahead, in words the person reading them can act on. */
+export type RegisterRefusal = { reason: "exists"; message: string };
+
+export type RegisterResult = {
+  account: StaffUser;
+  /** Orders Autohub had already placed for this email — in their portal from the first sign-in. */
+  existingOrders: number;
+};
+
+/**
+ * A buyer registering themselves from the sign-in screen (domain/registration holds the form).
+ *
+ * The account is the same one Create order or an admin invite would open — `buildCustomerAccount`
+ * shapes all three — so it lands active, on a temporary password, with their own password still
+ * to choose. Registering with the address Autohub already has on their orders means those orders
+ * are in the portal from the first sign-in, because `ordersForCustomer` matches on email.
+ *
+ * Mutates `draft`; returns the refusal instead when that email already has a login.
+ */
+export function registerCustomer(draft: Database, input: CustomerRegistration): RegisterResult | RegisterRefusal {
+  const email = input.email.trim();
+  if (customerAccountFor(draft, email)) {
+    return { reason: "exists", message: "That email already has an Autohub portal account — sign in instead, or ask us to re-send your access." };
+  }
+  // Staff sign in on the same screen; one address can't be two accounts.
+  if (draft.users.some((u) => key(u.email) === key(email))) {
+    return { reason: "exists", message: "That email is already in use at Autohub. Sign in with it, or register with a different address." };
+  }
+
+  const actor: Actor = { id: "system", role: "customer" };
+  const account = buildCustomerAccount(draft, actor, {
+    name: `${input.firstName} ${input.lastName}`.trim(),
+    email,
+    company: input.company,
+    phone: input.mobile || input.phone,
+  });
+  account.registration = input;
+  account.address = input.physical;
+  draft.users.push(account);
+  notify(draft, "", email, "email", `Welcome to Autohub — your customer portal is ready (${account.employeeId})`);
+  return { account, existingOrders: ordersForCustomer(draft, email).length };
 }
 
 /* ------------------------------------------------------- What the buyer sees */

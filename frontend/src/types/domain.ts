@@ -289,6 +289,36 @@ export type StaffAddress = {
   country: string;
 };
 
+/**
+ * What a buyer told Autohub when they registered (domain/registration). Kept on their account
+ * so Autohub has the company, the delivery address the export certificate is couriered to, and
+ * the billing address, without asking again on every order.
+ */
+export type CustomerRegistration = {
+  firstName: string;
+  lastName: string;
+  jobTitle?: string;
+  email: string;
+  mobile: string;
+  phone: string;
+  fax?: string;
+  importerType: string;
+  /** Supplied by a Registered Motor Trader. */
+  motorTraderRef?: string;
+  company: string;
+  physical: StaffAddress;
+  /** Where vehicles and the export certificate go; `sameAsPhysical` when it's the company address. */
+  delivery: { company?: string; sameAsPhysical: boolean; address: StaffAddress };
+  billing: { sameAsPhysical: boolean; address: StaffAddress };
+  website?: string;
+  /** NZ customers only. */
+  co2Number?: string;
+  heardFrom?: string;
+  /** When they agreed to the Autohub terms of trade. */
+  agreedTermsAt: ISODate;
+  registeredAt: ISODate;
+};
+
 export type StaffUser = {
   id: ID;
   /** Staff number shown to people, e.g. "EMP-1001" (the `id` stays internal). */
@@ -315,6 +345,8 @@ export type StaffUser = {
   tempPassword?: string;
   /** Signed in on a temporary password: choose a real one before the portal opens. */
   mustChangePassword?: boolean;
+  /** Customer accounts opened by the buyer themselves: what they told us when they registered. */
+  registration?: CustomerRegistration;
   invitedAt?: ISODate;
   invitedBy?: ID;
 };

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, Check, KeyRound, LogOut, MonitorSmartphone, RotateCcw, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { Bell, Building2, Check, KeyRound, LogOut, MapPin, MonitorSmartphone, Phone, ReceiptText, RotateCcw, ShieldCheck, Truck, UserRound, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { useWorkspace } from "@/hooks/useWorkspace";
@@ -18,7 +18,7 @@ import { authService } from "@/services/auth";
 import { DEMO_PASSWORD } from "@/mocks/session";
 import { PASSWORD_RULES, passwordOk, sha256 } from "@/lib/crypto";
 import { ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
-import type { Database, StaffUser } from "@/types/domain";
+import type { CustomerRegistration, Database, StaffAddress, StaffUser } from "@/types/domain";
 
 /* --------------------------------------------------------------------------
    Sections — also the targets of the profile menu (/profile#security …)
@@ -30,6 +30,13 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "session", label: "Session", icon: MonitorSmartphone },
 ];
+
+/**
+ * The buyer also has what they told Autohub when they registered — their company and the three
+ * addresses — so their menu carries a section for it, right after Profile.
+ */
+const sectionsFor = (role: Role) =>
+  role === "customer" ? [SECTIONS[0], { id: "registration", label: "Company & addresses", icon: Building2 }, ...SECTIONS.slice(1)] : SECTIONS;
 
 /** Email alerts each portal can opt in to. In-app notifications are always on. */
 const ALERTS: Record<Role, { id: string; label: string; hint: string }[]> = {
@@ -108,7 +115,7 @@ function ProfileView({ db, me, record }: { db: Database; me: SessionUser; record
             </div>
           </div>
           <nav className="p-2" aria-label="Profile sections">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+            {sectionsFor(me.role).map(({ id, label, icon: Icon }) => (
               <a
                 key={id}
                 href={`#${id}`}
@@ -125,8 +132,13 @@ function ProfileView({ db, me, record }: { db: Database; me: SessionUser; record
 
         <div className="min-w-0 space-y-5">
           <Section id="profile">
-            <ProfileDetails me={me} actor={actor} />
+            <ProfileDetails me={me} record={record} actor={actor} />
           </Section>
+          {me.role === "customer" && (
+            <Section id="registration">
+              <RegistrationCard record={record} />
+            </Section>
+          )}
           <Section id="security">
             <PasswordCard me={me} record={record} actor={actor} />
           </Section>
@@ -160,9 +172,12 @@ type Actor = { id: string; role: Role };
    Profile details
    -------------------------------------------------------------------------- */
 
-function ProfileDetails({ me, actor }: { me: SessionUser; actor: Actor }) {
+function ProfileDetails({ me, record, actor }: { me: SessionUser; record?: StaffUser; actor: Actor }) {
   const [name, setName] = useState(me.name);
   const [title, setTitle] = useState(me.title);
+  // A buyer isn't staff: their "title" is the company they buy as, and they have no Autohub role.
+  const buyer = me.role === "customer";
+  const reg = record?.registration;
   const dirty = name.trim() !== me.name || title.trim() !== me.title;
   const valid = name.trim().length >= 2 && title.trim().length >= 2;
 
@@ -185,18 +200,39 @@ function ProfileDetails({ me, actor }: { me: SessionUser; actor: Actor }) {
     <Panel title="Profile">
       <form onSubmit={save} className="space-y-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Full name" htmlFor="pf-name" required>
+          <Field label={buyer ? "Contact name" : "Full name"} htmlFor="pf-name" required>
             <Input id="pf-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </Field>
-          <Field label="Job title" htmlFor="pf-title" required>
-            <Input id="pf-title" value={title} onChange={(e) => setTitle(e.target.value)} autoComplete="organization-title" />
+          <Field label={buyer ? "Company" : "Job title"} htmlFor="pf-title" required>
+            <Input id="pf-title" value={title} onChange={(e) => setTitle(e.target.value)} autoComplete={buyer ? "organization" : "organization-title"} />
           </Field>
-          <Field label="Work email" htmlFor="pf-email" hint="Your sign-in email is managed by your administrator.">
+          <Field label={buyer ? "Email" : "Work email"} htmlFor="pf-email" hint={buyer ? "Your sign-in, and where your order updates go." : "Your sign-in email is managed by your administrator."}>
             <Input id="pf-email" value={me.email} disabled />
           </Field>
-          <Field label="Role" htmlFor="pf-role" hint="Roles are assigned in Users & roles.">
-            <Input id="pf-role" value={ROLE_LABELS[me.role]} disabled />
-          </Field>
+          {buyer ? (
+            <Field label="Job title" htmlFor="pf-jobtitle" hint={reg ? undefined : "Added when you register."}>
+              <Input id="pf-jobtitle" value={reg?.jobTitle ?? "\u2014"} disabled />
+            </Field>
+          ) : (
+            <Field label="Role" htmlFor="pf-role" hint="Roles are assigned in Users & roles.">
+              <Input id="pf-role" value={ROLE_LABELS[me.role]} disabled />
+            </Field>
+          )}
+          {buyer && (
+            <>
+              <Field label="Mobile" htmlFor="pf-mobile">
+                <Input id="pf-mobile" value={reg?.mobile ?? record?.phone ?? "\u2014"} disabled />
+              </Field>
+              <Field label="Phone" htmlFor="pf-phone">
+                <Input id="pf-phone" value={reg?.phone ?? "\u2014"} disabled />
+              </Field>
+              {reg?.fax && (
+                <Field label="Fax" htmlFor="pf-fax">
+                  <Input id="pf-fax" value={reg.fax} disabled />
+                </Field>
+              )}
+            </>
+          )}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
           <Button
@@ -215,6 +251,95 @@ function ProfileDetails({ me, actor }: { me: SessionUser; actor: Actor }) {
         </div>
       </form>
     </Panel>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Company & addresses (customer)
+   -------------------------------------------------------------------------- */
+
+const line = (a?: StaffAddress) => (a ? [a.street, a.suburb, a.city, a.postcode, a.country].filter(Boolean).join(", ") : "");
+
+/**
+ * What the buyer told Autohub when they registered: their company, and the three addresses the
+ * business runs on — where they are, where vehicles and the export certificate go, and where
+ * invoices go. Read-only on purpose: changing a delivery address is a phone call to Customer
+ * Services, exactly as the registration form says.
+ */
+function RegistrationCard({ record }: { record?: StaffUser }) {
+  const reg: CustomerRegistration | undefined = record?.registration;
+
+  if (!reg) {
+    return (
+      <Panel title="Company & addresses">
+        <p className="text-[13.5px] leading-relaxed text-ink-600">
+          Autohub opened this account with your order, so we only hold your name and email so far — your company and delivery addresses are on the orders themselves.
+        </p>
+        <p className="mt-3 text-[12.5px] text-ink-500">
+          To have them added to your account, contact <span className="font-medium text-brand-600">customerservices@autohub.co.nz</span>.
+        </p>
+      </Panel>
+    );
+  }
+
+  return (
+    <Panel title="Company & addresses">
+      <div className="space-y-5">
+        <Block icon={<Building2 />} title="Company">
+          <Row label="Company / account name" value={reg.company} />
+          <Row label="Type of importer" value={reg.importerType} />
+          {reg.motorTraderRef && <Row label="Motor trader registration" value={reg.motorTraderRef} mono />}
+          {reg.website && <Row label="Website" value={reg.website} />}
+          {reg.co2Number && <Row label="CO2 number" value={reg.co2Number} mono />}
+          {record?.employeeId && <Row label="Autohub account" value={record.employeeId} mono />}
+        </Block>
+
+        <Block icon={<MapPin />} title="Physical address" caption="Where your business is.">
+          <Row label="Address" value={line(reg.physical)} />
+        </Block>
+
+        <Block icon={<Truck />} title="Car delivery address" caption="Where your vehicles and the export certificate are sent.">
+          {reg.delivery.company && <Row label="Delivery company" value={reg.delivery.company} />}
+          <Row label="Address" value={reg.delivery.sameAsPhysical ? `${line(reg.physical)} (same as physical)` : line(reg.delivery.address)} />
+        </Block>
+
+        <Block icon={<ReceiptText />} title="Billing address" caption="Where invoices go.">
+          <Row label="Address" value={reg.billing.sameAsPhysical ? `${line(reg.physical)} (same as physical)` : line(reg.billing.address)} />
+        </Block>
+
+        <p className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-600">
+          <Phone className="mt-px size-4 shrink-0 text-ink-400" />
+          <span>
+            To change any of these, contact Customer Services on <span className="font-medium text-brand-600">09 411 7425</span> or{" "}
+            <span className="font-medium text-brand-600">customerservices@autohub.co.nz</span>.
+          </span>
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
+function Block({ icon, title, caption, children }: { icon: ReactNode; title: string; caption?: string; children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <header className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-ink-600 ring-1 ring-slate-200/80 ring-inset [&_svg]:size-4">{icon}</span>
+        <div className="min-w-0">
+          <p className="truncate text-[13.5px] font-semibold text-ink-900">{title}</p>
+          {caption && <p className="truncate text-[12px] text-ink-500">{caption}</p>}
+        </div>
+      </header>
+      <dl className="px-4 py-1">{children}</dl>
+    </div>
+  );
+}
+
+function Row({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-b border-slate-100 py-2.5 last:border-b-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+      <dt className="shrink-0 text-[12.5px] text-ink-500">{label}</dt>
+      <dd className={cn("min-w-0 text-[13px] font-medium text-ink-900 sm:text-right", mono && "font-mono tracking-tight")}>{value || <span className="font-sans font-normal text-ink-300">\u2014</span>}</dd>
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@
 import { portalHome } from "@/lib/portal";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   BadgeCheck,
@@ -240,7 +241,10 @@ export function LoginForm() {
       <p className="mt-8 border-t border-line pt-6 text-center text-[13px] text-ink-500">
         {role === "customer" ? (
           <>
-            First time here? <span className="font-medium text-ink-900">Your sign-in details are emailed with your first order</span>
+            New to Autohub?{" "}
+            <Link href="/register" className="font-semibold text-brand-600 hover:text-brand-700">
+              Register as a customer
+            </Link>
           </>
         ) : (
           <>

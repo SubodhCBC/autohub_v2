@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CarFront, CircleCheck, Inbox } from "lucide-react";
+import { ArrowRight, CarFront, CircleCheck, Inbox, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch, EntriesLabel } from "@/components/layout/PageSection";
@@ -69,6 +69,8 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
   const firstRun = db.orders.length === 0;
   // Price & PO: everything is the employee's own draft/pricing work, so it skips Status and Value (not priced yet).
   const isPoQueue = g.id === "po";
+  // Orders here stopped by an open blocking exception (domain/queue) — listed, but not actionable.
+  const blockedIds = useMemo(() => new Set(g.blocked.map((o) => o.id)), [g]);
   // Employee › Awaiting payment / Awaiting Checker / Ready for release and Finance › Generate
   // invoice, Awaiting payment: shows which stage it is at instead of Status and Value
   // (both stay on the order page's card). Every group shows Created by · Requested by · Updated by · Created at · Requested at.
@@ -150,6 +152,13 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                   <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className={cn("group", !yours && "opacity-75")}>
                     <TD className="whitespace-nowrap">
                       <p className="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap text-ink-900 group-hover:text-brand-700">{o.id}</p>
+                      {/* Stopped by an exception: still listed, but not work you can take on. */}
+                      {blockedIds.has(o.id) && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-red-700 ring-1 ring-red-200 ring-inset">
+                          <ShieldAlert className="size-3" />
+                          Blocked
+                        </span>
+                      )}
                     </TD>
                     <TD>
                       <div className="flex items-center gap-3 whitespace-nowrap">

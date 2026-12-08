@@ -15,7 +15,7 @@ export function isPortal(value: unknown): value is Role {
 }
 
 /** Paths that live outside the portals. */
-const PUBLIC = ["/login"];
+const PUBLIC = ["/login", "/register"];
 
 /** Prefix an in-app path with the portal: ("/orders/AH-1", "employee") → "/employee/orders/AH-1". */
 export function portalHref(path: string, portal: Role | undefined): string {

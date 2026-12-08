@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion, type Variants } from "framer-motion";
 import { ArrowLeft, Check, Send } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -12,32 +12,31 @@ import { EASE } from "@/lib/motion";
  * The two popups every workflow step ends with, for every role:
  *   1. ConfirmDialog — "Please confirm": what happens and who it goes to; Cancel goes back, the action button does it.
  *   2. SuccessDialog — the animated check that says it happened and what's next.
- * Autohub styling: a brand-tinted hero with a fine dot texture, the icon in layered rings, crisp fact rows,
- * and a short staggered entrance. All motion drops out under prefers-reduced-motion (MotionProvider).
+ * Autohub styling: a plain off-white hero (the app's own canvas colour) with the icon in layered
+ * rings, crisp fact rows and a short staggered entrance. The colour of the step comes from the icon
+ * tile and its halo, not from a wash behind them — the background stays quiet so the words lead.
+ * All motion drops out under prefers-reduced-motion (MotionProvider).
  */
 
 export type DialogFact = { label: string; value: ReactNode; mono?: boolean };
 type Tone = "brand" | "danger" | "success";
 
-const TONE: Record<Tone, { tile: string; halo: string; wash: string; dot: string; button: "primary" | "danger" | "success" }> = {
+const TONE: Record<Tone, { tile: string; halo: string; dot: string; button: "primary" | "danger" | "success" }> = {
   brand: {
     tile: "bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[0_14px_30px_-10px_rgb(229_39_26/0.6)]",
     halo: "bg-brand-500/25",
-    wash: "from-brand-50 via-brand-50/50",
     dot: "bg-brand-500",
     button: "primary",
   },
   danger: {
     tile: "bg-gradient-to-br from-red-500 to-red-700 text-white shadow-[0_14px_30px_-10px_rgb(220_38_38/0.6)]",
     halo: "bg-red-500/25",
-    wash: "from-red-50 via-red-50/50",
     dot: "bg-red-500",
     button: "danger",
   },
   success: {
     tile: "bg-gradient-to-br from-sage-500 to-sage-700 text-white shadow-[0_14px_30px_-10px_rgb(3_152_85/0.6)]",
     halo: "bg-sage-500/25",
-    wash: "from-sage-50 via-sage-50/50",
     dot: "bg-sage-500",
     button: "success",
   },
@@ -87,19 +86,12 @@ function Burst() {
   );
 }
 
-/** Brand-tinted hero with a centred icon in layered rings, an eyebrow pill, title and sub-line. */
+/** Off-white hero with a centred icon in layered rings, an eyebrow pill, title and sub-line. */
 function Hero({ tone, icon, eyebrow, title, sub, chip, success }: { tone: Tone; icon: ReactNode; eyebrow?: string; title: ReactNode; sub?: ReactNode; chip?: ReactNode; success?: boolean }) {
   const t = TONE[tone];
   const reduce = useReducedMotion();
   return (
-    <div className={cn("relative overflow-hidden bg-gradient-to-b to-white px-5 pt-10 pb-6 text-center sm:px-8 sm:pt-11 sm:pb-7", t.wash)}>
-      {/* Fine dot texture, fading out downwards */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.35] [mask-image:linear-gradient(to_bottom,black,transparent_75%)]"
-        style={{ backgroundImage: "radial-gradient(rgb(15 23 42 / 0.12) 1px, transparent 1px)", backgroundSize: "14px 14px" }}
-      />
-
+    <div className="relative overflow-hidden border-b border-slate-100 bg-canvas px-5 pt-10 pb-6 text-center sm:px-8 sm:pt-11 sm:pb-7">
       <motion.div variants={stack} initial="hidden" animate="show" className="relative">
         <motion.div variants={item} className="relative mx-auto size-[76px]">
           {/* Breathing halo (confirm) / one-off pulse (success) */}
@@ -122,7 +114,7 @@ function Hero({ tone, icon, eyebrow, title, sub, chip, success }: { tone: Tone; 
 
         {eyebrow && (
           <motion.p variants={item} className="mt-5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10.5px] font-bold tracking-[0.14em] text-ink-500 uppercase ring-1 ring-slate-200/80 ring-inset backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold tracking-[0.14em] text-ink-500 uppercase ring-1 ring-slate-200/80 ring-inset">
               <span className={cn("size-1.5 rounded-full", t.dot)} />
               {eyebrow}
             </span>
@@ -241,6 +233,9 @@ export function ConfirmDialog({
   );
 }
 
+/** How long a success dialog stays up on its own before closing. */
+const AUTO_CLOSE_MS = 1500;
+
 export function SuccessDialog({
   open,
   onClose,
@@ -250,6 +245,7 @@ export function SuccessDialog({
   facts,
   children,
   actions,
+  autoCloseMs,
 }: {
   open: boolean;
   onClose: () => void;
@@ -262,22 +258,62 @@ export function SuccessDialog({
   children?: ReactNode;
   /** The buttons; defaults to a single Done. */
   actions?: ReactNode;
+  /**
+   * Close on its own after this long. Defaults to 1.5s for a plain "it worked" — a step that
+   * only needs acknowledging shouldn't cost a click every time round a long workflow. A dialog
+   * with its own `actions` offers a choice, so it waits; pass 0 to hold any dialog open.
+   */
+  autoCloseMs?: number;
 }) {
+  const after = autoCloseMs ?? (actions ? 0 : AUTO_CLOSE_MS);
+  // Reading it is more important than closing it: hovering or focusing inside stops the clock.
+  const [held, setHeld] = useState(false);
+  // Each time it opens, start the clock again (the same reset the other dialogs use).
+  const [shownFor, setShownFor] = useState(false);
+  if (open !== shownFor) {
+    setShownFor(open);
+    if (open) setHeld(false);
+  }
+  // Held in a ref so an inline onClose (a new function every render) can't keep restarting it.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    if (!open || !after || held) return;
+    const t = setTimeout(() => closeRef.current(), after);
+    return () => clearTimeout(t);
+  }, [open, after, held]);
+
+  const counting = open && !!after && !held;
   return (
     <Modal open={open} onClose={onClose} title={typeof title === "string" ? title : "Done"} bare>
-      <Hero tone="success" icon={<DoneCheck />} title={title} sub={body} chip={chip} success />
-      <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-4 pt-1 pb-5 sm:px-7 sm:pb-7">
-        <Facts facts={facts} />
-        {children && <motion.div variants={item}>{children}</motion.div>}
-        <Actions single={!actions}>
-          {actions ?? (
-            <Button size="lg" onClick={onClose} className="group relative w-full justify-center overflow-hidden">
-              <Sheen />
-              <span className="relative">Done</span>
-            </Button>
-          )}
-        </Actions>
-      </motion.div>
+      <div onMouseEnter={() => setHeld(true)} onFocusCapture={() => setHeld(true)}>
+        {/* The clock, so closing on its own is never a surprise. */}
+        {!!after && (
+          <span aria-hidden className="absolute inset-x-0 top-0 z-10 h-[3px] overflow-hidden bg-sage-100">
+            <motion.span
+              className="block h-full bg-sage-500"
+              initial={{ width: "100%" }}
+              animate={{ width: counting ? "0%" : "100%" }}
+              transition={counting ? { duration: after / 1000, ease: "linear" } : { duration: 0.2 }}
+            />
+          </span>
+        )}
+        <Hero tone="success" icon={<DoneCheck />} title={title} sub={body} chip={chip} success />
+        <motion.div variants={stack} initial="hidden" animate="show" className="space-y-4 px-4 pt-1 pb-5 sm:px-7 sm:pb-7">
+          <Facts facts={facts} />
+          {children && <motion.div variants={item}>{children}</motion.div>}
+          <Actions single={!actions}>
+            {actions ?? (
+              <Button size="lg" onClick={onClose} className="group relative w-full justify-center overflow-hidden">
+                <Sheen />
+                <span className="relative">Done</span>
+              </Button>
+            )}
+          </Actions>
+        </motion.div>
+      </div>
     </Modal>
   );
 }

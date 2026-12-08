@@ -64,22 +64,39 @@ export function matchCustomer(db: Database, name: string): Customer | undefined 
 /** Turn checked field values into the capture input. */
 export function buildOrderInput(db: Database, data: Record<string, string>, actor: Actor, source: "manual" | "import"): NewOrderInput {
   const v = (k: string) => (data[k] ?? "").trim();
-  const customer: Customer = matchCustomer(db, v("customer_name")) ?? {
-    id: `cus_${crypto.randomUUID().slice(0, 8)}`,
-    name: v("customer_name"),
-    type: "dealer",
-    contact: v("customer_name"),
-    email: v("email"),
-    phone: v("phone"),
-    // Last part of the address (city / region), else the destination country.
-    region:
-      v("buyer_address")
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean)
-        .at(-1) ?? v("destination"),
-    address: v("buyer_address"),
-  };
+  const known = matchCustomer(db, v("customer_name"));
+  const region =
+    v("buyer_address")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .at(-1) ?? v("destination");
+  /*
+   * A buyer already on another order keeps their identity (the same `id`, so both orders belong
+   * to one customer) — but what was typed on THIS order wins over what that record happened to
+   * hold. The email especially: it is what the buyer signs in to the Customer portal with
+   * (domain/customers), so quietly replacing it with an older address would hand the order to
+   * the wrong account, or to none at all.
+   */
+  const customer: Customer = known
+    ? {
+        ...known,
+        name: v("customer_name") || known.name,
+        email: v("email") || known.email,
+        phone: v("phone") || known.phone,
+        ...(v("buyer_address") ? { address: v("buyer_address"), region } : {}),
+      }
+    : {
+        id: `cus_${crypto.randomUUID().slice(0, 8)}`,
+        name: v("customer_name"),
+        type: "dealer",
+        contact: v("customer_name"),
+        email: v("email"),
+        phone: v("phone"),
+        // Last part of the address (city / region), else the destination country.
+        region,
+        address: v("buyer_address"),
+      };
   // Everything else from the record, kept under its source column name.
   const record = Object.fromEntries(
     ORDER_FIELDS.filter((f) => !CORE_KEYS.has(f.key) && v(f.key)).map((f) => [columnOf(f), f.type === "date" ? normDate(v(f.key)) : v(f.key)]),

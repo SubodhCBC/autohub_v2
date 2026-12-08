@@ -30,6 +30,8 @@ import { assertCan, type Permission } from "@/domain/permissions";
 
 const KEY = "autohub.db";
 const POLL_MS = 1000;
+/** How soon to retry a save that failed to reach the server. */
+const RETRY_MS = 4000;
 const listeners = new Set<() => void>();
 
 let cache: Database | null = null;
@@ -365,7 +367,13 @@ async function flush() {
       setLocal(next, true);
     }
   } catch {
-    // Network hiccup: keep the local copy; the next change or poll will retry.
+    /*
+     * Network hiccup: keep the local copy and the queued changes, and try again shortly.
+     * `poll` stands down while anything is queued, so without this retry a single failed save
+     * would leave the tab never polling again — stranded on a stale copy, with the change it
+     * just made visible only to itself.
+     */
+    if (sync.queue.length) setTimeout(() => void flush(), RETRY_MS);
   } finally {
     sync.flushing = false;
   }

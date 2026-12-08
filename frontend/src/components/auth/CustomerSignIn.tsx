@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, CircleAlert, Eye, EyeOff, Lock, Mail } from "lucide-react";
+import { Check, CircleAlert, Eye, EyeOff, LoaderCircle, Lock, Mail } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Field, Input } from "@/components/ui/FormControls";
 import { Logo } from "@/components/layout/Logo";
@@ -25,6 +25,16 @@ const EASE = [0.22, 1, 0.36, 1] as const;
  * with one of their own — and once they have, this step is skipped and the portal opens
  * straight away.
  */
+/** Shown while the session settles — visible, so a pause never reads as a broken screen. */
+function Waiting() {
+  return (
+    <div className="flex h-[420px] w-full max-w-[440px] flex-col items-center justify-center gap-3" aria-busy="true">
+      <LoaderCircle className="size-6 animate-spin text-brand-600" aria-hidden />
+      <p className="text-[13px] text-ink-500">Setting up your account…</p>
+    </div>
+  );
+}
+
 export function CustomerSignIn() {
   const pending = usePendingUser();
   const db = useDb();
@@ -36,18 +46,27 @@ export function CustomerSignIn() {
   const [touched, setTouched] = useState(false);
 
   const record = pending && db ? db.users.find((u) => u.id === pending.id) : undefined;
-  const mustChange = !!record?.mustChangePassword;
+  /*
+   * Ask for a password unless we positively know they already have one of their own.
+   *
+   * The account record can be missing for a moment: a registration is written locally and then
+   * pushed to the shared copy, and a page that loads in between adopts a server copy that hasn't
+   * caught up yet. Keying off `record?.mustChangePassword` made that case fall through to a blank
+   * card with no way out — no form, and no redirect either, because that needed the record too.
+   * Not knowing is a reason to ask, not a reason to show nothing.
+   */
+  const mustChange = record ? !!record.mustChangePassword : true;
 
   // Already has a password of their own: nothing to ask, so the session opens here.
   useEffect(() => {
-    if (!pending || !record || mustChange) return;
+    if (!pending || mustChange) return;
     setSession(pending);
     setPendingUser(null);
     router.replace(portalHome("customer"));
-  }, [pending, record, mustChange, router]);
+  }, [pending, mustChange, router]);
 
-  if (!pending || !db) return <div className="h-[520px] w-full max-w-[440px]" aria-busy="true" />;
-  if (!mustChange) return <div className="h-[520px] w-full max-w-[440px]" aria-busy="true" />;
+  // Hydrating, or signing straight in: a real loader, not an empty box the size of the card.
+  if (!pending || !db || !mustChange) return <Waiting />;
 
   const matches = password.length > 0 && password === confirm;
   const valid = passwordOk(password) && matches;
@@ -73,7 +92,8 @@ export function CustomerSignIn() {
       <Logo className="mb-10 lg:hidden" />
       <p className="text-overline mb-2 text-brand-600">Choose your password</p>
       <h1 className="text-[30px] leading-tight font-bold tracking-tight text-ink-900">Welcome, {pending.name.split(" ")[0]}</h1>
-      <p className="mt-1.5 text-[15px] text-ink-500">You signed in with the temporary password we emailed you. Set your own to finish — you&apos;ll use it from now on.</p>
+      {/* Reached either by registering or by signing in on an emailed temporary password — true of both. */}
+      <p className="mt-1.5 text-[15px] text-ink-500">Set the password you&apos;ll use to sign in from now on. It replaces the temporary one.</p>
 
       <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
         <div className="min-w-0">

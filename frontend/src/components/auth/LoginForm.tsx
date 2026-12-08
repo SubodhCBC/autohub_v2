@@ -34,8 +34,12 @@ const ROLE_META: Record<Role, { icon: LucideIcon; tab: string; blurb: string }> 
   customer: { icon: UserRound, tab: "Customer", blurb: "Track the orders placed for you and where each vehicle is." },
 };
 
-/** One option in the role switcher. `wide` is the buyer's full-width row under the team row. */
-function RoleTab({ role, active, onSelect, wide }: { role: Role; active: boolean; onSelect: (r: Role) => void; wide?: boolean }) {
+/**
+ * One option in the role switcher. Every option is a cell of the same grid, so the buyer's
+ * row centres on exactly the same axis as the team row above it; `span` only says how many
+ * columns it takes.
+ */
+function RoleTab({ role, active, onSelect, span }: { role: Role; active: boolean; onSelect: (r: Role) => void; span?: string }) {
   const { icon: Icon, tab } = ROLE_META[role];
   return (
     <button
@@ -44,9 +48,9 @@ function RoleTab({ role, active, onSelect, wide }: { role: Role; active: boolean
       aria-selected={active}
       onClick={() => onSelect(role)}
       className={cn(
-        "relative flex h-10 items-center justify-center gap-2 rounded-xl text-[13px] font-medium transition-colors",
-        wide && "w-full",
+        "relative flex h-10 min-w-0 items-center justify-center gap-2 rounded-xl px-2 text-[13px] font-medium transition-colors",
         active ? "text-ink-900" : "text-ink-500 hover:text-ink-900",
+        span,
       )}
     >
       {active && (
@@ -57,15 +61,7 @@ function RoleTab({ role, active, onSelect, wide }: { role: Role; active: boolean
         />
       )}
       <Icon className={cn("relative size-4 shrink-0", active ? "text-brand-600" : "text-ink-400")} />
-      <span className="relative flex items-center">
-        <span>{tab}</span>
-        {wide && (
-          <span className={cn("ml-1.5 text-[12px] font-normal", active ? "text-ink-500" : "text-ink-400")}>
-            <span className="mr-1.5 text-slate-300" aria-hidden="true">·</span>
-            buyer
-          </span>
-        )}
-      </span>
+      <span className="relative truncate">{tab}</span>
     </button>
   );
 }
@@ -126,15 +122,17 @@ export function LoginForm() {
         beneath it, because a customer account is a different kind of login (no staff number, no
         authenticator) — and because five labels in one row of a 440px card leaves no room to read.
       */}
-      <div role="tablist" aria-label="Sign in as" className="mt-8 rounded-2xl border border-line bg-slate-50 p-1 shadow-inner shadow-slate-900/[0.02]">
-        <div className="grid grid-cols-2 gap-1 min-[380px]:grid-cols-4">
-          {ROLES.map((r) => (
-            <RoleTab key={r} role={r} active={r === role} onSelect={selectRole} />
-          ))}
-        </div>
-        <div className="mt-1 border-t border-line/80 pt-1">
-          <RoleTab role="customer" active={role === "customer"} onSelect={selectRole} wide />
-        </div>
+      <div
+        role="tablist"
+        aria-label="Sign in as"
+        className="mt-8 grid grid-cols-2 gap-1 rounded-2xl border border-line bg-slate-50 p-1 shadow-inner shadow-slate-900/[0.02] min-[380px]:grid-cols-4"
+      >
+        {ROLES.map((r) => (
+          <RoleTab key={r} role={r} active={r === role} onSelect={selectRole} />
+        ))}
+        {/* Hairline across the full width: the buyer is a different kind of account. */}
+        <span aria-hidden className="col-span-2 my-0.5 h-px bg-line/70 min-[380px]:col-span-4" />
+        <RoleTab role="customer" active={role === "customer"} onSelect={selectRole} span="col-span-2 min-[380px]:col-span-4" />
       </div>
 
       <AnimatePresence mode="wait" initial={false}>

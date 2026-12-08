@@ -76,6 +76,18 @@ const EMPLOYEES = ["usr_employee", "usr_hemi", "usr_sophie"];
 const FINANCE = ["usr_finance", "usr_daniel"];
 const CHECKERS = ["usr_checker", "usr_priya"];
 
+/**
+ * The demo buyer, shipped with EVERY workspace — including the empty one.
+ *
+ * The four staff demo accounts are in `STAFF`, so the staff tabs on the sign-in screen work in
+ * any workspace. Buyer accounts are normally created by Create order, which meant the Customer
+ * tab failed on a fresh workspace: no orders, no buyer, no account to sign in to. On Vercel the
+ * shared copy also starts empty and every browser adopts it, so the Customer tab failed there
+ * until someone loaded sample data. This keeps all five tabs behaving the same; with no orders
+ * the buyer simply lands on the portal's own empty state.
+ */
+export const DEMO_CUSTOMER: StaffUser = { ...DEMO_USERS.customer, employeeId: "CUS-1001", status: "active", mfa: false };
+
 const CUSTOMERS: Customer[] = [
   { id: "cus_01", name: "Harbourview Motors", type: "dealer", contact: "Ben Harris", email: "accounts@harbourview.test", phone: "09 555 0142", region: "Auckland" },
   { id: "cus_02", name: "Kiwi Auto Traders", type: "dealer", contact: "Rachel Ngata", email: "orders@kiwiauto.test", phone: "07 555 0187", region: "Waikato" },
@@ -355,6 +367,17 @@ export function createSeed(now = Date.now()): Database {
   /* Exceptions — a realistic mix of blocking and non-blocking issues. */
   const live = orders.slice(HISTORY_COUNT);
   const at = (stage: OrderStage, i = 0) => live.filter((o) => o.stage === stage)[i];
+
+  /*
+   * The demo buyer (CUSTOMERS[0]) is who the Customer portal signs in as. Customers are picked at
+   * random per order, and by chance every one of theirs had already been released — so the portal
+   * only ever showed the finished half of the journey. Give them a live order at three different
+   * stages, so Invoice, Payment, Final checks and Released are all represented.
+   * Runs before `backfill`, so the source record is written from the buyer that ends up on the order.
+   */
+  for (const o of [at("awaiting_payment", 0), at("clearance", 0), at("cleared", 0)]) {
+    if (o) o.customer = CUSTOMERS[0];
+  }
   const addEx = (o: Order | undefined, ex: Omit<OrderException, "id" | "orderId" | "createdAt" | "status">, resolved = false) => {
     if (!o) return;
     const created = Date.parse(o.updatedAt) + 20 * 60_000;
@@ -418,7 +441,7 @@ export function createEmptySeed(now = Date.now()): Database {
     version: DB_VERSION,
     seededAt: new Date(now).toISOString(),
     settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true, dataset: "empty", emptyDefaulted: true },
-    users: STAFF,
+    users: [...STAFF, DEMO_CUSTOMER],
     orders: [],
     exceptions: [],
     approvals: [],

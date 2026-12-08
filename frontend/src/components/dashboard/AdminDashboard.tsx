@@ -153,16 +153,25 @@ function OverdueCollections({ db }: { db: Database }) {
     { label: "Avg. days to pay", value: c.avgDaysToPay === null ? "—" : `${c.avgDaysToPay.toFixed(1)}d`, sub: c.paidCount ? `${c.paidCount} paid in full · 90 days` : "Nothing paid in 90 days", tone: "text-ink-900", icon: Timer },
     { label: "Collected this month", value: moneyCompact(c.collected.value), sub: `${c.collected.count} payment${c.collected.count === 1 ? "" : "s"} recorded`, tone: "text-sage-700", icon: HandCoins },
   ];
-  const shown = c.overdue.slice(0, 5);
+  // Every overdue invoice is listed; the list scrolls inside the card at about five rows, so a
+  // long tail stays reachable instead of being cut off, and the card keeps its place on the page.
+  const shown = c.overdue;
   return (
     <section className={cn(cardSurface, "mt-4 flex flex-col")}>
       <CardTitle
         icon={<AlarmClock />}
         title="Overdue & collections"
         right={
-          <Link href="/invoices" className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
-            Invoices &amp; payments <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-          </Link>
+          <div className="flex shrink-0 items-center gap-2.5">
+            {shown.length > 0 && (
+              <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11.5px] font-semibold text-red-700 ring-1 ring-red-100 ring-inset tabular-nums">
+                {shown.length} overdue
+              </span>
+            )}
+            <Link href="/invoices" className="group flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-600 hover:text-brand-700">
+              Invoices &amp; payments <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          </div>
         }
       />
       <div className="grid grid-cols-2 divide-line border-t border-line lg:grid-cols-4 lg:divide-x">
@@ -182,7 +191,7 @@ function OverdueCollections({ db }: { db: Database }) {
             <CircleCheck className="size-4" /> No overdue invoices — every customer is within terms.
           </p>
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="scrollbar-thin max-h-[17.5rem] divide-y divide-line overflow-y-auto overscroll-contain">
             {shown.map(({ order: o, dueAt, days, balance }) => (
               <li key={o.id}>
                 <Link href={`/orders/${o.id}`} className="group flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50/70">

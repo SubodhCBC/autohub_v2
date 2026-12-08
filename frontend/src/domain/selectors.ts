@@ -16,6 +16,14 @@ export const isActive = (o: Order) => o.stage !== "released";
  */
 export const isProcurementOrder = (o: Order) => o.stage === "released";
 export const vehicleName = (o: Order) => `${o.vehicle.year} ${o.vehicle.make} ${o.vehicle.model}`;
+/**
+ * The photo that stands for the vehicle in a list or a row: the front three-quarter exterior
+ * when it's there (the shot a buyer recognises their car by), otherwise the first one on file.
+ */
+export const vehiclePhoto = (o: Order) => {
+  const images = o.vehicle.images ?? [];
+  return images.find((i) => /exterior \(front/i.test(i.label ?? "")) ?? images.find((i) => /exterior/i.test(i.label ?? "")) ?? images[0];
+};
 /** "Mark Davidson (Mark Davidson)" → "Mark Davidson" (older records repeated the name). */
 const customerName = (s: string) => s.replace(/^(.+) \((\1)\)$/, "$1");
 export const userName = (db: Database, id: string) =>

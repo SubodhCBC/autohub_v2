@@ -16,7 +16,7 @@
  * API + PostgreSQL; screens keep using the same functions.
  */
 import { useSyncExternalStore } from "react";
-import { createEmptySeed, createSeed, DB_VERSION } from "@/mocks/seed";
+import { createEmptySeed, createSeed, DB_VERSION, DEMO_CUSTOMER } from "@/mocks/seed";
 import { backfill } from "@/mocks/backfill";
 import { restateExceptions, stampExceptions } from "@/domain/exceptionContext";
 import { ACTIONS, applyChanges, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
@@ -124,6 +124,12 @@ function upgrade(db: Database): boolean {
     db.settings.fileImportDefaulted = true;
     changed = true;
   }
+  // Saved before the Customer portal shipped (or seeded empty, as a fresh Vercel workspace is):
+  // add the demo buyer so the Customer tab on the sign-in screen works like the four staff tabs.
+  if (!db.users.some((u) => u.role === "customer")) {
+    db.users.push({ ...DEMO_CUSTOMER });
+    changed = true;
+  }
   // Staff saved before employee IDs existed get the next free numbers, in list order.
   if (db.users.some((u) => !u.employeeId)) {
     for (const u of db.users) if (!u.employeeId) u.employeeId = nextEmployeeId(db);
@@ -194,12 +200,16 @@ function upgrade(db: Database): boolean {
   if (restateExceptions(db)) changed = true;
   // Exceptions saved before they carried their My work queue stage and related Create order fields.
   if (stampExceptions(db)) changed = true;
-  // Records saved before billing, evidence and payments existed — fill them in once.
-  if (!db.settings.backfilled) {
-    backfill(db);
-    db.settings.backfilled = true;
-    changed = true;
-  }
+  /*
+   * Records saved before a part of the workflow existed — billing, evidence, vehicle photos,
+   * notices. `backfill` only ever fills what is missing, so it runs on EVERY load rather than
+   * once: a step added to it after a workspace was saved still reaches that workspace.
+   *
+   * It used to be gated behind a one-shot `settings.backfilled` flag, which both seeds set from
+   * birth — so every step added later (vehicle photos, most recently) silently never ran on
+   * existing data, and those orders stayed without photos for good.
+   */
+  if (backfill(db)) changed = true;
   return changed;
 }
 

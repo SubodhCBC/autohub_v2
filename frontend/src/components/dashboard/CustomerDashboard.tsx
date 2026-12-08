@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Card } from "@/components/ui/Card";
 import { customerStage, ordersForCustomer } from "@/domain/customers";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { statusOf } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { date, moneyExact } from "@/lib/format";
@@ -70,9 +71,8 @@ export function CustomerDashboard({ user, db }: { user: SessionUser; db: Databas
               return (
                 <li key={o.id}>
                   <Link href={`/orders/${o.id}`} className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/80 sm:px-6">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                      <CarFront className="size-[18px]" />
-                    </span>
+                    {/* Same photo as the row on My orders and the order itself. */}
+                    <VehicleThumb order={o} className="h-12 w-[4.5rem]" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">
                         {vehicleName(o)} <span className="font-normal text-ink-400">· {o.id}</span>

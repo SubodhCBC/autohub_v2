@@ -336,6 +336,7 @@ export type Settings = {
   /** Set once the CSV intake default has been applied, so an admin's later "Disabled" is respected. */
   fileImportDefaulted?: true;
   /** Set once older records were brought up to the current workflow (mocks/backfill). */
+  /** @deprecated One-shot flag; `backfill` now runs on every load (see store/db upgrade). */
   backfilled?: true;
   /** "empty" = the workspace was started with no orders (day-one view); absent = sample data. */
   dataset?: "empty";

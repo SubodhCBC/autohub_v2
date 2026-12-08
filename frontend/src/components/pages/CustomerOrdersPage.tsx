@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { customerStage, ordersForCustomer } from "@/domain/customers";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { statusOf } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { date, moneyExact } from "@/lib/format";
@@ -113,9 +114,8 @@ export function CustomerOrdersPage() {
                     </TD>
                     <TD>
                       <div className="flex items-center gap-3">
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                          <CarFront className="size-4" />
-                        </span>
+                        {/* The buyer's own car, in progress or released — a photo reads faster than a chassis number. */}
+                        <VehicleThumb order={o} className="h-11 w-[4.25rem]" />
                         <div className="min-w-0 whitespace-nowrap">
                           <p className="truncate font-medium text-ink-800">{vehicleName(o)}</p>
                           <p className="truncate font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>

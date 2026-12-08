@@ -56,7 +56,7 @@ export function CustomerOrdersPage() {
       <PageIntro title="My orders" />
 
       <div className="mb-5 grid grid-cols-2 gap-4 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
-        <StatCard label="Orders with Autohub" value={orders.length - released.length} icon={<CarFront />} tone="brand" />
+        <StatCard label="In progress" value={orders.length - released.length} icon={<CarFront />} tone="brand" />
         <StatCard label="On the water" value={arriving} icon={<Ship />} tone="neutral" />
         <StatCard label="Released to you" value={released.length} icon={<Truck />} tone="sage" />
       </div>

@@ -8,9 +8,8 @@ import { cardSurface } from "@/lib/surfaces";
 import { fadeUp } from "@/lib/motion";
 import { StatCard } from "./StatCard";
 import { Badge } from "@/components/ui/Badge";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Card } from "@/components/ui/Card";
 import { customerStage, ordersForCustomer } from "@/domain/customers";
+import { CustomerWelcome } from "./CustomerWelcome";
 import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { statusOf } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
@@ -25,6 +24,10 @@ import type { Database } from "@/types/domain";
  */
 export function CustomerDashboard({ user, db }: { user: SessionUser; db: Database }) {
   const orders = ordersForCustomer(db, user.email);
+  // Day one for a buyer isn't "the workspace is empty" — it's "nothing has been ordered for me
+  // yet", which is also what a brand-new registration looks like. They get the welcome instead
+  // of a wall of zeroes, the same as every other portal.
+  if (orders.length === 0) return <CustomerWelcome user={user} />;
   const released = orders.filter((o) => o.stage === "released");
   const open = orders.filter((o) => o.stage !== "released");
   const awaitingPayment = orders.filter((o) => customerStage(statusOf(o).key).key === "payment");
@@ -37,14 +40,17 @@ export function CustomerDashboard({ user, db }: { user: SessionUser; db: Databas
         <p className="text-overline text-brand-600">{today}</p>
         <h1 className="mt-2 text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Welcome back, {user.name.split(" ")[0]}</h1>
         <p className="mt-1.5 text-[14.5px] text-ink-500">
+          {/* With nothing in transit the three tiles all read low — say why, rather than leave zeroes to explain themselves. */}
           {open.length === 0
-            ? "Nothing is in transit for you right now."
-            : `You have ${open.length} order${open.length === 1 ? "" : "s"} with Autohub${awaitingPayment.length ? ` · ${awaitingPayment.length} waiting for payment` : ""}.`}
+            ? `Nothing is in transit right now — ${released.length === 1 ? "your vehicle has" : `all ${released.length} of your vehicles have`} been released.`
+            : `You have ${open.length} order${open.length === 1 ? "" : "s"} on the way${awaitingPayment.length ? ` · ${awaitingPayment.length} waiting for your payment` : ""}.`}
         </p>
       </section>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
-        <StatCard label="Orders with Autohub" value={open.length} icon={<CarFront />} tone="brand" href="/orders" />
+        {/* "In progress", not "Orders with Autohub": a released vehicle is no longer with us, and a
+            tile reading 0 beside a list of orders reads like a bug. */}
+        <StatCard label="In progress" value={open.length} icon={<CarFront />} tone="brand" href="/orders" />
         <StatCard label="Awaiting your payment" value={awaitingPayment.length} icon={<Clock3 />} tone="amber" href="/orders" />
         <StatCard label="Released to you" value={released.length} icon={<Truck />} tone="sage" href="/orders" />
       </div>
@@ -52,19 +58,12 @@ export function CustomerDashboard({ user, db }: { user: SessionUser; db: Databas
       <section className={cn(cardSurface, "hover:translate-y-0")}>
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
           <h2 className="text-[15px] font-semibold text-ink-900">Your orders</h2>
-          {orders.length > 0 && (
-            <Link href="/orders" className="group inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
-              See all <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-          )}
+          <Link href="/orders" className="group inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700">
+            See all <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
         </header>
 
-        {orders.length === 0 ? (
-          <Card className="border-0 shadow-none">
-            <EmptyState icon={<CarFront />} title="No orders yet" description="Your vehicles will show up here as soon as Autohub places an order for you." />
-          </Card>
-        ) : (
-          <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-slate-100">
             {orders.slice(0, 6).map((o) => {
               const stage = customerStage(statusOf(o).key);
               const tone = stage.tone === "success" ? "success" : stage.tone === "warning" ? "warning" : stage.tone === "violet" ? "violet" : stage.tone === "info" ? "info" : "neutral";
@@ -107,9 +106,8 @@ export function CustomerDashboard({ user, db }: { user: SessionUser; db: Databas
                   </Link>
                 </li>
               );
-            })}
-          </ul>
-        )}
+          })}
+        </ul>
       </section>
     </motion.div>
   );

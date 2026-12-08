@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, BadgeCheck, CarFront, ClipboardList, Inbox, Lock, ReceiptText, ScrollText, ShieldCheck, Sparkles, Truck, UserPlus, Users, Wallet } from "lucide-react";
+import type { ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, BadgeCheck, CarFront, ClipboardList, Inbox, Lock, ReceiptText, ScrollText, ShieldCheck, Truck, UserPlus, Users, Wallet } from "lucide-react";
 import { EASE } from "@/lib/motion";
 import Link from "@/components/layout/PortalLink";
 import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
@@ -10,6 +10,7 @@ import { SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
+import { BrandMark, LifecycleSection, type LifecycleStage } from "./LifecycleSection";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 import type { SessionUser } from "@/types/auth";
 
@@ -85,9 +86,10 @@ function heroFor(role: Role): Hero {
 }
 
 /** The Autohub lifecycle — the same stage names as the order page tabs, for every role. */
-const STEPS: { stage: string; title: string; body: string; short: string; bar: string; dot: string; roles: Role[]; icon: ReactNode; tone: string }[] = [
+const STEPS: { stage: string; title: string; body: string; short: string; bar: string; dot: string; stroke: string; roles: Role[]; icon: ReactNode; tone: string }[] = [
   {
     stage: "Order",
+    stroke: "var(--color-sky-400)",
     short: "Buyer, vehicle & shipping",
     bar: "bg-sky-400",
     dot: "bg-sky-500",
@@ -99,6 +101,7 @@ const STEPS: { stage: string; title: string; body: string; short: string; bar: s
   },
   {
     stage: "Pricing & PO",
+    stroke: "var(--color-amber-400)",
     short: "Risk check for highest-risk",
     bar: "bg-amber-400",
     dot: "bg-amber-500",
@@ -110,6 +113,7 @@ const STEPS: { stage: string; title: string; body: string; short: string; bar: s
   },
   {
     stage: "Payment",
+    stroke: "var(--color-sage-500)",
     short: "Paid in full, in one go",
     bar: "bg-sage-500",
     dot: "bg-sage-500",
@@ -121,6 +125,7 @@ const STEPS: { stage: string; title: string; body: string; short: string; bar: s
   },
   {
     stage: "Release",
+    stroke: "var(--color-brand-500)",
     short: "After clearance",
     bar: "bg-brand-500",
     dot: "bg-brand-500",
@@ -171,9 +176,21 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
   const firstName = user.name.split(" ")[0];
   const steps = FIRST_STEPS[user.role] ?? FIRST_STEPS.admin;
   const reduce = useReducedMotion();
-  const defaultStage = Math.max(0, STEPS.findIndex((s) => s.roles.includes(user.role)));
-  const [selectedStage, setSelectedStage] = useState(defaultStage);
-  const activeStep = STEPS[selectedStage] ?? STEPS[0];
+  // The shared lifecycle (LifecycleSection), with the teams on each stage and the viewer's own marked.
+  const stages: LifecycleStage[] = STEPS.map((s) => ({
+    key: s.stage,
+    eyebrow: s.stage,
+    title: s.title,
+    short: s.short,
+    body: s.body,
+    icon: s.icon,
+    tone: s.tone,
+    dot: s.dot,
+    stroke: s.stroke,
+    mine: s.roles.includes(user.role),
+    tags: s.roles.map((r) => ({ key: r, label: r === user.role ? "Your part" : ROLE_LABELS[r], mine: r === user.role })),
+    aside: { label: "Handled by", value: s.roles.map((r) => ROLE_LABELS[r]).join(" & ") },
+  }));
 
   return (
     <div className="space-y-5">
@@ -259,259 +276,29 @@ export function WelcomePanel({ user }: { user: SessionUser }) {
       </section>
 
       {/* How Autohub works */}
-      <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 px-6 py-5 sm:px-9">
-          <div>
-            <p className="text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">The order lifecycle</p>
-            <h3 className="mt-1 text-[17px] font-semibold tracking-[-0.015em] text-ink-900">How Autohub works</h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="text-[11.5px] text-ink-400 sm:text-[12px]">
-              <span className="sm:hidden">Tap any stage</span>
-              <span className="hidden sm:inline">Click any stage to inspect</span>
+      <LifecycleSection
+        id="autohub-lifecycle"
+        eyebrow="The order lifecycle"
+        title="How Autohub works"
+        hint={
+          <>
+            <span className="sm:hidden">Tap any stage</span>
+            <span className="hidden sm:inline">Click any stage to inspect</span>
+          </>
+        }
+        note={
+          STEPS.some((s) => s.roles.includes(user.role)) ? (
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500">
+              <span className="size-2 rounded-full bg-brand-500" /> Your part is highlighted
             </span>
-            {STEPS.some((s) => s.roles.includes(user.role)) ? (
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-500">
-                <span className="size-2 rounded-full bg-brand-500" /> Your part is highlighted
-              </span>
-            ) : (
-              <span className="text-[12px] text-ink-500">Every stage is visible to you, read only</span>
-            )}
-          </div>
-        </header>
-        <div className="relative overflow-hidden px-6 pt-10 pb-8 sm:px-9">
-          <BrandTexture />
-          {/* Soft layered waves along the bottom of the section */}
-          <svg aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-28 w-full" viewBox="0 0 1200 120" preserveAspectRatio="none">
-            <path d="M0 70 C 200 30, 400 110, 600 70 S 1000 30, 1200 70 L1200 120 L0 120 Z" className="fill-brand-50/60" />
-            <path d="M0 92 C 250 60, 450 120, 700 92 S 1050 62, 1200 90 L1200 120 L0 120 Z" className="fill-slate-100/80" />
-          </svg>
-
-          {/* Wide screens: the stages on a flowing progress wave */}
-          <div className="relative hidden lg:block">
-            <LifecycleWave />
-            <ol className="relative grid grid-cols-4">
-              {STEPS.map((s, i) => (
-                <StageNode
-                  key={s.stage}
-                  step={s}
-                  index={i}
-                  mine={s.roles.includes(user.role)}
-                  selected={selectedStage === i}
-                  onSelect={() => setSelectedStage(i)}
-                  role={user.role}
-                />
-              ))}
-            </ol>
-          </div>
-
-          {/* Narrow screens: the same stages down a rail */}
-          <ol className="relative space-y-6 before:absolute before:top-6 before:bottom-6 before:left-6 before:w-1 before:rounded-full before:bg-slate-200 lg:hidden">
-            {STEPS.map((s, i) => (
-              <StageNode
-                key={s.stage}
-                step={s}
-                index={i}
-                mine={s.roles.includes(user.role)}
-                selected={selectedStage === i}
-                onSelect={() => setSelectedStage(i)}
-                role={user.role}
-                vertical
-              />
-            ))}
-          </ol>
-
-          {/* Interactive stage detail strip */}
-          <div className="relative mt-8">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={activeStep.stage}
-                initial={reduce ? false : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2, ease: EASE }}
-                className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white/90 px-4 py-3.5 shadow-[0_4px_16px_-10px_rgb(16_24_40/0.12)] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-3.5">
-                  <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset [&_svg]:size-4", activeStep.tone)}>
-                    {activeStep.icon}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-semibold text-ink-900">
-                      <span>Stage {selectedStage + 1}: {activeStep.title}</span>
-                      {activeStep.roles.includes(user.role) && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset">
-                          <Sparkles className="size-3" /> Your part
-                        </span>
-                      )}
-                    </p>
-                    <p className="mt-0.5 text-[12.5px] leading-snug text-ink-500">{activeStep.body}</p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2 pl-12 text-[12px] font-medium text-ink-500 sm:pl-0">
-                  <span>Handled by</span>
-                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-ink-700">
-                    {activeStep.roles.map((r) => ROLE_LABELS[r]).join(" & ")}
-                  </span>
-                </div>
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </div>
-      </section>
+          ) : (
+            <span className="text-[12px] text-ink-500">Every stage is visible to you, read only</span>
+          )
+        }
+        stages={stages}
+      />
     </div>
   );
 }
 
 /** One stage on the lifecycle track: a node with the stage icon and number, then a short label. */
-function StageNode({
-  step: s,
-  index: i,
-  mine,
-  selected,
-  onSelect,
-  role,
-  vertical,
-}: {
-  step: (typeof STEPS)[number];
-  index: number;
-  mine: boolean;
-  selected: boolean;
-  onSelect: () => void;
-  role: Role;
-  vertical?: boolean;
-}) {
-  return (
-    <li className={cn("relative", vertical ? "flex items-start gap-4" : "flex flex-col items-center text-center")}>
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-pressed={selected}
-        className={cn(
-          "group flex cursor-pointer focus-visible:outline-none",
-          vertical ? "w-full items-start gap-4 text-left" : "flex-col items-center text-center",
-        )}
-      >
-        <motion.span
-          initial={{ scale: 0.6, opacity: 0 }}
-          animate={{ scale: selected ? 1.08 : 1, opacity: 1 }}
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 360, damping: 22, delay: 0.08 + i * 0.12 }}
-          className={cn(
-            "relative z-10 flex size-12 shrink-0 items-center justify-center rounded-full bg-white transition-shadow duration-200 ring-4",
-            selected
-              ? "shadow-[0_10px_24px_-8px_rgb(229_39_26/0.35)] ring-brand-200"
-              : mine
-                ? "shadow-[0_4px_14px_-6px_rgb(16_24_40/0.25)] ring-brand-100"
-                : "shadow-[0_4px_14px_-6px_rgb(16_24_40/0.25)] ring-white",
-          )}
-        >
-          <span className={cn("flex size-9 items-center justify-center rounded-full ring-1 ring-inset [&_svg]:size-[17px]", s.tone)}>{s.icon}</span>
-          <span className={cn("absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white tabular-nums", s.dot)}>{i + 1}</span>
-        </motion.span>
-
-        <div className={cn("min-w-0", vertical ? "pt-1" : "mt-4")}>
-          <p className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-400 uppercase">{s.stage}</p>
-          <p className={cn("mt-0.5 text-[14px] font-semibold tracking-[-0.01em] transition-colors", selected ? "text-brand-700" : "text-ink-900 group-hover:text-brand-600")}>{s.title}</p>
-          <p className="mt-0.5 text-[12px] text-ink-400">{s.short}</p>
-          <p className={cn("mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1", !vertical && "justify-center")}>
-            {s.roles.map((r) =>
-              r === role ? (
-                <span key={r} className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100 ring-inset">
-                  Your part
-                </span>
-              ) : (
-                <span key={r} className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-ink-500">
-                  <span className="size-1.5 rounded-full bg-slate-300" />
-                  {ROLE_LABELS[r]}
-                </span>
-              ),
-            )}
-          </p>
-        </div>
-      </button>
-    </li>
-  );
-}
-
-/**
- * The lifecycle's progress wave (wide screens): a smooth curve through the four stage nodes that
- * draws itself in Autohub's stage colours, with a glowing dot travelling along it like an order.
- * The nodes sit at 12.5 / 37.5 / 62.5 / 87.5% — x 125, 375, 625, 875 in the 1000-wide box — and
- * the wave passes through their centres (y 40 = 24px down, the middle of a 48px node).
- */
-const WAVE = "M125 40 C185 40 200 84 250 84 S315 40 375 40 C435 40 450 84 500 84 S565 40 625 40 C685 40 700 84 750 84 S815 40 875 40";
-
-function LifecycleWave() {
-  const reduce = useReducedMotion();
-  return (
-    <svg aria-hidden className="pointer-events-none absolute inset-x-0 -top-4 h-[120px] w-full overflow-visible" viewBox="0 0 1000 120" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="lifecycle-wave" x1="125" y1="0" x2="875" y2="0" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="var(--color-sky-400)" />
-          <stop offset="0.36" stopColor="var(--color-amber-400)" />
-          <stop offset="0.68" stopColor="var(--color-sage-500)" />
-          <stop offset="1" stopColor="var(--color-brand-500)" />
-        </linearGradient>
-      </defs>
-      {/* Faint base wave */}
-      <path id="lifecycle-wave-path" d={WAVE} fill="none" stroke="var(--color-slate-200)" strokeWidth="4" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      {/* Colour wave, drawing itself */}
-      <motion.path
-        d={WAVE}
-        fill="none"
-        stroke="url(#lifecycle-wave)"
-        strokeWidth="4"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-        initial={{ pathLength: reduce ? 1 : 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ duration: 1.6, ease: [0.22, 1, 0.36, 1], delay: 0.25 }}
-      />
-      {/* A glowing dot travelling along the wave, like an order moving through */}
-      {!reduce && (
-        <g>
-          <circle r="7" fill="var(--color-brand-500)" opacity="0.18">
-            <animateMotion dur="6s" begin="1.9s" repeatCount="indefinite" calcMode="spline" keyPoints="0;1" keyTimes="0;1" keySplines="0.45 0 0.55 1">
-              <mpath href="#lifecycle-wave-path" />
-            </animateMotion>
-          </circle>
-          <circle r="3.5" fill="white" stroke="var(--color-brand-500)" strokeWidth="2">
-            <animateMotion dur="6s" begin="1.9s" repeatCount="indefinite" calcMode="spline" keyPoints="0;1" keyTimes="0;1" keySplines="0.45 0 0.55 1">
-              <mpath href="#lifecycle-wave-path" />
-            </animateMotion>
-          </circle>
-        </g>
-      )}
-    </svg>
-  );
-}
-
-/**
- * The Autohub "A" monogram as a large, tilted, barely-there watermark (decorative). The parent must be
- * `relative overflow-hidden`; content after it should be `relative` to sit on top.
- */
-function BrandMark({ className }: { className?: string }) {
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- small static brand PNG
-    <img src="/brand/autohub-mark.png" alt="" aria-hidden draggable={false} className={cn("pointer-events-none absolute -rotate-12 opacity-[0.045] select-none", className)} />
-  );
-}
-
-/**
- * Brand texture for a section background: fine diagonal "speed lines" in Autohub red, echoing the
- * slanted AUTOHUB wordmark and fading in from the right, plus the "A" watermark in the corner.
- */
-function BrandTexture() {
-  return (
-    <>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_left,black,transparent_70%)]"
-        style={{ backgroundImage: "repeating-linear-gradient(118deg, rgb(229 39 26 / 0.05) 0 1.5px, transparent 1.5px 18px)" }}
-      />
-      <BrandMark className="-top-10 -right-8 w-64" />
-    </>
-  );
-}

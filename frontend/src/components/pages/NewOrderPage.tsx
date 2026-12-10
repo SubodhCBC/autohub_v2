@@ -53,7 +53,7 @@ export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode })
         </>
       ) : (
         <>
-          <div className="mb-2.5 flex items-center gap-3">
+          <div className="mb-2.5 flex flex-wrap items-center gap-3">
             <BackLink href="/orders" className="mb-0 h-8 pr-3 pl-2.5 text-[12.5px]">
               Orders
             </BackLink>

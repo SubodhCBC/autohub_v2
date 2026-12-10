@@ -420,7 +420,7 @@ function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple, accept
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           <span
             className={cn(
@@ -431,7 +431,7 @@ function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple, accept
           >
             {icon}
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <p className="text-[13px] font-semibold text-ink-900">{title}</p>
               {!loaded && <span className="text-[11.5px] text-ink-400">{hint}</span>}
@@ -447,18 +447,18 @@ function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple, accept
             )}
           </div>
         </div>
-        <div className={cn("flex shrink-0 items-center gap-1.5", over && "pointer-events-none opacity-40")}>
+        <div className={cn("flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0", over && "pointer-events-none opacity-40")}>
           <FilePickButton
             onPick={onPick}
             onPickMultiple={onPickMultiple}
             multiple={multiple}
             accept={accept}
-            className={cn(buttonClasses(loaded ? "secondary" : "primary", "sm"), busy && "pointer-events-none opacity-60")}
+            className={cn(buttonClasses(loaded ? "secondary" : "primary", "sm"), "flex-1 justify-center sm:flex-initial", busy && "pointer-events-none opacity-60")}
           >
             <FileUp /> {busy ? "Processing…" : loaded ? (replaceLabel ?? "Replace") : buttonLabel}
           </FilePickButton>
           {loaded && (
-            <button type="button" onClick={loaded.onClear} disabled={busy} title={loaded.items ? "Clear all" : "Remove"} aria-label={loaded.items ? "Clear all" : "Remove"} className={cn(buttonClasses("ghost", "sm"), "px-2")}>
+            <button type="button" onClick={loaded.onClear} disabled={busy} title={loaded.items ? "Clear all" : "Remove"} aria-label={loaded.items ? "Clear all" : "Remove"} className={cn(buttonClasses("ghost", "sm"), "shrink-0 px-2.5")}>
               <Trash2 />
             </button>
           )}
@@ -491,8 +491,48 @@ function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple, accept
 }
 
 type BulkTab = "ready" | "flagged" | "unmatched" | "recent";
-const COMPACT_TH = "h-9 px-3 py-2 text-[11px] first:pl-4 last:pr-4";
-const COMPACT_TD = "px-3 py-2 first:pl-4 last:pr-4";
+const COMPACT_TH = "sm:h-9 sm:px-3 sm:py-2 sm:text-[11px] sm:first:pl-4 sm:last:pr-4";
+const COMPACT_TD = "sm:px-3 sm:py-2 sm:first:pl-4 sm:last:pr-4";
+
+function IssuesBreakdown({
+  reasons,
+  activeReason,
+  onToggle,
+}: {
+  reasons: [string, number][];
+  activeReason: string | null;
+  onToggle: (reason: string) => void;
+}) {
+  if (!reasons.length) return null;
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Issues:</span>
+      {reasons.slice(0, 8).map(([reason, count]) => {
+        const active = activeReason === reason;
+        const isZipIssue = reason.includes(".zip");
+        return (
+          <button
+            key={reason}
+            type="button"
+            onClick={() => onToggle(reason)}
+            className={cn(
+              "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 transition-colors ring-inset",
+              active
+                ? "bg-ink-900 text-white ring-ink-900"
+                : isZipIssue
+                  ? "bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100"
+                  : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
+            )}
+          >
+            <span className="max-w-[200px] truncate sm:max-w-[240px]">{reason}</span>
+            <span className={cn("shrink-0 tabular-nums", active ? "text-slate-300" : "opacity-75")}>{count.toLocaleString()}</span>
+          </button>
+        );
+      })}
+      {reasons.length > 8 && <span className="text-[11.5px] text-ink-400">+{reasons.length - 8} more</span>}
+    </div>
+  );
+}
 
 /** Bulk upload: compact high-volume workbench for data file (.xlsx, .csv, .tsv) + vehicle images .zip. */
 export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
@@ -632,7 +672,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
     <div className="space-y-3">
       {/* Compact parallel upload strip */}
       <section className={cn(cardSurface, "p-3 hover:translate-y-0")}>
-        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
           <p className="text-[12px] text-ink-500">Upload a vehicle data file alongside matching image archives (.zip) to cross-match chassis numbers.</p>
           <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("ghost", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
             <Download className="size-3.5" /> Template .csv
@@ -705,36 +745,36 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
 
       {/* High-volume summary & visual distribution bar */}
       {staged && dataFile && (
-        <section className={cn(cardSurface, "px-4 py-3 hover:translate-y-0")}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+        <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-1.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Rows</span>
-                <span className="text-[18px] font-semibold text-ink-900 tabular-nums">{totalRows.toLocaleString()}</span>
+                <span className="text-[17px] font-semibold text-ink-900 tabular-nums sm:text-[18px]">{totalRows.toLocaleString()}</span>
               </div>
               <span className="hidden h-5 w-px bg-line sm:block" />
               <div className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-sage-500" />
+                <span className="size-2 shrink-0 rounded-full bg-sage-500" />
                 <span className="text-[12px] text-ink-500">Ready</span>
                 <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{readyCount.toLocaleString()}</span>
                 <span className="text-[11px] text-ink-400 tabular-nums">({pct(readyCount)})</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-red-500" />
+                <span className="size-2 shrink-0 rounded-full bg-red-500" />
                 <span className="text-[12px] text-ink-500">Flagged</span>
                 <span className="text-[15px] font-semibold text-red-600 tabular-nums">{flaggedCount.toLocaleString()}</span>
                 <span className="text-[11px] text-ink-400 tabular-nums">({pct(flaggedCount)})</span>
               </div>
               {hasZip && (
                 <div className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-amber-400" />
+                  <span className="size-2 shrink-0 rounded-full bg-amber-400" />
                   <span className="text-[12px] text-ink-500">Unmatched ZIP</span>
                   <span className="text-[15px] font-semibold text-amber-700 tabular-nums">{unmatchedZipCount.toLocaleString()}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3 lg:shrink-0">
               {flaggedCount > 0 && (
                 <label className="flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink-700">
                   <input
@@ -750,9 +790,9 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 type="button"
                 disabled={!canCommit}
                 onClick={() => setConfirmOpen(true)}
-                className={cn(buttonClasses("primary", "sm"), "h-8 px-3.5", !canCommit && "pointer-events-none opacity-50")}
+                className={cn(buttonClasses("primary", "sm"), "h-9 w-full justify-center px-3.5 sm:h-8 sm:w-auto", !canCommit && "pointer-events-none opacity-50")}
               >
-                <FileUp /> {commitLabel}
+                <FileUp /> <span className="truncate">{commitLabel}</span>
               </button>
             </div>
           </div>
@@ -764,35 +804,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             {invalidPct > 0 && <div className="bg-red-500 transition-all duration-300" style={{ width: `${invalidPct}%` }} title={`Validation errors: ${breakdown.validationErrors}`} />}
           </div>
 
-          {/* Interactive reason breakdown */}
-          {breakdown.reasons.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Issues:</span>
-              {breakdown.reasons.slice(0, 8).map(([reason, count]) => {
-                const active = reasonFilter === reason;
-                const isZipIssue = reason.includes(".zip");
-                return (
-                  <button
-                    key={reason}
-                    type="button"
-                    onClick={() => toggleReasonFilter(reason)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 transition-colors ring-inset",
-                      active
-                        ? "bg-ink-900 text-white ring-ink-900"
-                        : isZipIssue
-                          ? "bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100"
-                          : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
-                    )}
-                  >
-                    <span className="max-w-[220px] truncate">{reason}</span>
-                    <span className={cn("tabular-nums", active ? "text-slate-300" : "opacity-75")}>{count.toLocaleString()}</span>
-                  </button>
-                );
-              })}
-              {breakdown.reasons.length > 8 && <span className="text-[11.5px] text-ink-400">+{breakdown.reasons.length - 8} more</span>}
-            </div>
-          )}
+          <IssuesBreakdown reasons={breakdown.reasons} activeReason={reasonFilter} onToggle={toggleReasonFilter} />
         </section>
       )}
 
@@ -800,8 +812,8 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
       {(staged || recentBatches.length > 0) && (
         <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
           {/* Tabs + Search + Export bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50/70 px-4 py-2">
-            <div className="flex flex-wrap items-center gap-1" role="tablist">
+          <div className="flex flex-col gap-2.5 border-b border-line bg-slate-50/70 px-3.5 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0" role="tablist">
               {staged && (
                 <>
                   <TabButton active={activeTab === "ready"} onClick={() => selectTab("ready")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Ready to Upload" count={readyCount} tone="success" />
@@ -814,15 +826,15 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
               <TabButton active={activeTab === "recent"} onClick={() => selectTab("recent")} icon={<History className="size-3.5 text-ink-500" />} label="Recent Uploads" count={recentBatches.length} tone="neutral" />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
               {reasonFilter && activeTab === "flagged" && (
                 <button
                   type="button"
                   onClick={() => setReasonFilter(null)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200"
+                  className="inline-flex h-8 max-w-full items-center gap-1.5 self-start rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200 sm:self-auto"
                 >
-                  <span className="max-w-[180px] truncate">{reasonFilter}</span>
-                  <X className="size-3.5" />
+                  <span className="max-w-[200px] truncate">{reasonFilter}</span>
+                  <X className="size-3.5 shrink-0" />
                 </button>
               )}
               <TableSearch
@@ -837,7 +849,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 <button
                   type="button"
                   onClick={() => downloadFlaggedDataCsv(dataFile.name, filteredFlagged)}
-                  className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0")}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
                 >
                   <Download className="size-3.5" /> Export Flagged ({filteredFlagged.length.toLocaleString()})
                 </button>
@@ -846,7 +858,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 <button
                   type="button"
                   onClick={() => downloadUnmatchedZipCsv(filteredUnmatched)}
-                  className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0")}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
                 >
                   <Download className="size-3.5" /> Export Unmatched ({filteredUnmatched.length.toLocaleString()})
                 </button>
@@ -855,7 +867,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 <button
                   type="button"
                   onClick={() => setClearTarget({})}
-                  className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0 text-red-600 hover:border-red-200 hover:bg-red-50/70 hover:text-red-700")}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center text-red-600 hover:border-red-200 hover:bg-red-50/70 hover:text-red-700 sm:w-auto")}
                 >
                   <Trash2 className="size-3.5" /> Clear all
                 </button>
@@ -870,7 +882,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 {readyCount === 0 ? "No vehicles are ready to upload yet — check the Flagged Data tab." : "No matching ready rows for this search."}
               </p>
             ) : (
-              <Table stack={false}>
+              <Table>
                 <THead>
                   <tr>
                     <TH className={COMPACT_TH}>Row</TH>
@@ -884,8 +896,8 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 <TBody>
                   {filteredReady.slice(sliceStart, sliceEnd).map(({ row, images }) => (
                     <TR key={row.rowNo}>
-                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{row.rowNo}</TD>
-                      <TD className={cn(COMPACT_TD, "max-w-[220px] truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
+                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{row.rowNo}</TD>
+                      <TD className={cn(COMPACT_TD, "sm:max-w-[220px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
                       <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
                         {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
                       </TD>
@@ -915,7 +927,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 {flaggedCount === 0 ? "All rows passed validation and matched cleanly." : "No flagged rows match your filter."}
               </p>
             ) : (
-              <Table stack={false}>
+              <Table>
                 <THead>
                   <tr>
                     <TH className={COMPACT_TH}>Row</TH>
@@ -928,8 +940,8 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 <TBody>
                   {filteredFlagged.slice(sliceStart, sliceEnd).map(({ row, reasons }) => (
                     <TR key={row.rowNo}>
-                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{row.rowNo}</TD>
-                      <TD className={cn(COMPACT_TD, "max-w-[200px] truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
+                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{row.rowNo}</TD>
+                      <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
                       <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
                         {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
                       </TD>
@@ -956,7 +968,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 {unmatchedZipCount === 0 ? "Every image group in your .zip archives matched a chassis in the data file." : "No unmatched ZIP groups match your search."}
               </p>
             ) : (
-              <Table stack={false}>
+              <Table>
                 <THead>
                   <tr>
                     <TH className={COMPACT_TH}>Chassis / Folder Key</TH>
@@ -973,8 +985,8 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                       <TR key={group.key}>
                         <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{group.key}</TD>
                         <TD className={cn(COMPACT_TD, "tabular-nums")}>{plural(group.images.length, "file")}</TD>
-                        <TD className={cn(COMPACT_TD, "max-w-[180px] truncate font-mono text-[11.5px] text-ink-600")}>{archives.join(", ") || "—"}</TD>
-                        <TD className={cn(COMPACT_TD, "max-w-[260px] truncate font-mono text-[11.5px] text-ink-500")}>
+                        <TD className={cn(COMPACT_TD, "sm:max-w-[180px] sm:truncate font-mono text-[11.5px] text-ink-600")}>{archives.join(", ") || "—"}</TD>
+                        <TD className={cn(COMPACT_TD, "sm:max-w-[260px] sm:truncate font-mono text-[11.5px] text-ink-500")}>
                           {group.images.slice(0, 3).map((i) => i.fileName).join(", ")}
                           {group.images.length > 3 ? ` +${group.images.length - 3} more` : ""}
                         </TD>
@@ -993,7 +1005,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             filteredRecent.length === 0 ? (
               <p className="px-6 py-8 text-center text-[13px] text-ink-400">No bulk uploads yet.</p>
             ) : (
-              <Table stack={false}>
+              <Table>
                 <THead>
                   <tr>
                     <TH className={COMPACT_TH}>File</TH>
@@ -1009,12 +1021,12 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                     const fix = (db.importRows ?? []).filter((r) => r.batchId === b.id && r.status === "open").length;
                     return (
                       <TR key={b.id}>
-                        <TD className={cn(COMPACT_TD, "max-w-[240px] truncate font-medium text-ink-800")}>{b.fileName}</TD>
+                        <TD className={cn(COMPACT_TD, "sm:max-w-[240px] sm:truncate font-medium text-ink-800")}>{b.fileName}</TD>
                         <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>{userName(db, b.by)}</TD>
                         <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-500")}>{relative(b.at)}</TD>
                         <TD className={cn(COMPACT_TD, "text-ink-700")} align="right">{b.total.toLocaleString()}</TD>
                         <TD className={COMPACT_TD}>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Badge variant="success">{b.created} created</Badge>
                             {fix > 0 ? <Badge variant="danger">{fix} to fix</Badge> : <Badge variant="neutral">All clear</Badge>}
                           </div>
@@ -1165,7 +1177,7 @@ function TabButton({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap transition-colors",
         active ? "bg-white text-ink-900 shadow-xs ring-1 ring-slate-200" : "text-ink-500 hover:bg-white/60 hover:text-ink-800",
       )}
     >
@@ -1319,14 +1331,14 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
   return (
     <div className="space-y-3">
       {/* Compact inline header bar matching /orders/import */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <BackLink href="/orders/import" className="mb-0 h-8 pr-3 pl-2.5 text-[12.5px]">
             Bulk upload
           </BackLink>
           <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Upload result</h2>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto *:flex-1 *:justify-center sm:*:flex-initial">
           {createdCount > 0 && (
             <Link href="/queue?group=po" className={buttonClasses("secondary", "sm")}>
               Price &amp; PO queue <ArrowRight />
@@ -1339,8 +1351,8 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
       </div>
 
       {/* Compact summary & visual distribution card */}
-      <section className={cn(cardSurface, "px-4 py-3 hover:translate-y-0")}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-brand-600 ring-1 ring-slate-200">
               <FileSpreadsheet className="size-4" />
@@ -1353,38 +1365,40 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-1.5">
             <div className="flex items-baseline gap-1.5">
               <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Rows</span>
-              <span className="text-[18px] font-semibold text-ink-900 tabular-nums">{totalCount.toLocaleString()}</span>
+              <span className="text-[17px] font-semibold text-ink-900 tabular-nums sm:text-[18px]">{totalCount.toLocaleString()}</span>
             </div>
             <span className="hidden h-5 w-px bg-line sm:block" />
             <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-sage-500" />
+              <span className="size-2 shrink-0 rounded-full bg-sage-500" />
               <span className="text-[12px] text-ink-500">Created</span>
               <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{createdCount.toLocaleString()}</span>
               <span className="text-[11px] text-ink-400 tabular-nums">({pct(createdCount)})</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-red-500" />
+              <span className="size-2 shrink-0 rounded-full bg-red-500" />
               <span className="text-[12px] text-ink-500">To fix</span>
               <span className="text-[15px] font-semibold text-red-600 tabular-nums">{toFixCount.toLocaleString()}</span>
               <span className="text-[11px] text-ink-400 tabular-nums">({pct(toFixCount)})</span>
             </div>
             {discardedCount > 0 && (
               <div className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-slate-400" />
+                <span className="size-2 shrink-0 rounded-full bg-slate-400" />
                 <span className="text-[12px] text-ink-500">Discarded</span>
                 <span className="text-[15px] font-semibold text-ink-700 tabular-nums">{discardedCount.toLocaleString()}</span>
               </div>
             )}
-            {toFixCount > 0 ? (
-              <Badge variant="danger">{plural(toFixCount, "row")} to fix</Badge>
-            ) : (
-              <Badge variant="success" icon={<CircleCheck />}>
-                All handled
-              </Badge>
-            )}
+            <div className="col-span-2 sm:col-span-1">
+              {toFixCount > 0 ? (
+                <Badge variant="danger">{plural(toFixCount, "row")} to fix</Badge>
+              ) : (
+                <Badge variant="success" icon={<CircleCheck />}>
+                  All handled
+                </Badge>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1395,41 +1409,13 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
           {discardedPct > 0 && <div className="bg-slate-400 transition-all duration-300" style={{ width: `${discardedPct}%` }} title={`Discarded: ${discardedCount}`} />}
         </div>
 
-        {/* Interactive issue breakdown pills */}
-        {issueBreakdown.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Issues:</span>
-            {issueBreakdown.slice(0, 8).map(([reason, count]) => {
-              const active = reasonFilter === reason;
-              const isZipIssue = reason.includes(".zip");
-              return (
-                <button
-                  key={reason}
-                  type="button"
-                  onClick={() => toggleReasonFilter(reason)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 transition-colors ring-inset",
-                    active
-                      ? "bg-ink-900 text-white ring-ink-900"
-                      : isZipIssue
-                        ? "bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100"
-                        : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
-                  )}
-                >
-                  <span className="max-w-[220px] truncate">{reason}</span>
-                  <span className={cn("tabular-nums", active ? "text-slate-300" : "opacity-75")}>{count.toLocaleString()}</span>
-                </button>
-              );
-            })}
-            {issueBreakdown.length > 8 && <span className="text-[11.5px] text-ink-400">+{issueBreakdown.length - 8} more</span>}
-          </div>
-        )}
+        <IssuesBreakdown reasons={issueBreakdown} activeReason={reasonFilter} onToggle={toggleReasonFilter} />
       </section>
 
       {/* Unified Tabbed Workspace */}
       <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50/70 px-4 py-2">
-          <div className="flex flex-wrap items-center gap-1" role="tablist">
+        <div className="flex flex-col gap-2.5 border-b border-line bg-slate-50/70 px-3.5 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0" role="tablist">
             <TabButton active={activeTab === "created"} onClick={() => selectTab("created")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Created orders" count={createdCount} tone="success" />
             <TabButton active={activeTab === "fix"} onClick={() => selectTab("fix")} icon={<AlertTriangle className="size-3.5 text-red-600" />} label="Rows to fix" count={toFixCount} tone={toFixCount ? "danger" : "neutral"} />
             {discardedCount > 0 && (
@@ -1437,15 +1423,15 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
             {reasonFilter && activeTab === "fix" && (
               <button
                 type="button"
                 onClick={() => setReasonFilter(null)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200"
+                className="inline-flex h-8 max-w-full items-center gap-1.5 self-start rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200 sm:self-auto"
               >
-                <span className="max-w-[180px] truncate">{reasonFilter}</span>
-                <X className="size-3.5" />
+                <span className="max-w-[200px] truncate">{reasonFilter}</span>
+                <X className="size-3.5 shrink-0" />
               </button>
             )}
             <TableSearch
@@ -1460,7 +1446,7 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
               <button
                 type="button"
                 onClick={() => downloadImportRowsCsv(batch.fileName, filteredOpen)}
-                className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0")}
+                className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
               >
                 <Download className="size-3.5" /> Export to Fix ({filteredOpen.length.toLocaleString()})
               </button>
@@ -1480,7 +1466,7 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
                   {plural(blockedCount, "order")} blocked by an open exception — clear it to proceed in Price &amp; PO.
                 </div>
               )}
-              <Table stack={false}>
+              <Table>
                 <THead>
                   <tr>
                     <TH className={COMPACT_TH}>Order</TH>
@@ -1496,7 +1482,7 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
                   {filteredOrders.slice(sliceStart, sliceEnd).map((o) => (
                     <TR key={o.id}>
                       <TD className={cn(COMPACT_TD, "font-medium whitespace-nowrap text-ink-800")}>{o.id}</TD>
-                      <TD className={cn(COMPACT_TD, "max-w-[200px] truncate text-ink-700")}>{o.customer.name}</TD>
+                      <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{o.customer.name}</TD>
                       <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>{vehicleName(o)}</TD>
                       <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{o.vehicle.vin}</TD>
                       <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
@@ -1524,7 +1510,7 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
               {toFixCount === 0 ? "Every row with a problem is fixed or discarded." : "No rows to fix match your filter."}
             </p>
           ) : (
-            <Table stack={false}>
+            <Table>
               <THead>
                 <tr>
                   <TH className={COMPACT_TH}>Row</TH>
@@ -1538,8 +1524,8 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
               <TBody>
                 {filteredOpen.slice(sliceStart, sliceEnd).map((r) => (
                   <TR key={r.id}>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{r.rowNo}</TD>
-                    <TD className={cn(COMPACT_TD, "max-w-[200px] truncate font-medium text-ink-800")}>{r.data.customer_name || "—"}</TD>
+                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{r.rowNo}</TD>
+                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate font-medium text-ink-800")}>{r.data.customer_name || "—"}</TD>
                     <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
                       {[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}
                     </TD>
@@ -1573,7 +1559,7 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
           filteredDiscarded.length === 0 ? (
             <p className="px-6 py-8 text-center text-[13px] text-ink-400">No discarded rows match your search.</p>
           ) : (
-            <Table stack={false}>
+            <Table>
               <THead>
                 <tr>
                   <TH className={COMPACT_TH}>Row</TH>
@@ -1586,8 +1572,8 @@ function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser
               <TBody>
                 {filteredDiscarded.slice(sliceStart, sliceEnd).map((r) => (
                   <TR key={r.id}>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{r.rowNo}</TD>
-                    <TD className={cn(COMPACT_TD, "max-w-[200px] truncate text-ink-700")}>{r.data.customer_name || "—"}</TD>
+                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{r.rowNo}</TD>
+                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{r.data.customer_name || "—"}</TD>
                     <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
                       {[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}
                     </TD>

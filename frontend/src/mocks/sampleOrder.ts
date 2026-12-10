@@ -11,22 +11,25 @@ const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.le
 const int = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1));
 const digits = (n: number) => Array.from({ length: n }, () => int(0, 9)).join("");
 
-/** Make, model, the chassis prefix that model uses and its powertrain. */
+const VIN_CHARS = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
+const vinChars = (n: number) => Array.from({ length: n }, () => VIN_CHARS[Math.floor(Math.random() * VIN_CHARS.length)]).join("");
+
+/** Make, model, WMI prefix, model code and powertrain. */
 const VEHICLES = [
-  { make: "Toyota", model: "Prius", chassis: "ZVW30", fuel: "HYBRID" },
-  { make: "Toyota", model: "Aqua", chassis: "NHP10", fuel: "HYBRID" },
-  { make: "Toyota", model: "Corolla Fielder", chassis: "NZE161G", fuel: "GASOLINE" },
-  { make: "Toyota", model: "Harrier", chassis: "ZSU60W", fuel: "GASOLINE" },
-  { make: "Mazda", model: "Demio", chassis: "DJ5FS", fuel: "GASOLINE" },
-  { make: "Mazda", model: "CX-5", chassis: "KF2P", fuel: "GASOLINE" },
-  { make: "Nissan", model: "Leaf", chassis: "ZE1", fuel: "ELECTRIC" },
-  { make: "Nissan", model: "Note", chassis: "E12", fuel: "GASOLINE" },
-  { make: "Honda", model: "Fit", chassis: "GK3", fuel: "GASOLINE" },
-  { make: "Honda", model: "Vezel", chassis: "RU3", fuel: "GASOLINE" },
-  { make: "Subaru", model: "Forester", chassis: "SJ5", fuel: "GASOLINE" },
-  { make: "Subaru", model: "Impreza", chassis: "GP7", fuel: "GASOLINE" },
-  { make: "Suzuki", model: "Swift", chassis: "ZC83S", fuel: "GASOLINE" },
-  { make: "Mitsubishi", model: "Outlander", chassis: "GF8W", fuel: "GASOLINE" },
+  { make: "Toyota", model: "Prius", wmi: "JTD", chassis: "ZVW30", fuel: "HYBRID" },
+  { make: "Toyota", model: "Aqua", wmi: "JTD", chassis: "NHP10", fuel: "HYBRID" },
+  { make: "Toyota", model: "Corolla Fielder", wmi: "JT2", chassis: "NZE161G", fuel: "GASOLINE" },
+  { make: "Toyota", model: "Harrier", wmi: "JTJ", chassis: "ZSU60W", fuel: "GASOLINE" },
+  { make: "Mazda", model: "Demio", wmi: "JM1", chassis: "DJ5FS", fuel: "GASOLINE" },
+  { make: "Mazda", model: "CX-5", wmi: "JM3", chassis: "KF2P", fuel: "GASOLINE" },
+  { make: "Nissan", model: "Leaf", wmi: "JN1", chassis: "ZE1", fuel: "ELECTRIC" },
+  { make: "Nissan", model: "Note", wmi: "JN1", chassis: "E12", fuel: "GASOLINE" },
+  { make: "Honda", model: "Fit", wmi: "JHM", chassis: "GK3", fuel: "GASOLINE" },
+  { make: "Honda", model: "Vezel", wmi: "JHM", chassis: "RU3", fuel: "GASOLINE" },
+  { make: "Subaru", model: "Forester", wmi: "JF2", chassis: "SJ5", fuel: "GASOLINE" },
+  { make: "Subaru", model: "Impreza", wmi: "JF1", chassis: "GP7", fuel: "GASOLINE" },
+  { make: "Suzuki", model: "Swift", wmi: "JS2", chassis: "ZC83S", fuel: "GASOLINE" },
+  { make: "Mitsubishi", model: "Outlander", wmi: "JA4", chassis: "GF8W", fuel: "GASOLINE" },
 ] as const;
 
 /** Japanese model-code prefixes by powertrain (emissions class). */
@@ -106,7 +109,7 @@ function build(db: Database, vessels: string[]): Record<string, string> {
     consignee_phone: "",
     consignee_email: "",
     shipper_name: `${agent}, Ltd.`,
-    vin: `${v.chassis}-${digits(7)}`,
+    vin: `${v.wmi}${vinChars(8)}${digits(6)}`,
     make: v.make,
     model: v.model,
     model_code: `${pick(MODEL_CODE_PREFIX[v.fuel])}-${v.chassis}`,

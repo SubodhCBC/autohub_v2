@@ -21,10 +21,10 @@ export const inPhase = (o: Order, phase: Phase) => statusOf(o).step === PHASES.f
 
 /* --------------------------------------------------------- Validation */
 
-/** Japanese chassis (e.g. NHP10-1234567) or a 17-character VIN. */
+/** 17-character chassis / VIN (e.g. 1C4HJWKG6JL876617). */
 export function isValidChassis(v: string) {
   const s = v.trim().toUpperCase();
-  return /^[A-Z0-9]{2,7}-\d{6,7}$/.test(s) || /^[A-HJ-NPR-Z0-9]{17}$/.test(s);
+  return /^[A-HJ-NPR-Z0-9]{17}$/.test(s);
 }
 
 export function findDuplicate(db: Database, chassis: string, exceptId?: string) {
@@ -332,7 +332,7 @@ export function validateEdits(db: Database, order: Order, values: Record<string,
   if (values["vehicle.year"] !== undefined && !errors["vehicle.year"] && (year < 1980 || year > new Date().getFullYear() + 1)) errors["vehicle.year"] = "Check the year";
   const vin = (values["vehicle.vin"] ?? order.vehicle.vin).trim().toUpperCase();
   if (!errors["vehicle.vin"] && vin !== order.vehicle.vin.toUpperCase()) {
-    if (!isValidChassis(vin)) errors["vehicle.vin"] = "Japanese chassis (e.g. NHP10-1234567) or a 17-character VIN";
+    if (!isValidChassis(vin)) errors["vehicle.vin"] = "Enter a 17-character chassis / VIN (e.g. 1C4HJWKG6JL876617)";
     else {
       const dupe = findDuplicate(db, vin, order.id);
       if (dupe) errors["vehicle.vin"] = `Already on ${dupe.id} — duplicates are never merged`;

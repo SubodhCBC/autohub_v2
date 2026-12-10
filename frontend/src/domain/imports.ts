@@ -190,7 +190,7 @@ export function validateRow(db: Database, data: Record<string, string>, seenVins
   const errors = Object.values(fieldErrors(db, data));
   const vin = (data.vin ?? "").trim().toUpperCase();
   if (vin) {
-    if (!isValidChassis(vin)) errors.push("Chassis fails format check");
+    if (!isValidChassis(vin)) errors.push("Chassis must be a 17-character VIN");
     const dupe = findDuplicate(db, vin);
     if (dupe) errors.push(`Duplicate chassis — already on ${dupe.id}`);
     else if (seenVins.has(vin)) errors.push("Duplicate chassis — appears earlier in this file");

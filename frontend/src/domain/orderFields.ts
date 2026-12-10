@@ -99,7 +99,7 @@ export const ORDER_FIELDS: CsvColumn[] = [
   { key: "shipper_branch", later: "finance", column: "DOCUMENT SHIPPER BRANCH NO", label: "Document shipper branch no.", section: "freight", example: "0" },
   { key: "shipper_name", column: "DOCUMENT SHIPPER NAME", label: "Document shipper name", section: "freight", example: "Kansai Export Co., Ltd." },
 
-  { key: "vin", column: "CHASSIS NO", label: "Chassis no.", section: "vehicle", required: true, example: "ZVW30-1234567", hint: "Japanese chassis (NHP10-1234567) or a 17-character VIN" },
+  { key: "vin", column: "CHASSIS NO", label: "Chassis no.", section: "vehicle", required: true, example: "1C4HJWKG6JL876617", hint: "17-character chassis / VIN (e.g. 1C4HJWKG6JL876617)" },
   { key: "make", column: "MAKE", label: "Make", section: "vehicle", required: true, example: "Toyota", suggestions: ["Toyota", "Mazda", "Nissan", "Honda", "Subaru", "Suzuki", "Mitsubishi", "BMW", "Land Rover", "MINI"] },
   { key: "model", column: "CAR NAME", label: "Car name", section: "vehicle", required: true, example: "Prius" },
   { key: "model_code", column: "MODEL CODE", label: "Model code", section: "vehicle", example: "DAA-ZVW30" },

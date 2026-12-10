@@ -106,19 +106,19 @@ const CUSTOMERS: Customer[] = [
 /* ---------------------------------------------------------------- Vehicles */
 
 const JP_MODELS = [
-  { make: "Toyota", model: "Aqua", code: "NHP10", value: [9000, 15000] },
-  { make: "Toyota", model: "Prius", code: "ZVW30", value: [11000, 18000] },
-  { make: "Toyota", model: "Corolla Fielder", code: "NKE165", value: [12000, 19000] },
-  { make: "Toyota", model: "Hiace", code: "TRH200", value: [26000, 42000] },
-  { make: "Mazda", model: "Axela", code: "BM5FP", value: [10000, 16000] },
-  { make: "Mazda", model: "CX-5", code: "KE2FW", value: [17000, 27000] },
-  { make: "Nissan", model: "Leaf", code: "ZE1", value: [14000, 24000] },
-  { make: "Nissan", model: "Note e-Power", code: "HE12", value: [11000, 17000] },
-  { make: "Honda", model: "Fit Hybrid", code: "GP5", value: [9000, 14000] },
-  { make: "Honda", model: "Vezel", code: "RU3", value: [16000, 24000] },
-  { make: "Subaru", model: "Levorg", code: "VM4", value: [15000, 23000] },
-  { make: "Suzuki", model: "Swift", code: "ZC83S", value: [10000, 15000] },
-  { make: "Mitsubishi", model: "Outlander PHEV", code: "GG2W", value: [18000, 29000] },
+  { make: "Toyota", model: "Aqua", wmi: "JTD", code: "NHP10", value: [9000, 15000] },
+  { make: "Toyota", model: "Prius", wmi: "JTD", code: "ZVW30", value: [11000, 18000] },
+  { make: "Toyota", model: "Corolla Fielder", wmi: "JT2", code: "NKE165", value: [12000, 19000] },
+  { make: "Toyota", model: "Hiace", wmi: "JTF", code: "TRH200", value: [26000, 42000] },
+  { make: "Mazda", model: "Axela", wmi: "JM1", code: "BM5FP", value: [10000, 16000] },
+  { make: "Mazda", model: "CX-5", wmi: "JM3", code: "KE2FW", value: [17000, 27000] },
+  { make: "Nissan", model: "Leaf", wmi: "JN1", code: "ZE1", value: [14000, 24000] },
+  { make: "Nissan", model: "Note e-Power", wmi: "JN1", code: "HE12", value: [11000, 17000] },
+  { make: "Honda", model: "Fit Hybrid", wmi: "JHM", code: "GP5", value: [9000, 14000] },
+  { make: "Honda", model: "Vezel", wmi: "JHM", code: "RU3", value: [16000, 24000] },
+  { make: "Subaru", model: "Levorg", wmi: "JF1", code: "VM4", value: [15000, 23000] },
+  { make: "Suzuki", model: "Swift", wmi: "JS2", code: "ZC83S", value: [10000, 15000] },
+  { make: "Mitsubishi", model: "Outlander PHEV", wmi: "JA4", code: "GG2W", value: [18000, 29000] },
 ] as const;
 
 const UK_MODELS = [
@@ -253,7 +253,7 @@ export function createSeed(now = Date.now()): Database {
       const eta = history ? created + (1 + rand() * 3) * DAY : now + (2.5 - idx * 0.9 + rand() * 2) * DAY;
       const arrived = eta < now;
 
-      const vin = ukModel ? `${ukModel.wmi}${vinTail(14)}` : `${jpModel!.code}-${between(1000000, 9999999)}`;
+      const vin = `${m.wmi}${vinTail(8)}${between(100000, 999999)}`;
       const destinationPort = pick(NZ_PORTS);
 
       const order: Order = {

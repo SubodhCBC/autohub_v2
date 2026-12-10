@@ -21,6 +21,137 @@ import { relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, ImportRow } from "@/types/domain";
 
+export function FixImportRowModal({
+  db,
+  user,
+  fixing,
+  onClose,
+  stay,
+}: {
+  db: Database;
+  user: SessionUser;
+  fixing: ImportRow | null;
+  onClose: () => void;
+  stay?: boolean;
+}) {
+  const router = usePortalRouter();
+  const [data, setData] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<string[]>([]);
+  const [discarding, setDiscarding] = useState(false);
+  const [reason, setReason] = useState("");
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const actor = { id: user.id, role: user.role };
+
+  if (fixing && fixing.id !== loadedId) {
+    setLoadedId(fixing.id);
+    setData({ ...fixing.data });
+    setErrors(fixing.errors);
+    setDiscarding(false);
+    setReason("");
+  } else if (!fixing && loadedId !== null) {
+    setLoadedId(null);
+  }
+
+  function reprocess() {
+    if (!fixing) return;
+    try {
+      const res = reprocessImportRow(actor, fixing.id, data);
+      if (res.orderId) {
+        toast.success(`${res.orderId} created`, "Sent to Price & PO for pricing.");
+        onClose();
+        if (!stay) router.push(`/orders/${res.orderId}`);
+      } else {
+        setErrors(res.errors);
+        toast.error("Still has problems", `${res.errors.length} to fix`);
+      }
+    } catch (e) {
+      toast.error("Not processed", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+    }
+  }
+
+  function discard() {
+    if (!fixing) return;
+    try {
+      discardImportRow(actor, fixing.id, reason);
+      toast.success("Row discarded", `${fixing.fileName} row ${fixing.rowNo}`);
+      onClose();
+    } catch (e) {
+      toast.error("Not discarded", e instanceof Error ? e.message : "Please try again.");
+    }
+  }
+
+  return (
+    <Modal
+      open={!!fixing}
+      onClose={onClose}
+      title={fixing ? `Fix row ${fixing.rowNo}` : ""}
+      description={fixing ? `${fixing.fileName} · uploaded by ${userName(db, fixing.by)}` : undefined}
+      icon={<RotateCcw />}
+      size="lg"
+      footer={
+        discarding ? (
+          <>
+            <Button variant="secondary" onClick={() => setDiscarding(false)}>
+              Back
+            </Button>
+            <Button variant="danger" onClick={discard} disabled={!reason.trim()}>
+              Discard row
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" className="mr-auto" onClick={() => setDiscarding(true)}>
+              Discard
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={reprocess}>Re-process row</Button>
+          </>
+        )
+      }
+    >
+      {discarding ? (
+        <Field label="Why discard this row?" required hint="Recorded in the audit trail with your name and the time.">
+          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Duplicate of an order already captured manually" />
+        </Field>
+      ) : (
+        <>
+          {errors.length > 0 && (
+            <ul className="mb-5 space-y-1 rounded-xl border border-red-200 bg-red-50/60 px-3.5 py-3">
+              {errors.map((e) => (
+                <li key={e} className="flex items-start gap-2 text-[13px] text-red-700">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> {e}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="space-y-5">
+            {CSV_GROUPS.map((g) => (
+              <fieldset key={g.title}>
+                <legend className="mb-2.5 text-[11px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</legend>
+                <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
+                  {g.fields.map((c) => (
+                    <Field key={c.key} label={c.label} required={isRequired(db, c)} htmlFor={`imp-${c.key}`}>
+                      <Input
+                        id={`imp-${c.key}`}
+                        value={data[c.key] ?? ""}
+                        placeholder={c.example}
+                        className={cn(c.key === "vin" && "font-mono uppercase")}
+                        onChange={(e) => setData({ ...data, [c.key]: e.target.value })}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 /** CSV rows that failed validation: reason, customer reference, fix and re-process. */
 export function ImportRowsPanel({
   db,
@@ -39,54 +170,12 @@ export function ImportRowsPanel({
   /** Stay on the page after a row is re-processed (upload results). */
   stay?: boolean;
 }) {
-  const router = usePortalRouter();
   const rows = (db.importRows ?? []).filter((r) => r.status === "open" && (!batchId || r.batchId === batchId));
   const paged = usePaged(rows);
   const [fixing, setFixing] = useState<ImportRow | null>(null);
-  const [data, setData] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<string[]>([]);
-  const [discarding, setDiscarding] = useState(false);
-  const [reason, setReason] = useState("");
   const canFix = can(user.role, "orders.import");
-  const actor = { id: user.id, role: user.role };
 
   if (!rows.length) return null;
-
-  function open(r: ImportRow) {
-    setFixing(r);
-    setData({ ...r.data });
-    setErrors(r.errors);
-    setDiscarding(false);
-    setReason("");
-  }
-
-  function reprocess() {
-    if (!fixing) return;
-    try {
-      const res = reprocessImportRow(actor, fixing.id, data);
-      if (res.orderId) {
-        toast.success(`${res.orderId} created`, "Sent to Finance for billing verification.");
-        setFixing(null);
-        if (!stay) router.push(`/orders/${res.orderId}`);
-      } else {
-        setErrors(res.errors);
-        toast.error("Still has problems", `${res.errors.length} to fix`);
-      }
-    } catch (e) {
-      toast.error("Not processed", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
-    }
-  }
-
-  function discard() {
-    if (!fixing) return;
-    try {
-      discardImportRow(actor, fixing.id, reason);
-      toast.success("Row discarded", `${fixing.fileName} row ${fixing.rowNo}`);
-      setFixing(null);
-    } catch (e) {
-      toast.error("Not discarded", e instanceof Error ? e.message : "Please try again.");
-    }
-  }
 
   return (
     <section className={cn(cardSurface, "mb-5 hover:translate-y-0", highlight && "ring-2 ring-brand-200")}>
@@ -138,7 +227,7 @@ export function ImportRowsPanel({
               </TD>
               <TD align="right">
                 {canFix ? (
-                  <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => open(r)}>
+                  <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => setFixing(r)}>
                     Fix
                   </Button>
                 ) : (
@@ -151,75 +240,7 @@ export function ImportRowsPanel({
       </Table>
       <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="rows" />
 
-      <Modal
-        open={!!fixing}
-        onClose={() => setFixing(null)}
-        title={fixing ? `Fix row ${fixing.rowNo}` : ""}
-        description={fixing ? `${fixing.fileName} · uploaded by ${userName(db, fixing.by)}` : undefined}
-        icon={<RotateCcw />}
-        size="lg"
-        footer={
-          discarding ? (
-            <>
-              <Button variant="secondary" onClick={() => setDiscarding(false)}>
-                Back
-              </Button>
-              <Button variant="danger" onClick={discard} disabled={!reason.trim()}>
-                Discard row
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="ghost" className="mr-auto" onClick={() => setDiscarding(true)}>
-                Discard
-              </Button>
-              <Button variant="secondary" onClick={() => setFixing(null)}>
-                Cancel
-              </Button>
-              <Button onClick={reprocess}>Re-process row</Button>
-            </>
-          )
-        }
-      >
-        {discarding ? (
-          <Field label="Why discard this row?" required hint="Recorded in the audit trail with your name and the time.">
-            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Duplicate of an order already captured manually" />
-          </Field>
-        ) : (
-          <>
-            {errors.length > 0 && (
-              <ul className="mb-5 space-y-1 rounded-xl border border-red-200 bg-red-50/60 px-3.5 py-3">
-                {errors.map((e) => (
-                  <li key={e} className="flex items-start gap-2 text-[13px] text-red-700">
-                    <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> {e}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {/* The same groups as Create order, then the columns filled after creation. */}
-            <div className="space-y-5">
-              {CSV_GROUPS.map((g) => (
-                <fieldset key={g.title}>
-                  <legend className="mb-2.5 text-[11px] font-bold tracking-[0.08em] text-ink-400 uppercase">{g.title}</legend>
-                  <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
-                    {g.fields.map((c) => (
-                      <Field key={c.key} label={c.label} required={isRequired(db, c)} htmlFor={`imp-${c.key}`}>
-                        <Input
-                          id={`imp-${c.key}`}
-                          value={data[c.key] ?? ""}
-                          placeholder={c.example}
-                          className={cn(c.key === "vin" && "font-mono uppercase")}
-                          onChange={(e) => setData({ ...data, [c.key]: e.target.value })}
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
-            </div>
-          </>
-        )}
-      </Modal>
+      <FixImportRowModal db={db} user={user} fixing={fixing} onClose={() => setFixing(null)} stay={stay} />
     </section>
   );
 }

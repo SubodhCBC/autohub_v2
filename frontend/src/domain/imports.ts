@@ -363,3 +363,22 @@ export function discardRow(db: Database, actor: Actor, rowId: string, reason: st
   audit(draft, actor, "Import row discarded", `${row.fileName} row ${row.rowNo} · ${reason.trim()}`);
   return draft;
 }
+
+/** Remove one upload batch (or all upload history) from Recent uploads without affecting created orders. */
+export function clearImportBatch(db: Database, actor: Actor, batchId?: string) {
+  assertCan(actor.role, "orders.import");
+  const draft = structuredClone(db);
+  if (batchId) {
+    const batch = (draft.imports ?? []).find((b) => b.id === batchId);
+    if (!batch) return draft;
+    draft.imports = (draft.imports ?? []).filter((b) => b.id !== batchId);
+    draft.importRows = (draft.importRows ?? []).filter((r) => r.batchId !== batchId);
+    audit(draft, actor, "Import history cleared", `${batch.fileName} removed from Recent uploads`);
+  } else {
+    const count = (draft.imports ?? []).length;
+    draft.imports = [];
+    draft.importRows = [];
+    if (count > 0) audit(draft, actor, "Import history cleared", `Cleared ${plural(count, "upload")} from Recent uploads`);
+  }
+  return draft;
+}

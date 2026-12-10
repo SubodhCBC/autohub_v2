@@ -24,7 +24,7 @@ import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import type { CustomerAccountCreated } from "@/domain/customers";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
-import { commitStagedImport, discardRow, importCsv, importRows, reprocessRow, type StagedImportInput } from "@/domain/imports";
+import { clearImportBatch, commitStagedImport, discardRow, importCsv, importRows, reprocessRow, type StagedImportInput } from "@/domain/imports";
 import type { Database, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
@@ -445,6 +445,10 @@ export function reprocessImportRow(actor: Actor, rowId: string, data: Record<str
 
 export function discardImportRow(actor: Actor, rowId: string, reason: string) {
   apply((db) => discardRow(db, actor, rowId, reason));
+}
+
+export function clearImportHistory(actor: Actor, batchId?: string) {
+  apply((db) => clearImportBatch(db, actor, batchId));
 }
 
 /** Daily reconciliation: match clean records, route differences to finance. */

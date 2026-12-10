@@ -1,15 +1,14 @@
 "use client";
 
-import { maybeCountUp } from "@/components/motion/CountUp";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { readSheet } from "read-excel-file/browser";
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FileUp, FileX2, History, Images, Lock, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FileUp, FileX2, History, Images, Lock, RotateCcw, Trash2, X } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
-import { buttonClasses } from "@/components/ui/FormControls";
+import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { FilePickButton } from "@/components/domain/FilePickButton";
@@ -18,17 +17,17 @@ import { extractZipImages, matchZipImagesToVins, toVehicleImages, type ZipImageE
 import { WorkflowError } from "@/domain/workflow";
 import { StatusBadge } from "@/components/domain/badges";
 import { PermissionError } from "@/domain/permissions";
-import { runStagedImport } from "@/store/db";
+import { clearImportHistory, runStagedImport } from "@/store/db";
 import type { SessionUser } from "@/types/auth";
-import type { Database, ImportBatch, Order } from "@/types/domain";
+import type { Database, ImportBatch, ImportRow, Order } from "@/types/domain";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { ImportRowsPanel } from "@/components/domain/ImportRowsPanel";
-import { usePaged, useWorkspace } from "@/hooks/useWorkspace";
+import { FixImportRowModal } from "@/components/domain/ImportRowsPanel";
+import { useWorkspace } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { can } from "@/domain/permissions";
 import { BackLink } from "@/components/layout/BackLink";
-import { PageIntro, TableSearch } from "@/components/layout/PageSection";
+import { TableSearch } from "@/components/layout/PageSection";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { NoAccess } from "./NoAccess";
 import { dateTime, plural, relative } from "@/lib/format";
@@ -517,6 +516,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
 
   const [sendFlagged, setSendFlagged] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [clearTarget, setClearTarget] = useState<{ batch?: ImportBatch } | null>(null);
   const [tabPick, setTabPick] = useState<BulkTab | null>(null);
   const [search, setSearch] = useState("");
   const [reasonFilter, setReasonFilter] = useState<string | null>(null);
@@ -851,6 +851,15 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                   <Download className="size-3.5" /> Export Unmatched ({filteredUnmatched.length.toLocaleString()})
                 </button>
               )}
+              {activeTab === "recent" && recentBatches.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setClearTarget({})}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0 text-red-600 hover:border-red-200 hover:bg-red-50/70 hover:text-red-700")}
+                >
+                  <Trash2 className="size-3.5" /> Clear all
+                </button>
+              )}
             </div>
           </div>
 
@@ -1011,9 +1020,20 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                           </div>
                         </TD>
                         <TD className={COMPACT_TD} align="right">
-                          <Link href={`/orders/import/${b.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                            Open <ArrowRight className="size-3.5" />
-                          </Link>
+                          <div className="inline-flex items-center justify-end gap-3">
+                            <Link href={`/orders/import/${b.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
+                              Open <ArrowRight className="size-3.5" />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => setClearTarget({ batch: b })}
+                              title="Clear upload from list"
+                              aria-label={`Clear ${b.fileName}`}
+                              className="inline-flex size-7 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
                         </TD>
                       </TR>
                     );
@@ -1082,6 +1102,43 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
           yesLabel={readyCount > 0 ? "Send to Price & PO" : "Send to Exceptions"}
         />
       )}
+
+      {clearTarget && (
+        <ConfirmDialog
+          open={!!clearTarget}
+          onClose={() => setClearTarget(null)}
+          onYes={() => {
+            const target = clearTarget.batch;
+            clearImportHistory({ id: user.id, role: user.role }, target?.id);
+            toast.success("Recent uploads cleared", target ? `${target.fileName} removed.` : "All recent upload history cleared.");
+            setClearTarget(null);
+            setPage(1);
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={clearTarget.batch ? "Remove this upload from Recent Uploads?" : "Clear all Recent Uploads?"}
+          body="Orders already created from these files remain untouched in Price & PO. Only the upload history record and any remaining unfixed rows from this batch will be removed."
+          facts={
+            clearTarget.batch
+              ? [
+                  { label: "File", value: clearTarget.batch.fileName, mono: true },
+                  { label: "Created orders kept", value: plural(clearTarget.batch.created, "order") },
+                  {
+                    label: "Open rows to fix",
+                    value: plural((db.importRows ?? []).filter((r) => r.batchId === clearTarget.batch!.id && r.status === "open").length, "row"),
+                  },
+                ]
+              : [
+                  { label: "Uploads to clear", value: plural(recentBatches.length, "upload") },
+                  {
+                    label: "Open rows to fix",
+                    value: plural((db.importRows ?? []).filter((r) => r.status === "open").length, "row"),
+                  },
+                ]
+          }
+          yesLabel={clearTarget.batch ? "Remove upload" : "Clear all"}
+        />
+      )}
     </div>
   );
 }
@@ -1123,10 +1180,23 @@ function TabButton({
 
 /* --------------------------------------------------------------- Results */
 
+type ResultTab = "created" | "fix" | "discarded";
+
+function downloadImportRowsCsv(sourceName: string, rows: ImportRow[]) {
+  const base = sourceName.replace(/\.[^.]+$/, "");
+  const header = ["ROW", "PROBLEMS", ...CSV_COLUMNS.map(columnOf)];
+  const lines = rows.map((r) => [
+    String(r.rowNo),
+    r.errors.join(" | "),
+    ...CSV_COLUMNS.map((c) => r.data[c.key] ?? ""),
+  ]);
+  downloadCsvFile(`${base}-rows-to-fix.csv`, [header, ...lines]);
+}
+
 /**
- * /orders/import/<id> — one upload's result on its own page: a summary, the
- * rows to fix (fix & re-process, or discard), and the orders it created. All
- * of it is live: fixing a row moves it into the created orders straight away.
+ * /orders/import/<id> — one upload's result in the same compact high-volume
+ * layout as Bulk upload: summary visualization, issue breakdown, and a tabbed
+ * workspace for created orders and rows to fix.
  */
 export function ImportResultPage() {
   const { id } = useParams<{ id: string }>();
@@ -1150,160 +1220,406 @@ export function ImportResultPage() {
       </section>
     );
   }
-  const rows = (db.importRows ?? []).filter((r) => r.batchId === batch.id);
-  const toFix = rows.filter((r) => r.status === "open").length;
-  const fixed = rows.filter((r) => r.status === "processed").length;
-  const discarded = rows.filter((r) => r.status === "discarded").length;
-  const created = (batch.orderIds?.length ?? 0) + fixed;
-
-  return (
-    // Flex gap (not space-y): the back link and heading carry their own margins, which space-y would clash with.
-    <div className="flex flex-col gap-5">
-      <div>
-        <BackLink href="/orders/import">Bulk upload</BackLink>
-        <PageIntro
-          title="Upload result"
-          className="mb-0"
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              {created > 0 && (
-                <Link href="/queue?group=po" className={buttonClasses("secondary", "md")}>
-                  Price &amp; PO queue <ArrowRight />
-                </Link>
-              )}
-              <Link href="/orders/import" className={buttonClasses("primary", "md")}>
-                <FileUp /> Upload another file
-              </Link>
-            </div>
-          }
-        />
-      </div>
-
-      <section className={cn(cardSurface, "hover:translate-y-0")}>
-        <div className="flex flex-col gap-3 border-b border-line bg-slate-50/90 px-5 py-4 sm:flex-row sm:items-center">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 ring-1 ring-slate-200">
-            <FileSpreadsheet className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-semibold text-ink-900">{batch.fileName}</p>
-            <p className="text-caption">
-              Uploaded by {userName(db, batch.by)} · {dateTime(batch.at)}
-            </p>
-          </div>
-          {toFix > 0 ? <Badge variant="danger">{plural(toFix, "row")} to fix</Badge> : <Badge variant="success" icon={<CircleCheck />}>All rows handled</Badge>}
-        </div>
-        <dl className="grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x">
-          {[
-            { label: "Rows in file", value: batch.total, tone: "text-ink-900" },
-            { label: "Orders created", value: created, tone: "text-sage-700" },
-            { label: "Rows to fix", value: toFix, tone: toFix ? "text-red-600" : "text-ink-900" },
-            { label: "Discarded", value: discarded, tone: "text-ink-900" },
-          ].map((k) => (
-            <div key={k.label} className="px-5 py-4">
-              <dt className="text-[11.5px] font-medium tracking-[0.04em] text-ink-400 uppercase">{k.label}</dt>
-              <dd className={cn("mt-1 text-[24px] font-semibold tracking-[-0.02em] tabular-nums", k.tone)}>{maybeCountUp(k.value)}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <UploadResult db={db} user={user} batch={batch} />
-    </div>
-  );
+  return <UploadResultView db={db} user={user} batch={batch} />;
 }
 
-/** After an upload: the orders it created, then the rows to fix. */
-export function UploadResult({ db, user, batch }: { db: Database; user: SessionUser; batch: ImportBatch }) {
-  const rows = (db.importRows ?? []).filter((r) => r.batchId === batch.id);
-  const reprocessed = rows.filter((r) => r.status === "processed" && r.orderId).map((r) => r.orderId!);
-  const ids = [...(batch.orderIds ?? []), ...reprocessed];
-  const orders = ids.map((id) => db.orders.find((o) => o.id === id)).filter((o): o is Order => !!o);
-  const open = rows.filter((r) => r.status === "open");
-  const paged = usePaged(orders);
-  const blocked = orders.filter((o) => db.exceptions.some((e) => e.orderId === o.id && e.status === "open" && e.blocking)).length;
+function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser; batch: ImportBatch }) {
+  const [tabPick, setTabPick] = useState<ResultTab | null>(null);
+  const [search, setSearch] = useState("");
+  const [reasonFilter, setReasonFilter] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [fixing, setFixing] = useState<ImportRow | null>(null);
+
+  const rows = useMemo(() => (db.importRows ?? []).filter((r) => r.batchId === batch.id), [db.importRows, batch.id]);
+  const reprocessed = useMemo(() => rows.filter((r) => r.status === "processed" && r.orderId).map((r) => r.orderId!), [rows]);
+  const orders = useMemo(() => {
+    const ids = [...(batch.orderIds ?? []), ...reprocessed];
+    return ids.map((oid) => db.orders.find((o) => o.id === oid)).filter((o): o is Order => !!o);
+  }, [batch.orderIds, reprocessed, db.orders]);
+
+  const open = useMemo(() => rows.filter((r) => r.status === "open"), [rows]);
+  const discardedRows = useMemo(() => rows.filter((r) => r.status === "discarded"), [rows]);
+
+  const createdCount = orders.length;
+  const toFixCount = open.length;
+  const discardedCount = discardedRows.length;
+  const totalCount = Math.max(batch.total, createdCount + toFixCount + discardedCount);
+
+  const canFix = can(user.role, "orders.import");
+  const blockedCount = useMemo(
+    () => orders.filter((o) => db.exceptions.some((e) => e.orderId === o.id && e.status === "open" && e.blocking)).length,
+    [orders, db.exceptions],
+  );
+
+  const issueBreakdown = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of open) {
+      for (const err of r.errors) counts.set(err, (counts.get(err) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }, [open]);
+
+  const activeTab: ResultTab = useMemo(() => {
+    if (tabPick === "discarded" && discardedCount > 0) return "discarded";
+    if (tabPick === "created" || tabPick === "fix") return tabPick;
+    return createdCount > 0 ? "created" : toFixCount > 0 ? "fix" : "created";
+  }, [tabPick, createdCount, toFixCount, discardedCount]);
+
+  function selectTab(next: ResultTab) {
+    setTabPick(next);
+    setPage(1);
+    if (next !== "fix") setReasonFilter(null);
+  }
+
+  function toggleReasonFilter(reason: string) {
+    setReasonFilter((cur) => (cur === reason ? null : reason));
+    setTabPick("fix");
+    setPage(1);
+  }
+
+  const term = search.trim().toLowerCase();
+
+  const filteredOrders = useMemo(() => {
+    if (!term) return orders;
+    return orders.filter((o) =>
+      [o.id, o.sourceRef ?? "", o.customer.name, o.vehicle.vin, vehicleName(o), o.voyage.vessel, o.voyage.originPort, o.voyage.destinationPort].some((v) =>
+        v.toLowerCase().includes(term),
+      ),
+    );
+  }, [orders, term]);
+
+  const filteredOpen = useMemo(() => {
+    return open.filter((r) => {
+      if (reasonFilter && !r.errors.includes(reasonFilter)) return false;
+      if (!term) return true;
+      return [String(r.rowNo), r.data.customer_name, r.data.vin, r.data.make, r.data.model, r.data.year, ...r.errors].some((v) =>
+        (v ?? "").toLowerCase().includes(term),
+      );
+    });
+  }, [open, reasonFilter, term]);
+
+  const filteredDiscarded = useMemo(() => {
+    if (!term) return discardedRows;
+    return discardedRows.filter((r) =>
+      [String(r.rowNo), r.data.customer_name, r.data.vin, r.data.make, r.data.model].some((v) => (v ?? "").toLowerCase().includes(term)),
+    );
+  }, [discardedRows, term]);
+
+  const activeTotal = activeTab === "created" ? filteredOrders.length : activeTab === "fix" ? filteredOpen.length : filteredDiscarded.length;
+  const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
+  const sliceStart = (safePage - 1) * pageSize;
+  const sliceEnd = sliceStart + pageSize;
+
+  const pct = (n: number) => (totalCount ? `${((n / totalCount) * 100).toFixed(totalCount >= 100 ? 1 : 0)}%` : "0%");
+  const createdPct = totalCount ? (createdCount / totalCount) * 100 : 0;
+  const fixPct = totalCount ? (toFixCount / totalCount) * 100 : 0;
+  const discardedPct = totalCount ? (discardedCount / totalCount) * 100 : 0;
 
   return (
-    <>
-      <section className={cn(cardSurface, "hover:translate-y-0")}>
-        <div className="flex items-center gap-3 border-b border-line bg-slate-50/90 px-5 py-3.5">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-sage-50 text-sage-700 ring-1 ring-sage-100 ring-inset">
-            <CircleCheck className="size-4" />
-          </span>
-          <h3 className="text-[14px] font-semibold text-ink-900">Created orders</h3>
-          <span className="min-w-5 rounded-full bg-sage-50 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-sage-700 tabular-nums ring-1 ring-sage-100 ring-inset">{orders.length}</span>
-          <span className="ml-auto hidden text-caption sm:block">
-            {blocked > 0
-              ? `${plural(blocked, "order")} blocked by an open exception — clear it to move on to Price & PO`
-              : "They wait in Price & PO for their price breakdown"}
-          </span>
+    <div className="space-y-3">
+      {/* Compact inline header bar matching /orders/import */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <BackLink href="/orders/import" className="mb-0 h-8 pr-3 pl-2.5 text-[12.5px]">
+            Bulk upload
+          </BackLink>
+          <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Upload result</h2>
         </div>
-        {orders.length === 0 ? (
-          <p className="px-6 py-10 text-center text-[13px] text-ink-400">No orders created from this file yet — fix the rows below.</p>
-        ) : (
-          <>
-            <Table>
+        <div className="flex flex-wrap items-center gap-2">
+          {createdCount > 0 && (
+            <Link href="/queue?group=po" className={buttonClasses("secondary", "sm")}>
+              Price &amp; PO queue <ArrowRight />
+            </Link>
+          )}
+          <Link href="/orders/import" className={buttonClasses("primary", "sm")}>
+            <FileUp /> Upload another file
+          </Link>
+        </div>
+      </div>
+
+      {/* Compact summary & visual distribution card */}
+      <section className={cn(cardSurface, "px-4 py-3 hover:translate-y-0")}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-brand-600 ring-1 ring-slate-200">
+              <FileSpreadsheet className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate font-mono text-[13px] font-semibold text-ink-900">{batch.fileName}</p>
+              <p className="text-[11.5px] text-ink-500">
+                Uploaded by {userName(db, batch.by)} · {dateTime(batch.at)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Rows</span>
+              <span className="text-[18px] font-semibold text-ink-900 tabular-nums">{totalCount.toLocaleString()}</span>
+            </div>
+            <span className="hidden h-5 w-px bg-line sm:block" />
+            <div className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-sage-500" />
+              <span className="text-[12px] text-ink-500">Created</span>
+              <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{createdCount.toLocaleString()}</span>
+              <span className="text-[11px] text-ink-400 tabular-nums">({pct(createdCount)})</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-red-500" />
+              <span className="text-[12px] text-ink-500">To fix</span>
+              <span className="text-[15px] font-semibold text-red-600 tabular-nums">{toFixCount.toLocaleString()}</span>
+              <span className="text-[11px] text-ink-400 tabular-nums">({pct(toFixCount)})</span>
+            </div>
+            {discardedCount > 0 && (
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-slate-400" />
+                <span className="text-[12px] text-ink-500">Discarded</span>
+                <span className="text-[15px] font-semibold text-ink-700 tabular-nums">{discardedCount.toLocaleString()}</span>
+              </div>
+            )}
+            {toFixCount > 0 ? (
+              <Badge variant="danger">{plural(toFixCount, "row")} to fix</Badge>
+            ) : (
+              <Badge variant="success" icon={<CircleCheck />}>
+                All handled
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        {/* Segmented proportion bar */}
+        <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Import outcome distribution">
+          {createdPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${createdPct}%` }} title={`Created: ${createdCount}`} />}
+          {fixPct > 0 && <div className="bg-red-500 transition-all duration-300" style={{ width: `${fixPct}%` }} title={`To fix: ${toFixCount}`} />}
+          {discardedPct > 0 && <div className="bg-slate-400 transition-all duration-300" style={{ width: `${discardedPct}%` }} title={`Discarded: ${discardedCount}`} />}
+        </div>
+
+        {/* Interactive issue breakdown pills */}
+        {issueBreakdown.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Issues:</span>
+            {issueBreakdown.slice(0, 8).map(([reason, count]) => {
+              const active = reasonFilter === reason;
+              const isZipIssue = reason.includes(".zip");
+              return (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => toggleReasonFilter(reason)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 transition-colors ring-inset",
+                    active
+                      ? "bg-ink-900 text-white ring-ink-900"
+                      : isZipIssue
+                        ? "bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100"
+                        : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
+                  )}
+                >
+                  <span className="max-w-[220px] truncate">{reason}</span>
+                  <span className={cn("tabular-nums", active ? "text-slate-300" : "opacity-75")}>{count.toLocaleString()}</span>
+                </button>
+              );
+            })}
+            {issueBreakdown.length > 8 && <span className="text-[11.5px] text-ink-400">+{issueBreakdown.length - 8} more</span>}
+          </div>
+        )}
+      </section>
+
+      {/* Unified Tabbed Workspace */}
+      <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50/70 px-4 py-2">
+          <div className="flex flex-wrap items-center gap-1" role="tablist">
+            <TabButton active={activeTab === "created"} onClick={() => selectTab("created")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Created orders" count={createdCount} tone="success" />
+            <TabButton active={activeTab === "fix"} onClick={() => selectTab("fix")} icon={<AlertTriangle className="size-3.5 text-red-600" />} label="Rows to fix" count={toFixCount} tone={toFixCount ? "danger" : "neutral"} />
+            {discardedCount > 0 && (
+              <TabButton active={activeTab === "discarded"} onClick={() => selectTab("discarded")} icon={<Trash2 className="size-3.5 text-ink-500" />} label="Discarded" count={discardedCount} tone="neutral" />
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {reasonFilter && activeTab === "fix" && (
+              <button
+                type="button"
+                onClick={() => setReasonFilter(null)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200"
+              >
+                <span className="max-w-[180px] truncate">{reasonFilter}</span>
+                <X className="size-3.5" />
+              </button>
+            )}
+            <TableSearch
+              value={search}
+              onChange={(v) => {
+                setSearch(v);
+                setPage(1);
+              }}
+              placeholder="Filter by order, chassis, buyer…"
+            />
+            {activeTab === "fix" && toFixCount > 0 && (
+              <button
+                type="button"
+                onClick={() => downloadImportRowsCsv(batch.fileName, filteredOpen)}
+                className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0")}
+              >
+                <Download className="size-3.5" /> Export to Fix ({filteredOpen.length.toLocaleString()})
+              </button>
+            )}
+          </div>
+        </div>
+
+        {activeTab === "created" && (
+          filteredOrders.length === 0 ? (
+            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+              {createdCount === 0 ? "No orders created from this file yet — check the Rows to fix tab." : "No matching orders for this search."}
+            </p>
+          ) : (
+            <>
+              {blockedCount > 0 && (
+                <div className="border-b border-amber-100 bg-amber-50/60 px-4 py-2 text-[12px] text-amber-800">
+                  {plural(blockedCount, "order")} blocked by an open exception — clear it to proceed in Price &amp; PO.
+                </div>
+              )}
+              <Table stack={false}>
+                <THead>
+                  <tr>
+                    <TH className={COMPACT_TH}>Order</TH>
+                    <TH className={COMPACT_TH}>Customer</TH>
+                    <TH className={COMPACT_TH}>Vehicle</TH>
+                    <TH className={COMPACT_TH}>Chassis / VIN</TH>
+                    <TH className={COMPACT_TH}>Freight</TH>
+                    <TH className={COMPACT_TH}>Status</TH>
+                    <TH className={COMPACT_TH} align="right" />
+                  </tr>
+                </THead>
+                <TBody>
+                  {filteredOrders.slice(sliceStart, sliceEnd).map((o) => (
+                    <TR key={o.id}>
+                      <TD className={cn(COMPACT_TD, "font-medium whitespace-nowrap text-ink-800")}>{o.id}</TD>
+                      <TD className={cn(COMPACT_TD, "max-w-[200px] truncate text-ink-700")}>{o.customer.name}</TD>
+                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>{vehicleName(o)}</TD>
+                      <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{o.vehicle.vin}</TD>
+                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
+                        {o.voyage.originPort} → {o.voyage.destinationPort}
+                      </TD>
+                      <TD className={COMPACT_TD}>
+                        <StatusBadge order={o} />
+                      </TD>
+                      <TD className={COMPACT_TD} align="right">
+                        <Link href={`/queue/${o.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
+                          Open <ArrowRight className="size-3.5" />
+                        </Link>
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            </>
+          )
+        )}
+
+        {activeTab === "fix" && (
+          filteredOpen.length === 0 ? (
+            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+              {toFixCount === 0 ? "Every row with a problem is fixed or discarded." : "No rows to fix match your filter."}
+            </p>
+          ) : (
+            <Table stack={false}>
               <THead>
                 <tr>
-                  <TH>Order</TH>
-                  <TH>Customer</TH>
-                  <TH>Vehicle</TH>
-                  <TH>Freight</TH>
-                  <TH>Status</TH>
-                  <TH align="right" />
+                  <TH className={COMPACT_TH}>Row</TH>
+                  <TH className={COMPACT_TH}>Customer</TH>
+                  <TH className={COMPACT_TH}>Vehicle</TH>
+                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
+                  <TH className={COMPACT_TH}>Problems</TH>
+                  <TH className={COMPACT_TH} align="right" />
                 </tr>
               </THead>
               <TBody>
-                {paged.items.map((o) => (
-                  <TR key={o.id}>
-                    <TD className="whitespace-nowrap">
-                      <p className="font-medium whitespace-nowrap text-ink-800">{o.id}</p>
-                      <p className="text-caption">{o.sourceRef ? `Ref ${o.sourceRef}` : "Imported"}</p>
+                {filteredOpen.slice(sliceStart, sliceEnd).map((r) => (
+                  <TR key={r.id}>
+                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{r.rowNo}</TD>
+                    <TD className={cn(COMPACT_TD, "max-w-[200px] truncate font-medium text-ink-800")}>{r.data.customer_name || "—"}</TD>
+                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
+                      {[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}
                     </TD>
-                    <TD className="max-w-[200px]">
-                      <p className="truncate text-ink-700">{o.customer.name}</p>
-                      <p className="text-caption truncate">
-                        {o.customer.type === "dealer" ? "Dealer" : "Private"} · {o.customer.region}
-                      </p>
+                    <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{r.data.vin || "Missing VIN"}</TD>
+                    <TD className={COMPACT_TD}>
+                      <div className="flex flex-wrap gap-1">
+                        {r.errors.map((err, idx) => (
+                          <Badge key={idx} variant={err.includes(".zip") ? "warning" : "danger"}>
+                            {err}
+                          </Badge>
+                        ))}
+                      </div>
                     </TD>
-                    <TD className="whitespace-nowrap">
-                      <p className="text-ink-700">{vehicleName(o)}</p>
-                      <p className="font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      <p className="text-ink-700">{o.voyage.vessel.replace("MV ", "")}</p>
-                      <p className="text-caption">
-                        {o.voyage.originPort} → {o.voyage.destinationPort}
-                      </p>
-                    </TD>
-                    <TD>
-                      <StatusBadge order={o} />
-                    </TD>
-                    <TD align="right">
-                      <Link href={`/queue/${o.id}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
-                        Open <ArrowRight className="size-3.5" />
-                      </Link>
+                    <TD className={COMPACT_TD} align="right">
+                      {canFix ? (
+                        <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => setFixing(r)}>
+                          Fix
+                        </Button>
+                      ) : (
+                        <span className="text-caption">Employee to fix</span>
+                      )}
                     </TD>
                   </TR>
                 ))}
               </TBody>
             </Table>
-            <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="orders" />
-          </>
+          )
+        )}
+
+        {activeTab === "discarded" && (
+          filteredDiscarded.length === 0 ? (
+            <p className="px-6 py-8 text-center text-[13px] text-ink-400">No discarded rows match your search.</p>
+          ) : (
+            <Table stack={false}>
+              <THead>
+                <tr>
+                  <TH className={COMPACT_TH}>Row</TH>
+                  <TH className={COMPACT_TH}>Customer</TH>
+                  <TH className={COMPACT_TH}>Vehicle</TH>
+                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
+                  <TH className={COMPACT_TH}>Status</TH>
+                </tr>
+              </THead>
+              <TBody>
+                {filteredDiscarded.slice(sliceStart, sliceEnd).map((r) => (
+                  <TR key={r.id}>
+                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{r.rowNo}</TD>
+                    <TD className={cn(COMPACT_TD, "max-w-[200px] truncate text-ink-700")}>{r.data.customer_name || "—"}</TD>
+                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
+                      {[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}
+                    </TD>
+                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500")}>{r.data.vin || "—"}</TD>
+                    <TD className={COMPACT_TD}>
+                      <Badge variant="neutral">Discarded</Badge>
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )
+        )}
+
+        {activeTotal > 0 && (
+          <Pagination
+            page={safePage}
+            pageSize={pageSize}
+            total={activeTotal}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            pageSizeOptions={[25, 50, 100]}
+            itemLabel={activeTab === "created" ? "orders" : "rows"}
+            className="px-4 py-2.5 sm:px-4"
+          />
         )}
       </section>
-      {open.length > 0 ? (
-        // The panel keeps its own bottom margin for the Exceptions page; the page gap spaces it here.
-        <div className="[&>section]:mb-0">
-          <ImportRowsPanel db={db} user={user} batchId={batch.id} stay title="Rows to fix" />
-        </div>
-      ) : (
-        rows.length > 0 && (
-          <p className="flex items-center gap-2 rounded-2xl border border-sage-200 bg-sage-50/60 px-4 py-3 text-[13px] text-sage-800">
-            <CircleCheck className="size-4" /> Every row with a problem is fixed or discarded.
-          </p>
-        )
-      )}
 
-    </>
+      <FixImportRowModal db={db} user={user} fixing={fixing} onClose={() => setFixing(null)} stay />
+    </div>
   );
 }

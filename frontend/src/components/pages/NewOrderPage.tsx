@@ -43,11 +43,25 @@ export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode })
   const manual = initialMode === "manual";
   return (
     <div className={cn(manual && "mx-auto w-full max-w-5xl")}>
-      <BackLink href="/orders">Orders</BackLink>
-      <div className="mb-6">
-        <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{manual ? "Create order" : "Bulk upload"}</h2>
-      </div>
-      {manual ? <ManualForm db={db} user={user} /> : <BulkUpload db={db} user={user} />}
+      {manual ? (
+        <>
+          <BackLink href="/orders">Orders</BackLink>
+          <div className="mb-6">
+            <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Create order</h2>
+          </div>
+          <ManualForm db={db} user={user} />
+        </>
+      ) : (
+        <>
+          <div className="mb-2.5 flex items-center gap-3">
+            <BackLink href="/orders" className="mb-0 h-8 pr-3 pl-2.5 text-[12.5px]">
+              Orders
+            </BackLink>
+            <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Bulk upload</h2>
+          </div>
+          <BulkUpload db={db} user={user} />
+        </>
+      )}
     </div>
   );
 }

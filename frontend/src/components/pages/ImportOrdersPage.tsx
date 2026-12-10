@@ -4,16 +4,17 @@ import { maybeCountUp } from "@/components/motion/CountUp";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { readSheet } from "read-excel-file/browser";
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, FileArchive, FileSpreadsheet, FileUp, FileX2, History, Images, Lock, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FileUp, FileX2, History, Images, Lock, Trash2, X } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { FilePickButton } from "@/components/domain/FilePickButton";
-import { csvTemplate, parseCsv, parseImportRows, type ParsedImportRow } from "@/domain/imports";
-import { extractZipImages, matchZipImagesToVins, toVehicleImages, type ZipImageEntry } from "@/lib/zipImages";
+import { columnOf, CSV_COLUMNS, csvTemplate, parseCsv, parseImportRows, type ParsedImportRow } from "@/domain/imports";
+import { extractZipImages, matchZipImagesToVins, toVehicleImages, type ZipImageEntry, type ZipUnmatchedGroup } from "@/lib/zipImages";
 import { WorkflowError } from "@/domain/workflow";
 import { StatusBadge } from "@/components/domain/badges";
 import { PermissionError } from "@/domain/permissions";
@@ -27,7 +28,7 @@ import { usePaged, useWorkspace } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { can } from "@/domain/permissions";
 import { BackLink } from "@/components/layout/BackLink";
-import { PageIntro } from "@/components/layout/PageSection";
+import { PageIntro, TableSearch } from "@/components/layout/PageSection";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { NoAccess } from "./NoAccess";
 import { dateTime, plural, relative } from "@/lib/format";
@@ -40,6 +41,38 @@ export function downloadTemplate() {
   a.download = "autohub-order-template.csv";
   a.click();
   URL.revokeObjectURL(url);
+}
+
+function downloadCsvFile(fileName: string, rows: string[][]) {
+  const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const body = rows.map((r) => r.map(esc).join(",")).join("\n") + "\n";
+  const url = URL.createObjectURL(new Blob([body], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadFlaggedDataCsv(sourceName: string, flagged: { row: ParsedImportRow; reasons: string[] }[]) {
+  const base = sourceName.replace(/\.[^.]+$/, "");
+  const header = ["ROW", "FLAGGED REASONS", ...CSV_COLUMNS.map(columnOf)];
+  const lines = flagged.map(({ row, reasons }) => [
+    String(row.rowNo),
+    reasons.join(" | "),
+    ...CSV_COLUMNS.map((c) => row.data[c.key] ?? ""),
+  ]);
+  downloadCsvFile(`${base}-flagged-rows.csv`, [header, ...lines]);
+}
+
+function downloadUnmatchedZipCsv(groups: ZipUnmatchedGroup[]) {
+  const header = ["CHASSIS / FOLDER KEY", "IMAGE COUNT", "ARCHIVES", "FILE PATHS"];
+  const lines = groups.map((g) => {
+    const archives = Array.from(new Set(g.images.map((i) => i.archiveName).filter(Boolean))).join(" | ");
+    const paths = g.images.map((i) => i.path).join(" | ");
+    return [g.key, String(g.images.length), archives, paths];
+  });
+  downloadCsvFile("unmatched-zip-images.csv", [header, ...lines]);
 }
 
 
@@ -202,11 +235,21 @@ export function useParallelBulkUpload(db: Database, user: SessionUser) {
         ready: readyPayload,
         flagged: flaggedPayload,
       });
-      toast.success("Bulk upload processed", `${plural(res.batch.created, "order")} created · ${plural(res.batch.failed, "row")} sent to exceptions`);
-      router.push(`/orders/import/${res.batch.id}`);
+      if (res.batch.created > 0) {
+        toast.success(
+          "Sent to Price & PO",
+          `${plural(res.batch.created, "order")} ready for pricing${res.batch.failed ? ` · ${plural(res.batch.failed, "row")} sent to exceptions` : ""}`,
+        );
+        router.push("/queue?group=po");
+      } else {
+        toast.success("Sent to Exceptions", `${plural(res.batch.failed, "row")} flagged for review`);
+        router.push(`/orders/import/${res.batch.id}`);
+      }
+      return true;
     } catch (e) {
       const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Failed to complete bulk upload.";
       setProblem({ fileName: dataFile.name, message, missing: [] });
+      return false;
     } finally {
       setCommitting(false);
     }
@@ -319,7 +362,7 @@ type DropZoneProps = {
   className?: string;
 };
 
-/** Dashed drop area: drag file(s) in, or choose from disk. */
+/** Compact horizontal drop bar: drag file(s) in, or choose from disk. */
 function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple, accept, title, prompt, hint, buttonLabel, replaceLabel, icon, loaded, className }: DropZoneProps) {
   const [over, setOver] = useState(false);
   const depth = useRef(0);
@@ -369,75 +412,90 @@ function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple, accept
         }
       }}
       className={cn(
-        "relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-all duration-200",
+        "relative flex flex-col justify-center rounded-xl border border-dashed px-4 py-3 transition-all duration-150",
         over
-          ? "scale-[1.01] border-brand-400 bg-brand-50/60 shadow-[0_0_0_4px_rgb(229_39_26/0.08)]"
+          ? "border-brand-400 bg-brand-50/60 shadow-[0_0_0_3px_rgb(229_39_26/0.08)]"
           : loaded
             ? "border-sage-300 bg-sage-50/40"
-            : "border-slate-200 bg-slate-50/80",
+            : "border-slate-200 bg-slate-50/80 hover:border-slate-300",
         className,
       )}
     >
-      <span
-        className={cn(
-          "pointer-events-none flex size-11 items-center justify-center rounded-2xl bg-white shadow-[0_6px_20px_-8px_rgb(229_39_26/0.35)] ring-1 ring-slate-200 transition-transform duration-200",
-          loaded ? "text-sage-600" : "text-brand-600",
-          over && "-translate-y-1 scale-110",
-        )}
-      >
-        {icon}
-      </span>
-      <p className="pointer-events-none mt-3 text-[13.5px] font-semibold text-ink-900">{title}</p>
-      {loaded ? (
-        <>
-          <p className="mt-1 max-w-full truncate font-mono text-[12.5px] font-medium text-ink-800">{loaded.name}</p>
-          <p className="mt-0.5 text-caption text-sage-700">{loaded.meta}</p>
-          {loaded.items && loaded.items.length > 0 && (
-            <div className="mt-2.5 flex max-h-24 w-full flex-wrap justify-center gap-1.5 overflow-y-auto">
-              {loaded.items.map((item) => (
-                <span
-                  key={item.name}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 font-mono text-[11.5px] text-ink-700 ring-1 ring-slate-200"
-                >
-                  <span className="max-w-[160px] truncate">{item.name}</span>
-                  <span className="text-ink-400">({item.count})</span>
-                  <button
-                    type="button"
-                    onClick={item.onRemove}
-                    aria-label={`Remove ${item.name}`}
-                    className="text-ink-400 hover:text-red-600"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </span>
-              ))}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={cn(
+              "pointer-events-none flex size-9 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-slate-200 transition-transform duration-150",
+              loaded ? "text-sage-600" : "text-brand-600",
+              over && "scale-105",
+            )}
+          >
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <p className="text-[13px] font-semibold text-ink-900">{title}</p>
+              {!loaded && <span className="text-[11.5px] text-ink-400">{hint}</span>}
             </div>
-          )}
-          <div className={cn("mt-4 flex flex-wrap items-center justify-center gap-2", over && "pointer-events-none opacity-40")}>
-            <FilePickButton onPick={onPick} onPickMultiple={onPickMultiple} multiple={multiple} accept={accept} className={cn(buttonClasses("secondary", "sm"), busy && "pointer-events-none opacity-60")}>
-              <FileUp /> {busy ? "Processing…" : (replaceLabel ?? "Replace")}
-            </FilePickButton>
-            <button type="button" onClick={loaded.onClear} disabled={busy} className={buttonClasses("ghost", "sm")}>
-              <Trash2 /> {loaded.items ? "Clear all" : "Remove"}
+            {loaded ? (
+              <p className="truncate text-[12px] text-ink-600">
+                <span className="font-mono font-medium text-ink-800">{loaded.name}</span>
+                <span className="mx-1.5 text-ink-300">·</span>
+                <span className="text-sage-700">{loaded.meta}</span>
+              </p>
+            ) : (
+              <p className="truncate text-[12px] text-ink-500">{over ? "Drop file(s) here" : busy ? "Processing…" : prompt}</p>
+            )}
+          </div>
+        </div>
+        <div className={cn("flex shrink-0 items-center gap-1.5", over && "pointer-events-none opacity-40")}>
+          <FilePickButton
+            onPick={onPick}
+            onPickMultiple={onPickMultiple}
+            multiple={multiple}
+            accept={accept}
+            className={cn(buttonClasses(loaded ? "secondary" : "primary", "sm"), busy && "pointer-events-none opacity-60")}
+          >
+            <FileUp /> {busy ? "Processing…" : loaded ? (replaceLabel ?? "Replace") : buttonLabel}
+          </FilePickButton>
+          {loaded && (
+            <button type="button" onClick={loaded.onClear} disabled={busy} title={loaded.items ? "Clear all" : "Remove"} aria-label={loaded.items ? "Clear all" : "Remove"} className={cn(buttonClasses("ghost", "sm"), "px-2")}>
+              <Trash2 />
             </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="pointer-events-none mt-1 text-[13px] text-ink-500">{over ? "Drop the file here" : busy ? "Processing your file…" : prompt}</p>
-          <div className={cn("mt-4 flex items-center justify-center", over && "pointer-events-none opacity-40")}>
-            <FilePickButton onPick={onPick} onPickMultiple={onPickMultiple} multiple={multiple} accept={accept} className={cn(buttonClasses("primary", "md"), busy && "pointer-events-none opacity-60")}>
-              <FileUp /> {busy ? "Processing…" : buttonLabel}
-            </FilePickButton>
-          </div>
-          <p className="pointer-events-none mt-3 text-caption">{hint}</p>
-        </>
+          )}
+        </div>
+      </div>
+
+      {loaded?.items && loaded.items.length > 0 && (
+        <div className="mt-2.5 flex max-h-16 flex-wrap gap-1.5 overflow-y-auto border-t border-sage-200/70 pt-2">
+          {loaded.items.map((item) => (
+            <span
+              key={item.name}
+              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono text-[11px] text-ink-700 ring-1 ring-slate-200"
+            >
+              <span className="max-w-[150px] truncate">{item.name}</span>
+              <span className="text-ink-400">({item.count})</span>
+              <button
+                type="button"
+                onClick={item.onRemove}
+                aria-label={`Remove ${item.name}`}
+                className="text-ink-400 hover:text-red-600"
+              >
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+        </div>
       )}
     </div>
   );
 }
 
-/** Bulk upload: parallel vehicle data file (.xlsx, .csv, .tsv) + vehicle images .zip with automatic chassis cross-matching. */
+type BulkTab = "ready" | "flagged" | "unmatched" | "recent";
+const COMPACT_TH = "h-9 px-3 py-2 text-[11px] first:pl-4 last:pr-4";
+const COMPACT_TD = "px-3 py-2 first:pl-4 last:pr-4";
+
+/** Bulk upload: compact high-volume workbench for data file (.xlsx, .csv, .tsv) + vehicle images .zip. */
 export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
   const {
     busyData,
@@ -456,47 +514,151 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
     clearZipFiles,
     commit,
   } = useParallelBulkUpload(db, user);
+
   const [sendFlagged, setSendFlagged] = useState(true);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [tabPick, setTabPick] = useState<BulkTab | null>(null);
+  const [search, setSearch] = useState("");
+  const [reasonFilter, setReasonFilter] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
   const open = db.settings.integrations.file_import !== "disabled";
   const hasZip = zipFiles.length > 0;
+  const recentBatches = useMemo(() => db.imports ?? [], [db.imports]);
 
   const readyCount = staged?.ready.length ?? 0;
   const flaggedCount = staged?.flagged.length ?? 0;
   const unmatchedZipCount = staged?.unmatchedZip.length ?? 0;
-  const canCommit = !!staged && !committing && (readyCount > 0 || (sendFlagged && flaggedCount > 0));
+  const totalRows = dataFile?.rows.length ?? 0;
 
+  // Breakdown of validation errors vs missing .zip images, plus sorted frequency pills.
+  const breakdown = useMemo(() => {
+    if (!staged) return { missingImagesOnly: 0, validationErrors: 0, reasons: [] as [string, number][] };
+    let missingImagesOnly = 0;
+    let validationErrors = 0;
+    const counts = new Map<string, number>();
+    for (const item of staged.flagged) {
+      if (item.row.valid) missingImagesOnly += 1;
+      else validationErrors += 1;
+      for (const r of item.reasons) counts.set(r, (counts.get(r) ?? 0) + 1);
+    }
+    const reasons = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    return { missingImagesOnly, validationErrors, reasons };
+  }, [staged]);
+
+  const activeTab: BulkTab = useMemo(() => {
+    if (tabPick === "recent") return "recent";
+    if (!staged) return "recent";
+    if (tabPick === "unmatched" && hasZip) return "unmatched";
+    if (tabPick === "ready" || tabPick === "flagged") return tabPick;
+    return readyCount > 0 ? "ready" : flaggedCount > 0 ? "flagged" : "ready";
+  }, [tabPick, staged, hasZip, readyCount, flaggedCount]);
+
+  function selectTab(next: BulkTab) {
+    setTabPick(next);
+    setPage(1);
+    if (next !== "flagged") setReasonFilter(null);
+  }
+
+  function toggleReasonFilter(reason: string) {
+    setReasonFilter((cur) => (cur === reason ? null : reason));
+    setTabPick("flagged");
+    setPage(1);
+  }
+
+  const term = search.trim().toLowerCase();
+
+  const filteredReady = useMemo(() => {
+    if (!staged) return [];
+    if (!term) return staged.ready;
+    return staged.ready.filter(({ row }) =>
+      [String(row.rowNo), row.vin, row.data.customer_name, row.data.email, row.data.make, row.data.model, row.data.year, row.data.origin_port, row.data.destination_port].some((v) =>
+        (v ?? "").toLowerCase().includes(term),
+      ),
+    );
+  }, [staged, term]);
+
+  const filteredFlagged = useMemo(() => {
+    if (!staged) return [];
+    return staged.flagged.filter(({ row, reasons }) => {
+      if (reasonFilter && !reasons.includes(reasonFilter)) return false;
+      if (!term) return true;
+      return [String(row.rowNo), row.vin, row.data.customer_name, row.data.make, row.data.model, ...reasons].some((v) => (v ?? "").toLowerCase().includes(term));
+    });
+  }, [staged, reasonFilter, term]);
+
+  const filteredUnmatched = useMemo(() => {
+    if (!staged) return [];
+    if (!term) return staged.unmatchedZip;
+    return staged.unmatchedZip.filter(
+      (g) => g.key.toLowerCase().includes(term) || g.images.some((i) => i.fileName.toLowerCase().includes(term) || i.archiveName.toLowerCase().includes(term)),
+    );
+  }, [staged, term]);
+
+  const filteredRecent = useMemo(() => {
+    if (!term) return recentBatches;
+    return recentBatches.filter((b) => b.fileName.toLowerCase().includes(term) || userName(db, b.by).toLowerCase().includes(term));
+  }, [recentBatches, term, db]);
+
+  const activeTotal =
+    activeTab === "ready"
+      ? filteredReady.length
+      : activeTab === "flagged"
+        ? filteredFlagged.length
+        : activeTab === "unmatched"
+          ? filteredUnmatched.length
+          : filteredRecent.length;
+
+  const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
+  const sliceStart = (safePage - 1) * pageSize;
+  const sliceEnd = sliceStart + pageSize;
+
+  const canCommit = !!staged && !committing && (readyCount > 0 || (sendFlagged && flaggedCount > 0));
   const commitLabel = committing
-    ? "Uploading…"
+    ? "Sending…"
     : readyCount > 0 && sendFlagged && flaggedCount > 0
-      ? `Upload ${readyCount} Ready & Flag ${flaggedCount} Exceptions`
+      ? `Send ${readyCount.toLocaleString()} to Price & PO & Flag ${flaggedCount.toLocaleString()}`
       : readyCount > 0
-        ? `Upload ${plural(readyCount, "Ready Order")}`
-        : `Send ${plural(flaggedCount, "Row")} to Exceptions`;
+        ? `Send ${readyCount.toLocaleString()} to Price & PO`
+        : `Send ${flaggedCount.toLocaleString()} to Exceptions`;
+
+  const pct = (n: number) => (totalRows ? `${((n / totalRows) * 100).toFixed(totalRows >= 100 ? 1 : 0)}%` : "0%");
+  const readyPct = totalRows ? (readyCount / totalRows) * 100 : 0;
+  const missingImgPct = totalRows ? (breakdown.missingImagesOnly / totalRows) * 100 : 0;
+  const invalidPct = totalRows ? (breakdown.validationErrors / totalRows) * 100 : 0;
 
   return (
-    <div className="space-y-5">
-      <section className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>
+    <div className="space-y-3">
+      {/* Compact parallel upload strip */}
+      <section className={cn(cardSurface, "p-3 hover:translate-y-0")}>
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <p className="text-[12px] text-ink-500">Upload a vehicle data file alongside matching image archives (.zip) to cross-match chassis numbers.</p>
+          <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("ghost", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
+            <Download className="size-3.5" /> Template .csv
+          </button>
+        </div>
         {!open ? (
-          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/60 px-4 py-4">
-            <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
+            <Lock className="mt-0.5 size-4 shrink-0 text-amber-700" />
             <div>
-              <p className="text-sm font-medium text-amber-900">Controlled file import is switched off</p>
-              <p className="mt-0.5 text-[13px] text-amber-800">An admin switched file intake off under Integrations.</p>
+              <p className="text-[13px] font-medium text-amber-900">Controlled file import is switched off</p>
+              <p className="text-[12px] text-amber-800">An admin switched file intake off under Integrations.</p>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             <ParallelDropZone
               open={open}
               busy={busyData}
               onPick={pickDataFile}
               accept=".xlsx,.csv,.tsv"
-              icon={<FileSpreadsheet className="size-5" />}
-              title="Vehicle bulk data file"
-              prompt="Drag your .xlsx, .csv, or .tsv file here, or"
-              hint=".xlsx, .csv, .tsv · up to 2 MB"
-              buttonLabel="Choose data file"
-              loaded={dataFile ? { name: dataFile.name, meta: `${plural(dataFile.rows.length, "row")} parsed`, onClear: clearDataFile } : null}
+              icon={<FileSpreadsheet className="size-4" />}
+              title="Vehicle bulk data"
+              prompt="Drop .xlsx, .csv, or .tsv here"
+              hint=".xlsx · .csv · .tsv (≤ 2 MB)"
+              buttonLabel="Choose file"
+              loaded={dataFile ? { name: dataFile.name, meta: `${dataFile.rows.length.toLocaleString()} rows`, onClear: clearDataFile } : null}
             />
             <ParallelDropZone
               open={open}
@@ -505,17 +667,17 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
               onPickMultiple={pickZipFiles}
               multiple
               accept=".zip"
-              icon={<FileArchive className="size-5" />}
-              title="Bulk vehicle images (.zip)"
-              prompt="Drag one or more .zip archives here, or"
-              hint="Multiple .zip files supported · up to 50 MB each"
-              buttonLabel="Choose .zip file(s)"
-              replaceLabel="Add more .zip"
+              icon={<FileArchive className="size-4" />}
+              title="Vehicle images (.zip)"
+              prompt="Drop one or more .zip archives"
+              hint="Multi-.zip supported (≤ 50 MB each)"
+              buttonLabel="Choose .zip(s)"
+              replaceLabel="Add .zip"
               loaded={
                 hasZip
                   ? {
                       name: plural(zipFiles.length, ".zip archive"),
-                      meta: `${plural(allZipImages.length, "image")} extracted${staged ? ` · ${staged.matchedImagesCount} matched` : ""}`,
+                      meta: `${allZipImages.length.toLocaleString()} images${staged ? ` · ${staged.matchedImagesCount.toLocaleString()} matched` : ""}`,
                       onClear: clearZipFiles,
                       items: zipFiles.map((z) => ({
                         name: z.name,
@@ -533,107 +695,196 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
       {problem && <UploadProblemCard problem={problem} onClose={clearProblem} />}
 
       {hasZip && !dataFile && (
-        <section className={cn(cardSurface, "border-amber-200 bg-amber-50/50 px-5 py-4 hover:translate-y-0")}>
-          <div className="flex items-center gap-3">
-            <Images className="size-5 shrink-0 text-amber-700" />
-            <p className="text-[13.5px] text-amber-900">
-              <span className="font-semibold">{plural(allZipImages.length, "image")}</span> extracted across{" "}
-              <span className="font-semibold">{plural(zipFiles.length, ".zip archive")}</span>. Upload your vehicle data file (.xlsx, .csv, or .tsv) to cross-match chassis numbers.
-            </p>
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-2.5 text-[13px] text-amber-900">
+          <Images className="size-4 shrink-0 text-amber-700" />
+          <span>
+            <strong>{allZipImages.length.toLocaleString()} images</strong> extracted across <strong>{plural(zipFiles.length, ".zip archive")}</strong>. Drop your data file on the left to cross-match chassis numbers.
+          </span>
+        </div>
+      )}
+
+      {/* High-volume summary & visual distribution bar */}
+      {staged && dataFile && (
+        <section className={cn(cardSurface, "px-4 py-3 hover:translate-y-0")}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Rows</span>
+                <span className="text-[18px] font-semibold text-ink-900 tabular-nums">{totalRows.toLocaleString()}</span>
+              </div>
+              <span className="hidden h-5 w-px bg-line sm:block" />
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-sage-500" />
+                <span className="text-[12px] text-ink-500">Ready</span>
+                <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{readyCount.toLocaleString()}</span>
+                <span className="text-[11px] text-ink-400 tabular-nums">({pct(readyCount)})</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-red-500" />
+                <span className="text-[12px] text-ink-500">Flagged</span>
+                <span className="text-[15px] font-semibold text-red-600 tabular-nums">{flaggedCount.toLocaleString()}</span>
+                <span className="text-[11px] text-ink-400 tabular-nums">({pct(flaggedCount)})</span>
+              </div>
+              {hasZip && (
+                <div className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-amber-400" />
+                  <span className="text-[12px] text-ink-500">Unmatched ZIP</span>
+                  <span className="text-[15px] font-semibold text-amber-700 tabular-nums">{unmatchedZipCount.toLocaleString()}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {flaggedCount > 0 && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={sendFlagged}
+                    onChange={(e) => setSendFlagged(e.target.checked)}
+                    className="size-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  />
+                  Send flagged to Exceptions
+                </label>
+              )}
+              <button
+                type="button"
+                disabled={!canCommit}
+                onClick={() => setConfirmOpen(true)}
+                className={cn(buttonClasses("primary", "sm"), "h-8 px-3.5", !canCommit && "pointer-events-none opacity-50")}
+              >
+                <FileUp /> {commitLabel}
+              </button>
+            </div>
           </div>
+
+          {/* Segmented proportion bar */}
+          <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Status distribution">
+            {readyPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${readyPct}%` }} title={`Ready: ${readyCount}`} />}
+            {missingImgPct > 0 && <div className="bg-amber-400 transition-all duration-300" style={{ width: `${missingImgPct}%` }} title={`Missing .zip images: ${breakdown.missingImagesOnly}`} />}
+            {invalidPct > 0 && <div className="bg-red-500 transition-all duration-300" style={{ width: `${invalidPct}%` }} title={`Validation errors: ${breakdown.validationErrors}`} />}
+          </div>
+
+          {/* Interactive reason breakdown */}
+          {breakdown.reasons.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Issues:</span>
+              {breakdown.reasons.slice(0, 8).map(([reason, count]) => {
+                const active = reasonFilter === reason;
+                const isZipIssue = reason.includes(".zip");
+                return (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => toggleReasonFilter(reason)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 transition-colors ring-inset",
+                      active
+                        ? "bg-ink-900 text-white ring-ink-900"
+                        : isZipIssue
+                          ? "bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100"
+                          : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
+                    )}
+                  >
+                    <span className="max-w-[220px] truncate">{reason}</span>
+                    <span className={cn("tabular-nums", active ? "text-slate-300" : "opacity-75")}>{count.toLocaleString()}</span>
+                  </button>
+                );
+              })}
+              {breakdown.reasons.length > 8 && <span className="text-[11.5px] text-ink-400">+{breakdown.reasons.length - 8} more</span>}
+            </div>
+          )}
         </section>
       )}
 
-      {staged && dataFile && (
-        <>
-          <section className={cn(cardSurface, "hover:translate-y-0")}>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50/90 px-5 py-3.5">
-              <div>
-                <h3 className="text-[14px] font-semibold text-ink-900">Cross-match summary</h3>
-                <p className="text-caption">
-                  {hasZip
-                    ? "Matched chassis numbers across the data file and images .zip are marked Ready to Upload."
-                    : "No images .zip attached — valid rows are staged without photos."}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-4">
-                {flaggedCount > 0 && (
-                  <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-700">
-                    <input
-                      type="checkbox"
-                      checked={sendFlagged}
-                      onChange={(e) => setSendFlagged(e.target.checked)}
-                      className="size-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    Send {plural(flaggedCount, "flagged row")} to Exceptions
-                  </label>
-                )}
+      {/* Unified Tabbed Workspace */}
+      {(staged || recentBatches.length > 0) && (
+        <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+          {/* Tabs + Search + Export bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50/70 px-4 py-2">
+            <div className="flex flex-wrap items-center gap-1" role="tablist">
+              {staged && (
+                <>
+                  <TabButton active={activeTab === "ready"} onClick={() => selectTab("ready")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Ready to Upload" count={readyCount} tone="success" />
+                  <TabButton active={activeTab === "flagged"} onClick={() => selectTab("flagged")} icon={<AlertTriangle className="size-3.5 text-red-600" />} label="Flagged Data" count={flaggedCount} tone={flaggedCount ? "danger" : "neutral"} />
+                  {hasZip && (
+                    <TabButton active={activeTab === "unmatched"} onClick={() => selectTab("unmatched")} icon={<FileArchive className="size-3.5 text-amber-600" />} label="Unmatched ZIP" count={unmatchedZipCount} tone={unmatchedZipCount ? "warning" : "neutral"} />
+                  )}
+                </>
+              )}
+              <TabButton active={activeTab === "recent"} onClick={() => selectTab("recent")} icon={<History className="size-3.5 text-ink-500" />} label="Recent Uploads" count={recentBatches.length} tone="neutral" />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {reasonFilter && activeTab === "flagged" && (
                 <button
                   type="button"
-                  disabled={!canCommit}
-                  onClick={() => void commit(sendFlagged)}
-                  className={cn(buttonClasses("primary", "md"), !canCommit && "pointer-events-none opacity-50")}
+                  onClick={() => setReasonFilter(null)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200"
                 >
-                  <FileUp /> {commitLabel}
+                  <span className="max-w-[180px] truncate">{reasonFilter}</span>
+                  <X className="size-3.5" />
                 </button>
-              </div>
+              )}
+              <TableSearch
+                value={search}
+                onChange={(v) => {
+                  setSearch(v);
+                  setPage(1);
+                }}
+                placeholder="Filter by chassis, buyer, row…"
+              />
+              {activeTab === "flagged" && flaggedCount > 0 && dataFile && (
+                <button
+                  type="button"
+                  onClick={() => downloadFlaggedDataCsv(dataFile.name, filteredFlagged)}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0")}
+                >
+                  <Download className="size-3.5" /> Export Flagged ({filteredFlagged.length.toLocaleString()})
+                </button>
+              )}
+              {activeTab === "unmatched" && unmatchedZipCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => downloadUnmatchedZipCsv(filteredUnmatched)}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 shrink-0")}
+                >
+                  <Download className="size-3.5" /> Export Unmatched ({filteredUnmatched.length.toLocaleString()})
+                </button>
+              )}
             </div>
-            <dl className="grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x">
-              {[
-                { label: "Rows in file", value: dataFile.rows.length, tone: "text-ink-900" },
-                { label: "Ready to upload", value: readyCount, tone: readyCount ? "text-sage-700" : "text-ink-900" },
-                { label: "Flagged data rows", value: flaggedCount, tone: flaggedCount ? "text-red-600" : "text-ink-900" },
-                { label: "Unmatched ZIP groups", value: unmatchedZipCount, tone: unmatchedZipCount ? "text-amber-700" : "text-ink-900" },
-              ].map((k) => (
-                <div key={k.label} className="px-5 py-4">
-                  <dt className="text-[11.5px] font-medium tracking-[0.04em] text-ink-400 uppercase">{k.label}</dt>
-                  <dd className={cn("mt-1 text-[24px] font-semibold tracking-[-0.02em] tabular-nums", k.tone)}>{k.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
+          </div>
 
-          <section className={cn(cardSurface, "hover:translate-y-0")}>
-            <div className="flex items-center gap-3 border-b border-line bg-slate-50/90 px-5 py-3.5">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-sage-50 text-sage-700 ring-1 ring-sage-100 ring-inset">
-                <CheckCircle2 className="size-4" />
-              </span>
-              <h3 className="text-[14px] font-semibold text-ink-900">Ready to Upload</h3>
-              <Badge variant="success">{readyCount}</Badge>
-            </div>
-            {readyCount === 0 ? (
+          {/* Active tab table */}
+          {activeTab === "ready" && staged && (
+            filteredReady.length === 0 ? (
               <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-                No vehicles are ready to upload yet. Review the flagged records below.
+                {readyCount === 0 ? "No vehicles are ready to upload yet — check the Flagged Data tab." : "No matching ready rows for this search."}
               </p>
             ) : (
-              <Table>
+              <Table stack={false}>
                 <THead>
                   <tr>
-                    <TH>Row</TH>
-                    <TH>Customer</TH>
-                    <TH>Vehicle &amp; Chassis</TH>
-                    <TH>Route</TH>
-                    <TH>Images</TH>
+                    <TH className={COMPACT_TH}>Row</TH>
+                    <TH className={COMPACT_TH}>Customer</TH>
+                    <TH className={COMPACT_TH}>Vehicle</TH>
+                    <TH className={COMPACT_TH}>Chassis / VIN</TH>
+                    <TH className={COMPACT_TH}>Route</TH>
+                    <TH className={COMPACT_TH}>Images</TH>
                   </tr>
                 </THead>
                 <TBody>
-                  {staged.ready.map(({ row, images }) => (
+                  {filteredReady.slice(sliceStart, sliceEnd).map(({ row, images }) => (
                     <TR key={row.rowNo}>
-                      <TD className="font-mono text-[12px] text-ink-500">#{row.rowNo}</TD>
-                      <TD className="max-w-[200px]">
-                        <p className="truncate font-medium text-ink-800">{row.data.customer_name || "—"}</p>
-                        <p className="text-caption truncate">{row.data.email || ""}</p>
+                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{row.rowNo}</TD>
+                      <TD className={cn(COMPACT_TD, "max-w-[220px] truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
+                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
+                        {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
                       </TD>
-                      <TD className="whitespace-nowrap">
-                        <p className="text-ink-700">
-                          {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
-                        </p>
-                        <p className="font-mono text-[11.5px] text-ink-500">{row.vin}</p>
-                      </TD>
-                      <TD className="whitespace-nowrap text-[13px] text-ink-600">
+                      <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{row.vin}</TD>
+                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
                         {row.data.origin_port || "—"} → {row.data.destination_port || "—"}
                       </TD>
-                      <TD>
+                      <TD className={COMPACT_TD}>
                         {hasZip ? (
                           <Badge variant="success" icon={<Images />}>
                             {plural(images.length, "photo")}
@@ -646,42 +897,36 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                   ))}
                 </TBody>
               </Table>
-            )}
-          </section>
+            )
+          )}
 
-          {flaggedCount > 0 && (
-            <section className={cn(cardSurface, "border-red-200 hover:translate-y-0")}>
-              <div className="flex items-center gap-3 border-b border-red-100 bg-red-50/70 px-5 py-3.5">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-red-100 text-red-700">
-                  <AlertTriangle className="size-4" />
-                </span>
-                <h3 className="text-[14px] font-semibold text-ink-900">Flagged for Review — Data Rows</h3>
-                <Badge variant="danger">{flaggedCount}</Badge>
-              </div>
-              <Table>
+          {activeTab === "flagged" && staged && (
+            filteredFlagged.length === 0 ? (
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+                {flaggedCount === 0 ? "All rows passed validation and matched cleanly." : "No flagged rows match your filter."}
+              </p>
+            ) : (
+              <Table stack={false}>
                 <THead>
                   <tr>
-                    <TH>Row</TH>
-                    <TH>Customer</TH>
-                    <TH>Vehicle &amp; Chassis</TH>
-                    <TH>Flagged Reason</TH>
+                    <TH className={COMPACT_TH}>Row</TH>
+                    <TH className={COMPACT_TH}>Customer</TH>
+                    <TH className={COMPACT_TH}>Vehicle</TH>
+                    <TH className={COMPACT_TH}>Chassis / VIN</TH>
+                    <TH className={COMPACT_TH}>Flagged Reason</TH>
                   </tr>
                 </THead>
                 <TBody>
-                  {staged.flagged.map(({ row, reasons }) => (
+                  {filteredFlagged.slice(sliceStart, sliceEnd).map(({ row, reasons }) => (
                     <TR key={row.rowNo}>
-                      <TD className="font-mono text-[12px] text-ink-500">#{row.rowNo}</TD>
-                      <TD className="max-w-[180px]">
-                        <p className="truncate font-medium text-ink-800">{row.data.customer_name || "—"}</p>
+                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>#{row.rowNo}</TD>
+                      <TD className={cn(COMPACT_TD, "max-w-[200px] truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
+                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
+                        {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
                       </TD>
-                      <TD className="whitespace-nowrap">
-                        <p className="text-ink-700">
-                          {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
-                        </p>
-                        <p className="font-mono text-[11.5px] text-ink-500">{row.vin || "Missing VIN"}</p>
-                      </TD>
-                      <TD>
-                        <div className="flex flex-wrap gap-1.5">
+                      <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{row.vin || "Missing VIN"}</TD>
+                      <TD className={COMPACT_TD}>
+                        <div className="flex flex-wrap gap-1">
                           {reasons.map((reason, idx) => (
                             <Badge key={idx} variant={reason.includes(".zip") ? "warning" : "danger"}>
                               {reason}
@@ -693,50 +938,186 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                   ))}
                 </TBody>
               </Table>
-            </section>
+            )
           )}
 
-          {unmatchedZipCount > 0 && (
-            <section className={cn(cardSurface, "border-amber-200 hover:translate-y-0")}>
-              <div className="flex items-center gap-3 border-b border-amber-100 bg-amber-50/70 px-5 py-3.5">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-                  <FileArchive className="size-4" />
-                </span>
-                <h3 className="text-[14px] font-semibold text-ink-900">Flagged for Review — Unmatched ZIP Images</h3>
-                <Badge variant="warning">{unmatchedZipCount}</Badge>
-              </div>
-              <Table>
+          {activeTab === "unmatched" && staged && (
+            filteredUnmatched.length === 0 ? (
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+                {unmatchedZipCount === 0 ? "Every image group in your .zip archives matched a chassis in the data file." : "No unmatched ZIP groups match your search."}
+              </p>
+            ) : (
+              <Table stack={false}>
                 <THead>
                   <tr>
-                    <TH>Chassis / Folder Key</TH>
-                    <TH>Images</TH>
-                    <TH>Files</TH>
-                    <TH>Status</TH>
+                    <TH className={COMPACT_TH}>Chassis / Folder Key</TH>
+                    <TH className={COMPACT_TH}>Images</TH>
+                    <TH className={COMPACT_TH}>Archive</TH>
+                    <TH className={COMPACT_TH}>Sample Files</TH>
+                    <TH className={COMPACT_TH}>Status</TH>
                   </tr>
                 </THead>
                 <TBody>
-                  {staged.unmatchedZip.map((group) => (
-                    <TR key={group.key}>
-                      <TD className="font-mono text-[12.5px] font-medium text-ink-800">{group.key}</TD>
-                      <TD>{plural(group.images.length, "file")}</TD>
-                      <TD className="max-w-[280px] truncate font-mono text-[11.5px] text-ink-500">
-                        {group.images.slice(0, 3).map((i) => i.fileName).join(", ")}
-                        {group.images.length > 3 ? ` +${group.images.length - 3} more` : ""}
-                      </TD>
-                      <TD>
-                        <Badge variant="warning">No matching chassis in data file</Badge>
-                      </TD>
-                    </TR>
-                  ))}
+                  {filteredUnmatched.slice(sliceStart, sliceEnd).map((group) => {
+                    const archives = Array.from(new Set(group.images.map((i) => i.archiveName).filter(Boolean)));
+                    return (
+                      <TR key={group.key}>
+                        <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{group.key}</TD>
+                        <TD className={cn(COMPACT_TD, "tabular-nums")}>{plural(group.images.length, "file")}</TD>
+                        <TD className={cn(COMPACT_TD, "max-w-[180px] truncate font-mono text-[11.5px] text-ink-600")}>{archives.join(", ") || "—"}</TD>
+                        <TD className={cn(COMPACT_TD, "max-w-[260px] truncate font-mono text-[11.5px] text-ink-500")}>
+                          {group.images.slice(0, 3).map((i) => i.fileName).join(", ")}
+                          {group.images.length > 3 ? ` +${group.images.length - 3} more` : ""}
+                        </TD>
+                        <TD className={COMPACT_TD}>
+                          <Badge variant="warning">No matching chassis in data file</Badge>
+                        </TD>
+                      </TR>
+                    );
+                  })}
                 </TBody>
               </Table>
-            </section>
+            )
           )}
-        </>
+
+          {activeTab === "recent" && (
+            filteredRecent.length === 0 ? (
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">No bulk uploads yet.</p>
+            ) : (
+              <Table stack={false}>
+                <THead>
+                  <tr>
+                    <TH className={COMPACT_TH}>File</TH>
+                    <TH className={COMPACT_TH}>Uploaded by</TH>
+                    <TH className={COMPACT_TH}>When</TH>
+                    <TH className={COMPACT_TH} align="right">Rows</TH>
+                    <TH className={COMPACT_TH}>Result</TH>
+                    <TH className={COMPACT_TH} align="right" />
+                  </tr>
+                </THead>
+                <TBody>
+                  {filteredRecent.slice(sliceStart, sliceEnd).map((b) => {
+                    const fix = (db.importRows ?? []).filter((r) => r.batchId === b.id && r.status === "open").length;
+                    return (
+                      <TR key={b.id}>
+                        <TD className={cn(COMPACT_TD, "max-w-[240px] truncate font-medium text-ink-800")}>{b.fileName}</TD>
+                        <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>{userName(db, b.by)}</TD>
+                        <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-500")}>{relative(b.at)}</TD>
+                        <TD className={cn(COMPACT_TD, "text-ink-700")} align="right">{b.total.toLocaleString()}</TD>
+                        <TD className={COMPACT_TD}>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant="success">{b.created} created</Badge>
+                            {fix > 0 ? <Badge variant="danger">{fix} to fix</Badge> : <Badge variant="neutral">All clear</Badge>}
+                          </div>
+                        </TD>
+                        <TD className={COMPACT_TD} align="right">
+                          <Link href={`/orders/import/${b.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
+                            Open <ArrowRight className="size-3.5" />
+                          </Link>
+                        </TD>
+                      </TR>
+                    );
+                  })}
+                </TBody>
+              </Table>
+            )
+          )}
+
+          {activeTotal > 0 && (
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              total={activeTotal}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              pageSizeOptions={[25, 50, 100]}
+              itemLabel={activeTab === "recent" ? "uploads" : activeTab === "unmatched" ? "groups" : "rows"}
+              className="px-4 py-2.5 sm:px-4"
+            />
+          )}
+        </section>
       )}
 
-      <RecentUploads db={db} />
+      {staged && dataFile && (
+        <ConfirmDialog
+          open={confirmOpen}
+          onClose={() => !committing && setConfirmOpen(false)}
+          onYes={() => {
+            void commit(sendFlagged).then((ok) => {
+              if (ok) setConfirmOpen(false);
+            });
+          }}
+          loading={committing}
+          icon={readyCount > 0 ? <ClipboardCheck /> : <AlertTriangle />}
+          tone={readyCount > 0 ? "brand" : "danger"}
+          title={
+            readyCount > 0
+              ? `Send ${plural(readyCount, "ready order")} to Price & PO?`
+              : `Send ${plural(flaggedCount, "flagged row")} to Exceptions?`
+          }
+          body={
+            readyCount > 0
+              ? `Ready orders will be created with their matched details and vehicle photos, then opened in Price & PO for pricing and PO generation.${
+                  sendFlagged && flaggedCount > 0 ? ` ${plural(flaggedCount, "flagged row")} will be routed to Exceptions.` : ""
+                }`
+              : "No ready orders will be created. Flagged rows will open in Exceptions so they can be fixed and re-processed."
+          }
+          to={readyCount > 0 ? "Price & PO" : "Exceptions"}
+          facts={[
+            { label: "Data file", value: dataFile.name, mono: true },
+            { label: "Ready to Price & PO", value: plural(readyCount, "order") },
+            ...(hasZip ? [{ label: "Matched photos", value: plural(staged.matchedImagesCount, "image") }] : []),
+            ...(flaggedCount > 0
+              ? [
+                  {
+                    label: "Flagged rows",
+                    value: sendFlagged ? `${flaggedCount.toLocaleString()} → Exceptions` : `${flaggedCount.toLocaleString()} skipped`,
+                  },
+                ]
+              : []),
+          ]}
+          yesLabel={readyCount > 0 ? "Send to Price & PO" : "Send to Exceptions"}
+        />
+      )}
     </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  label,
+  count,
+  tone,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+  count: number;
+  tone: "success" | "danger" | "warning" | "neutral";
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors",
+        active ? "bg-white text-ink-900 shadow-xs ring-1 ring-slate-200" : "text-ink-500 hover:bg-white/60 hover:text-ink-800",
+      )}
+    >
+      {icon}
+      <span>{label}</span>
+      <Badge variant={tone} className="h-5 px-1.5 text-[10.5px]">
+        {count.toLocaleString()}
+      </Badge>
+    </button>
   );
 }
 

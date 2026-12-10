@@ -24,7 +24,7 @@ import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import type { CustomerAccountCreated } from "@/domain/customers";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
-import { discardRow, importCsv, reprocessRow } from "@/domain/imports";
+import { discardRow, importCsv, importRows, reprocessRow } from "@/domain/imports";
 import type { Database, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
@@ -410,11 +410,11 @@ export function saveOrderEdits(actor: Actor, orderId: string, values: Record<str
   return result;
 }
 
-/** Bulk CSV intake. */
-export function runImport(actor: Actor, fileName: string, text: string) {
+/** Bulk spreadsheet intake (.xlsx, .csv, .tsv). */
+export function runImport(actor: Actor, fileName: string, input: string | string[][]) {
   let out: Omit<ReturnType<typeof importCsv>, "db"> | null = null;
   apply((db) => {
-    const { db: next, ...rest } = importCsv(db, actor, fileName, text);
+    const { db: next, ...rest } = typeof input === "string" ? importCsv(db, actor, fileName, input) : importRows(db, actor, fileName, input);
     out ??= rest;
     return next;
   });

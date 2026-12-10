@@ -45,7 +45,7 @@ export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode })
     <div className={cn(manual && "mx-auto w-full max-w-5xl")}>
       <BackLink href="/orders">Orders</BackLink>
       <div className="mb-6">
-        <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{manual ? "Create order" : "Bulk upload (CSV)"}</h2>
+        <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">{manual ? "Create order" : "Bulk upload"}</h2>
       </div>
       {manual ? <ManualForm db={db} user={user} /> : <BulkUpload db={db} user={user} />}
     </div>

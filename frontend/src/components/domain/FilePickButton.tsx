@@ -2,17 +2,17 @@
 
 import { useRef, type ReactNode } from "react";
 
-const ACCEPT = ".pdf,.png,.jpg,.jpeg,.heic,.doc,.docx,.xls,.xlsx,.csv";
+const ACCEPT = ".pdf,.png,.jpg,.jpeg,.heic,.doc,.docx,.xls,.xlsx,.csv,.tsv";
 
 /** Hidden file input behind a button. */
-export function FilePickButton({ onPick, children, className }: { onPick: (file: File) => void; children: ReactNode; className?: string }) {
+export function FilePickButton({ onPick, accept = ACCEPT, children, className }: { onPick: (file: File) => void; accept?: string; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
       <input
         ref={ref}
         type="file"
-        accept={ACCEPT}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         onChange={(e) => {

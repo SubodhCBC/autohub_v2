@@ -137,7 +137,11 @@ export function csvTemplate() {
 /** Excel in some regions saves with ";" — detect the separator from the header line. */
 function detectDelimiter(text: string) {
   const first = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] ?? "";
-  return (first.match(/;/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0) ? ";" : ",";
+  const tabs = first.match(/\t/g)?.length ?? 0;
+  const semis = first.match(/;/g)?.length ?? 0;
+  const commas = first.match(/,/g)?.length ?? 0;
+  if (tabs > commas && tabs > semis) return "\t";
+  return semis > commas ? ";" : ",";
 }
 
 /** Header cell → field key. Accepts the key ("customer_name"), the record column ("BUYER NAME") or the form label. */
@@ -200,11 +204,11 @@ function assertIntakeOpen(db: Database) {
   if (db.settings.integrations.file_import === "disabled") throw new WorkflowError("Controlled file import is switched off. An admin enables it under Integrations.");
 }
 
-/** Run a CSV file: create orders from valid rows, keep invalid rows as import exceptions. */
-export function importCsv(db: Database, actor: Actor, fileName: string, text: string) {
+/** Run pre-parsed spreadsheet rows (.xlsx, .csv, .tsv): create orders from valid rows, keep invalid rows as import exceptions. */
+export function importRows(db: Database, actor: Actor, fileName: string, rawRows: string[][]) {
   assertCan(actor.role, "orders.import");
   assertIntakeOpen(db);
-  const rows = parseCsv(text);
+  const rows = rawRows.filter((r) => r.some((v) => v.trim() !== ""));
   if (rows.length < 2) throw new WorkflowError("The file has no data rows.");
   const header = rows[0].map(headerKey);
   const missing = ORDER_FIELDS.filter((c) => isRequired(db, c) && !header.includes(c.key)).map(columnOf);
@@ -236,6 +240,11 @@ export function importCsv(db: Database, actor: Actor, fileName: string, text: st
   draft.importRows = [...failed, ...(draft.importRows ?? [])];
   audit(draft, actor, "Bulk import", `${fileName} · ${plural(batch.total, "row")} · ${plural(batch.created, "order")} created · ${batch.failed} sent to exceptions`);
   return { db: draft, batch, createdIds, failed };
+}
+
+/** Run a CSV/TSV file: create orders from valid rows, keep invalid rows as import exceptions. */
+export function importCsv(db: Database, actor: Actor, fileName: string, text: string) {
+  return importRows(db, actor, fileName, parseCsv(text));
 }
 
 /** Re-process a fixed import row. Returns the new order id, or the remaining errors. */

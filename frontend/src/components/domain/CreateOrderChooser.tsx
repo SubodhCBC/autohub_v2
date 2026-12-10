@@ -55,9 +55,9 @@ export function CreateOrderButton({ variant = "primary", size = "md", className 
             href="/orders/import"
             onPick={() => setOpen(false)}
             icon={<FileSpreadsheet />}
-            title="Bulk upload (CSV)"
+            title="Bulk upload"
             subtitle="Many orders from one file"
-            note={importOff ? "CSV intake is switched off by an admin" : undefined}
+            note={importOff ? "File intake is switched off by an admin" : undefined}
           />
         </div>
       </Modal>

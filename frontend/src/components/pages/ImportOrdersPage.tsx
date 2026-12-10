@@ -3,6 +3,7 @@
 import { maybeCountUp } from "@/components/motion/CountUp";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
+import { readSheet } from "read-excel-file/browser";
 import { ArrowRight, CircleCheck, FileSpreadsheet, FileUp, FileX2, History, Lock, X } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
@@ -57,8 +58,8 @@ export function useCsvUpload(user: SessionUser) {
 
   async function upload(file: File) {
     setProblem(null);
-    if (!/.csv$/i.test(file.name)) {
-      setProblem({ fileName: file.name, message: "Only .csv files can be uploaded. Save the sheet as CSV and try again.", missing: [] });
+    if (!/\.(xlsx|csv|tsv)$/i.test(file.name)) {
+      setProblem({ fileName: file.name, message: "Only .xlsx, .csv, or .tsv files can be uploaded.", missing: [] });
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
@@ -67,7 +68,16 @@ export function useCsvUpload(user: SessionUser) {
     }
     setBusy(true);
     try {
-      const res = runImport({ id: user.id, role: user.role }, file.name, await file.text());
+      const payload = /\.xlsx$/i.test(file.name)
+        ? (await readSheet(file)).map((row) =>
+            row.map((cell) => {
+              if (cell === null || cell === undefined) return "";
+              if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+              return String(cell);
+            }),
+          )
+        : await file.text();
+      const res = runImport({ id: user.id, role: user.role }, file.name, payload);
       toast.success("File processed", `${plural(res.batch.created, "order")} created · ${plural(res.batch.failed, "row")} to fix`);
       router.push(`/orders/import/${res.batch.id}`);
     } catch (e) {
@@ -180,7 +190,7 @@ export function CsvDropZone({ open, busy, onPick, className }: { open: boolean; 
         <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
         <div>
           <p className="text-sm font-medium text-amber-900">Controlled file import is switched off</p>
-          <p className="mt-0.5 text-[13px] text-amber-800">An admin switched CSV intake off under Integrations.</p>
+          <p className="mt-0.5 text-[13px] text-amber-800">An admin switched file intake off under Integrations.</p>
         </div>
       </div>
     );
@@ -226,13 +236,13 @@ export function CsvDropZone({ open, busy, onPick, className }: { open: boolean; 
       >
         <FileUp className="size-6" />
       </span>
-      <p className="pointer-events-none mt-4 text-[13.5px] text-ink-500">{over ? "Drop the CSV file to upload it" : busy ? "Processing your file…" : "Drag your CSV file here, or"}</p>
+      <p className="pointer-events-none mt-4 text-[13.5px] text-ink-500">{over ? "Drop the file to upload it" : busy ? "Processing your file…" : "Drag your .xlsx, .csv, or .tsv file here, or"}</p>
       <div className={cn("mt-4 flex items-center justify-center", over && "pointer-events-none opacity-40")}>
-        <FilePickButton onPick={onPick} className={cn(buttonClasses("primary", "md"), busy && "pointer-events-none opacity-60")}>
-          <FileUp /> {busy ? "Processing…" : "Choose CSV file"}
+        <FilePickButton onPick={onPick} accept=".xlsx,.csv,.tsv" className={cn(buttonClasses("primary", "md"), busy && "pointer-events-none opacity-60")}>
+          <FileUp /> {busy ? "Processing…" : "Choose file"}
         </FilePickButton>
       </div>
-      <p className="pointer-events-none mt-4 text-caption">.csv · up to 2 MB</p>
+      <p className="pointer-events-none mt-4 text-caption">.xlsx, .csv, .tsv · up to 2 MB</p>
     </div>
   );
 }

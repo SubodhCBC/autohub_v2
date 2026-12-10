@@ -15,10 +15,10 @@ export function PageIntro({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4", className)}>
+    <div className={cn("mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4", className)}>
       <div className="min-w-0">
-        <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">{title}</h2>
-        <span className="mt-2 block h-[3px] w-10 rounded-full bg-brand-500" aria-hidden />
+        <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">{title}</h2>
+        <span className="mt-1.5 block h-[3px] w-10 rounded-full bg-brand-500" aria-hidden />
       </div>
       {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto max-sm:*:flex-auto">{actions}</div>}
     </div>

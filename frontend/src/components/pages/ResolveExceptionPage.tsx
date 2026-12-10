@@ -110,7 +110,7 @@ export function ResolveExceptionPage() {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-overline">Exception · {e.orderId}</p>
-                <h1 className="mt-1 text-[19px] leading-snug font-semibold tracking-[-0.02em] text-ink-900">{e.reason}</h1>
+                <h1 className="mt-1 text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">{e.reason}</h1>
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   {e.status === "resolved" ? (
                     <Badge variant="success" dot>

@@ -46,8 +46,8 @@ export function NewOrderPage({ initialMode = "manual" }: { initialMode?: Mode })
       {manual ? (
         <>
           <BackLink href="/orders">Orders</BackLink>
-          <div className="mb-6">
-            <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Create order</h2>
+          <div className="mb-5">
+            <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Create order</h2>
           </div>
           <ManualForm db={db} user={user} />
         </>

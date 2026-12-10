@@ -269,7 +269,7 @@ function EditForm({ db, user, order }: { db: Database; user: SessionUser; order:
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Edit order</h2>
+                <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Edit order</h2>
                 <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[12.5px] font-semibold tracking-tight text-ink-700 ring-1 ring-slate-200 ring-inset">{order.id}</span>
               </div>
               <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-ink-500">

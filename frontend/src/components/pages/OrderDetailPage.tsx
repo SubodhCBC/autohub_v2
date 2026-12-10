@@ -1643,7 +1643,7 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-[28px] leading-none font-bold tracking-[-0.035em] text-ink-900">{o.id}</h1>
+                <h1 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">{o.id}</h1>
                 <StatusBadge order={o} label={stageLabel} />
                 {(blocked || turn) && (
                   <span className={cn("rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ring-1 ring-inset", blocked ? "bg-red-50 text-red-700 ring-red-100" : "bg-white/80 text-ink-600 ring-slate-200")}>
@@ -2616,7 +2616,7 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
           <div className="min-w-0 flex-1">
             <p className="text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">Checker request · raised from {origin}</p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-[24px] leading-tight font-bold tracking-[-0.02em] text-ink-900">{o.id}</h2>
+              <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">{o.id}</h2>
               <CheckerRequestBadge kind={a.kind} />
               {waiting ? (
                 <Badge variant="warning" dot pulse>

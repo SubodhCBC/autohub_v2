@@ -38,7 +38,7 @@ export function CustomerDashboard({ user, db }: { user: SessionUser; db: Databas
       {/* Greeting */}
       <section className="relative overflow-hidden rounded-[22px] border border-slate-200/80 bg-white px-5 py-6 shadow-[0_1px_2px_rgb(16_24_40/0.04),0_24px_48px_-32px_rgb(16_24_40/0.28)] sm:px-7">
         <p className="text-overline text-brand-600">{today}</p>
-        <h1 className="mt-2 text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Welcome back, {user.name.split(" ")[0]}</h1>
+        <h1 className="mt-2 text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Welcome back, {user.name.split(" ")[0]}</h1>
         <p className="mt-1.5 text-[14.5px] text-ink-500">
           {/* With nothing in transit the three tiles all read low — say why, rather than leave zeroes to explain themselves. */}
           {open.length === 0

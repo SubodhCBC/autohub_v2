@@ -129,7 +129,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
     <div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
-          <h2 className="font-display text-[28px] leading-tight font-bold tracking-[-0.035em] text-ink-900">
+          <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">
             {greeting()}, {firstName}
           </h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-ink-500">

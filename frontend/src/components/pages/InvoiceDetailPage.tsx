@@ -104,7 +104,7 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
             <div className="min-w-0">
               <p className="text-[10.5px] font-semibold tracking-[0.14em] text-ink-400 uppercase">{inv?.invoiceNo ? "Tax invoice" : "Purchase order"}</p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-[24px] leading-tight font-bold tracking-[-0.02em] text-ink-900">{inv?.invoiceNo ?? po.number}</h2>
+                <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">{inv?.invoiceNo ?? po.number}</h2>
                 <StatusBadge order={o} />
                 {overdueDays > 0 && (
                   <Badge variant="danger" dot>

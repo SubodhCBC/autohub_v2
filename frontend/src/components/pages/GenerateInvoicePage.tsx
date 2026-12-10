@@ -141,7 +141,7 @@ function InvoiceForm({
             <ReceiptText className="size-[22px]" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink-900">Generate invoice</h2>
+            <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Generate invoice</h2>
             <p className="mt-0.5 truncate text-[13.5px] text-ink-500">
               <span className="font-medium text-ink-700">{o.id}</span> · {vehicleName(o)} · {o.customer.name} · from {o.billing?.po?.number ?? "the PO"}
             </p>

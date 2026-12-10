@@ -83,7 +83,7 @@ function CustomerOrderView({ db, order: o }: { db: Database; order: Order }) {
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-[28px] leading-none font-bold tracking-[-0.035em] text-ink-900">{o.id}</h1>
+                <h1 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">{o.id}</h1>
                 <Badge variant={tone} dot>
                   {stage.label}
                 </Badge>

@@ -36,13 +36,29 @@ const listeners = new Set<() => void>();
 
 let cache: Database | null = null;
 let cacheRaw: string | null = null;
+let lastStorageRaw: string | null = null;
+let storageSynced = true;
+
+function writeStorage(raw: string) {
+  try {
+    localStorage.setItem(KEY, raw);
+    lastStorageRaw = raw;
+    storageSynced = true;
+  } catch {
+    storageSynced = false;
+    try {
+      localStorage.removeItem(KEY);
+      lastStorageRaw = null;
+    } catch {}
+  }
+}
 
 function load(): Database {
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(KEY);
   } catch {}
-  if (cache && raw === cacheRaw) return cache;
+  if (cache && (!storageSynced || raw === cacheRaw || raw === lastStorageRaw)) return cache;
 
   if (raw) {
     try {
@@ -51,9 +67,7 @@ function load(): Database {
         if (upgrade(parsed)) raw = JSON.stringify(parsed);
         cache = parsed;
         cacheRaw = raw;
-        try {
-          localStorage.setItem(KEY, raw);
-        } catch {}
+        writeStorage(raw);
         return cache;
       }
     } catch {}
@@ -61,9 +75,7 @@ function load(): Database {
   // First run (or schema change): start "without data" and persist.
   cache = createEmptySeed();
   cacheRaw = JSON.stringify(cache);
-  try {
-    localStorage.setItem(KEY, cacheRaw);
-  } catch {}
+  writeStorage(cacheRaw);
   return cache;
 }
 
@@ -227,9 +239,7 @@ function setLocal(next: Database, remote: boolean) {
   const prev = cache;
   cache = next;
   cacheRaw = nextRaw;
-  try {
-    localStorage.setItem(KEY, cacheRaw);
-  } catch {}
+  writeStorage(cacheRaw);
   if (remote && prev && prev !== next) remoteListeners.forEach((r) => r(prev, next));
   listeners.forEach((l) => l());
 }
@@ -240,7 +250,7 @@ function bind() {
   if (bound) return;
   bound = true;
   window.addEventListener("storage", (e) => {
-    if (e.key !== KEY) return;
+    if (e.key !== KEY || !e.newValue) return;
     const prev = cache;
     const next = load();
     if (prev && prev !== next) remoteListeners.forEach((r) => r(prev, next));
@@ -303,7 +313,8 @@ function startServerSync() {
       return;
     }
     sync.mode = "server";
-    adopt(snap.rev, snap.db, false);
+    if (sync.queue.length) void flush();
+    else adopt(snap.rev, snap.db, false);
     window.setInterval(poll, POLL_MS);
     window.addEventListener("focus", poll);
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && poll());
@@ -345,6 +356,7 @@ async function flush() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ baseRev: sync.rev, db: load() }),
       });
+      if (!res.ok) throw new Error(`Save failed: ${res.status}`);
       const body = (await res.json()) as { ok: boolean; rev: number; db?: Database };
       if (body.ok) {
         sync.rev = body.rev;

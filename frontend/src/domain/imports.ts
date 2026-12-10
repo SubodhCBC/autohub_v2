@@ -14,7 +14,7 @@ import type { Customer, Database, ImportBatch, ImportRow, VehicleImage } from "@
 import { createOrder, findDuplicate, isValidChassis, type NewOrderInput } from "./orders";
 import { assertCan } from "./permissions";
 import { plural } from "@/lib/format";
-import { audit, WorkflowError, type Actor } from "./workflow";
+import { audit, runAction, WorkflowError, type Actor } from "./workflow";
 
 import { columnOf, CORE_KEYS, CSV_ORDER, CURRENCIES, normDate, ORDER_FIELDS, valueNzdOf, type CsvColumn } from "./orderFields";
 
@@ -261,6 +261,11 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
       if (item.images?.length) input.vehicle = { ...input.vehicle, images: item.images };
       const res = createOrder(draft, actor, input);
       draft = res.db;
+      try {
+        draft = runAction(draft, actor, "validate", res.id);
+      } catch (e) {
+        if (!(e instanceof WorkflowError)) throw e;
+      }
       createdIds.push(res.id);
     } else {
       failed.push({ id: `imr_${crypto.randomUUID().slice(0, 8)}`, batchId: batch.id, fileName, rowNo: item.rowNo, data: item.data, errors, status: "open", at: now, by: actor.id });

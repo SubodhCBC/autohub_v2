@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { readSheet } from "read-excel-file/browser";
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FileUp, FileX2, History, Images, Lock, RotateCcw, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FileUp, FileX2, FolderSync, History, Images, Lock, RotateCcw, Trash2, X } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardPadding, cardSurface } from "@/lib/surfaces";
@@ -13,7 +13,7 @@ import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { FilePickButton } from "@/components/domain/FilePickButton";
 import { columnOf, CSV_COLUMNS, csvTemplate, parseCsv, parseImportRows, type ParsedImportRow } from "@/domain/imports";
-import { extractZipImages, matchZipImagesToVins, toVehicleImages, type ZipImageEntry, type ZipUnmatchedGroup } from "@/lib/zipImages";
+import { extractZipImages, matchZipImagesToVins, syncPublicVehicleZips, toVehicleImages, type ZipImageEntry, type ZipUnmatchedGroup } from "@/lib/zipImages";
 import { WorkflowError } from "@/domain/workflow";
 import { StatusBadge } from "@/components/domain/badges";
 import { PermissionError } from "@/domain/permissions";
@@ -93,32 +93,81 @@ async function parseDataFile(file: File): Promise<string[][]> {
       }),
     );
   }
+  if (/\.xls$/i.test(file.name)) {
+    const XLSX = await import("xlsx");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+    const first = wb.SheetNames[0];
+    if (!first) return [];
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[first], { header: 1, defval: "" });
+    return rows.map((row) =>
+      row.map((cell) => {
+        if (cell === null || cell === undefined) return "";
+        if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+        return String(cell);
+      }),
+    );
+  }
   return parseCsv(await file.text());
 }
 
 /**
- * Parallel bulk upload: accepts a vehicle data file (.xlsx, .csv, .tsv) alongside
- * a vehicle images .zip archive, cross-matches chassis numbers, and stages Ready vs
- * Flagged records before committing.
+ * Parallel bulk upload: accepts a vehicle data file (.xls, .xlsx, .csv, .tsv) alongside
+ * auto-synced archives from public/vehicle_zip/ and optional extra .zip uploads.
+ * Cross-matches chassis numbers without silent overrides and never sends flagged rows to Price & PO.
  */
 export function useParallelBulkUpload(db: Database, user: SessionUser) {
   const router = usePortalRouter();
   const [busyData, setBusyData] = useState(false);
   const [busyZip, setBusyZip] = useState(false);
+  const [syncingLibrary, setSyncingLibrary] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
   const [dataFile, setDataFile] = useState<{ name: string; rows: ParsedImportRow[] } | null>(null);
   const [zipFiles, setZipFiles] = useState<{ name: string; images: ZipImageEntry[] }[]>([]);
+  const [libraryTotalCount, setLibraryTotalCount] = useState(0);
+  const [libraryArchives, setLibraryArchives] = useState<{ name: string; images: ZipImageEntry[] }[]>([]);
+
+  async function refreshLibrary(rows?: ParsedImportRow[]) {
+    setSyncingLibrary(true);
+    try {
+      const targetRows = rows ?? dataFile?.rows;
+      const vins = targetRows ? new Set(targetRows.map((r) => r.vin).filter(Boolean)) : undefined;
+      const res = await syncPublicVehicleZips(vins);
+      setLibraryTotalCount(res.totalCount);
+      setLibraryArchives(res.archives);
+      return res;
+    } catch {
+      return null;
+    } finally {
+      setSyncingLibrary(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    void syncPublicVehicleZips()
+      .then((res) => {
+        if (cancelled) return;
+        setLibraryTotalCount(res.totalCount);
+        setLibraryArchives(res.archives);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function pickDataFile(file: File) {
     setProblem(null);
-    if (!/\.(xlsx|csv|tsv)$/i.test(file.name)) {
+    if (!/\.(xlsx|xls|csv|tsv)$/i.test(file.name)) {
       setDataFile(null);
-      setProblem({ fileName: file.name, message: "Only .xlsx, .csv, or .tsv files can be uploaded.", missing: [] });
+      setLibraryArchives([]);
+      setProblem({ fileName: file.name, message: "Only .xls, .xlsx, .csv, or .tsv files can be uploaded.", missing: [] });
       return;
     }
     if (file.size > MAX_DATA_BYTES) {
       setDataFile(null);
+      setLibraryArchives([]);
       setProblem({ fileName: file.name, message: "The data file is larger than 2 MB. Split it into smaller files.", missing: [] });
       return;
     }
@@ -127,8 +176,10 @@ export function useParallelBulkUpload(db: Database, user: SessionUser) {
       const rawRows = await parseDataFile(file);
       const parsed = parseImportRows(db, { id: user.id, role: user.role }, rawRows);
       setDataFile({ name: file.name, rows: parsed });
+      await refreshLibrary(parsed);
     } catch (e) {
       setDataFile(null);
+      setLibraryArchives([]);
       const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "The file couldn't be read.";
       const m = /^Missing columns: (.+?)\./.exec(message);
       setProblem(
@@ -182,23 +233,37 @@ export function useParallelBulkUpload(db: Database, user: SessionUser) {
   }
 
   const allZipImages = useMemo(() => zipFiles.flatMap((z) => z.images), [zipFiles]);
+  const allLibraryImages = useMemo(() => libraryArchives.flatMap((z) => z.images), [libraryArchives]);
 
   const staged = useMemo(() => {
     if (!dataFile) return null;
-    const hasZip = zipFiles.length > 0;
+    const hasManualZip = zipFiles.length > 0;
+    const hasImageCheck = libraryTotalCount > 0 || hasManualZip;
     const knownVins = new Set(dataFile.rows.map((r) => r.vin).filter(Boolean));
-    const zipMatch = hasZip ? matchZipImagesToVins(allZipImages, knownVins) : null;
+    const libraryMatch = libraryArchives.length > 0 ? matchZipImagesToVins(allLibraryImages, knownVins) : null;
+    const manualMatch = hasManualZip ? matchZipImagesToVins(allZipImages, knownVins) : null;
 
-    const ready: { row: ParsedImportRow; images: ZipImageEntry[] }[] = [];
+    const ready: { row: ParsedImportRow; images: ZipImageEntry[]; imageSource: "vehicle_zip" | "uploaded" | "none" }[] = [];
     const flagged: { row: ParsedImportRow; reasons: string[]; images: ZipImageEntry[] }[] = [];
+    let matchedImagesCount = 0;
 
     for (const row of dataFile.rows) {
-      const images = zipMatch && row.vin ? (zipMatch.matchedByVin.get(row.vin) ?? []) : [];
-      const missingImages = hasZip && images.length === 0;
-      if (row.valid && !missingImages) {
-        ready.push({ row, images });
+      const libImages = libraryMatch && row.vin ? (libraryMatch.matchedByVin.get(row.vin) ?? []) : [];
+      const manImages = manualMatch && row.vin ? (manualMatch.matchedByVin.get(row.vin) ?? []) : [];
+      const hasConflict = libImages.length > 0 && manImages.length > 0;
+      const images = libImages.length > 0 ? libImages : manImages;
+      const imageSource: "vehicle_zip" | "uploaded" | "none" = libImages.length > 0 ? "vehicle_zip" : manImages.length > 0 ? "uploaded" : "none";
+      const missingImages = hasImageCheck && images.length === 0;
+
+      if (row.valid && !missingImages && !hasConflict) {
+        ready.push({ row, images, imageSource });
+        matchedImagesCount += images.length;
       } else {
-        const reasons = [...row.errors, ...(missingImages ? ["No matching vehicle images in .zip"] : [])];
+        const reasons = [
+          ...row.errors,
+          ...(hasConflict ? ["Conflicting images (vehicle_zip & uploaded .zip) — no override"] : []),
+          ...(missingImages ? ["No matching vehicle images in vehicle_zip or .zip"] : []),
+        ];
         flagged.push({ row, reasons, images });
       }
     }
@@ -206,16 +271,18 @@ export function useParallelBulkUpload(db: Database, user: SessionUser) {
     return {
       ready,
       flagged,
-      unmatchedZip: zipMatch?.unmatchedGroups ?? [],
-      totalImages: allZipImages.length,
-      matchedImagesCount: zipMatch ? Array.from(zipMatch.matchedByVin.values()).reduce((n, l) => n + l.length, 0) : 0,
+      unmatchedZip: manualMatch?.unmatchedGroups ?? [],
+      totalImages: allLibraryImages.length + allZipImages.length,
+      matchedImagesCount,
+      matchedFromLibrary: libraryMatch ? libraryMatch.matchedByVin.size : 0,
     };
-  }, [dataFile, zipFiles, allZipImages]);
+  }, [dataFile, zipFiles, allZipImages, libraryTotalCount, libraryArchives, allLibraryImages]);
 
   async function commit(sendFlaggedToExceptions: boolean) {
-    if (!dataFile || !staged) return;
+    if (!dataFile || !staged) return false;
     setCommitting(true);
     try {
+      // Strictly send ONLY validated & matched ready rows to Price & PO; flagged rows NEVER go to Price & PO.
       const readyPayload = await Promise.all(
         staged.ready.map(async ({ row, images }) => ({
           rowNo: row.rowNo,
@@ -257,17 +324,23 @@ export function useParallelBulkUpload(db: Database, user: SessionUser) {
   return {
     busyData,
     busyZip,
+    syncingLibrary,
     committing,
     problem,
     clearProblem: () => setProblem(null),
     dataFile,
     zipFiles,
     allZipImages,
+    libraryTotalCount,
     staged,
     pickDataFile,
     pickZipFiles,
+    refreshLibrary: () => refreshLibrary(),
     removeZipFile: (name: string) => setZipFiles((prev) => prev.filter((z) => z.name !== name)),
-    clearDataFile: () => setDataFile(null),
+    clearDataFile: () => {
+      setDataFile(null);
+      setLibraryArchives([]);
+    },
     clearZipFiles: () => setZipFiles([]),
     commit,
   };
@@ -539,15 +612,18 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
   const {
     busyData,
     busyZip,
+    syncingLibrary,
     committing,
     problem,
     clearProblem,
     dataFile,
     zipFiles,
     allZipImages,
+    libraryTotalCount,
     staged,
     pickDataFile,
     pickZipFiles,
+    refreshLibrary,
     removeZipFile,
     clearDataFile,
     clearZipFiles,
@@ -565,6 +641,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
 
   const open = db.settings.integrations.file_import !== "disabled";
   const hasZip = zipFiles.length > 0;
+  const hasAnyImages = hasZip || libraryTotalCount > 0;
   const recentBatches = useMemo(() => db.imports ?? [], [db.imports]);
 
   const readyCount = staged?.ready.length ?? 0;
@@ -673,10 +750,23 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
       {/* Compact parallel upload strip */}
       <section className={cn(cardSurface, "p-3 hover:translate-y-0")}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
-          <p className="text-[12px] text-ink-500">Upload a vehicle data file alongside matching image archives (.zip) to cross-match chassis numbers.</p>
-          <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("ghost", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
-            <Download className="size-3.5" /> Template .csv
-          </button>
+          <p className="text-[12px] text-ink-500">
+            Auto-matches chassis numbers against <span className="font-mono text-[11.5px] text-ink-700">public/vehicle_zip</span> ({libraryTotalCount} archive{libraryTotalCount === 1 ? "" : "s"}). Drop extra <span className="font-mono text-[11.5px] text-ink-700">.zip</span> files anytime.
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={syncingLibrary}
+              onClick={() => void refreshLibrary()}
+              className={cn(buttonClasses("secondary", "sm"), "h-7 shrink-0 px-2.5 text-[12px]", syncingLibrary && "opacity-60")}
+            >
+              <FolderSync className={cn("size-3.5", syncingLibrary && "animate-spin")} />
+              {syncingLibrary ? "Syncing…" : `Sync vehicle_zip (${libraryTotalCount})`}
+            </button>
+            <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("ghost", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
+              <Download className="size-3.5" /> Template .csv
+            </button>
+          </div>
         </div>
         {!open ? (
           <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
@@ -692,11 +782,11 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
               open={open}
               busy={busyData}
               onPick={pickDataFile}
-              accept=".xlsx,.csv,.tsv"
+              accept=".xls,.xlsx,.csv,.tsv"
               icon={<FileSpreadsheet className="size-4" />}
               title="Vehicle bulk data"
-              prompt="Drop .xlsx, .csv, or .tsv here"
-              hint=".xlsx · .csv · .tsv (≤ 2 MB)"
+              prompt="Drop .xls, .xlsx, .csv, or .tsv here"
+              hint=".xls · .xlsx · .csv · .tsv (≤ 2 MB)"
               buttonLabel="Choose file"
               loaded={dataFile ? { name: dataFile.name, meta: `${dataFile.rows.length.toLocaleString()} rows`, onClear: clearDataFile } : null}
             />
@@ -709,8 +799,8 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
               accept=".zip"
               icon={<FileArchive className="size-4" />}
               title="Vehicle images (.zip)"
-              prompt="Drop one or more .zip archives"
-              hint="Multi-.zip supported (≤ 50 MB each)"
+              prompt={libraryTotalCount > 0 ? `Synced ${libraryTotalCount} archive${libraryTotalCount === 1 ? "" : "s"} in vehicle_zip · drop extra .zip(s)` : "Drop one or more .zip archives"}
+              hint="No override on conflict (≤ 50 MB)"
               buttonLabel="Choose .zip(s)"
               replaceLabel="Add .zip"
               loaded={
@@ -894,7 +984,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                   </tr>
                 </THead>
                 <TBody>
-                  {filteredReady.slice(sliceStart, sliceEnd).map(({ row, images }) => (
+                  {filteredReady.slice(sliceStart, sliceEnd).map(({ row, images, imageSource }) => (
                     <TR key={row.rowNo}>
                       <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{row.rowNo}</TD>
                       <TD className={cn(COMPACT_TD, "sm:max-w-[220px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
@@ -906,10 +996,13 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                         {row.data.origin_port || "—"} → {row.data.destination_port || "—"}
                       </TD>
                       <TD className={COMPACT_TD}>
-                        {hasZip ? (
-                          <Badge variant="success" icon={<Images />}>
-                            {plural(images.length, "photo")}
-                          </Badge>
+                        {hasAnyImages ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Badge variant="success" icon={<Images />}>
+                              {plural(images.length, "photo")}
+                            </Badge>
+                            {imageSource === "vehicle_zip" && <Badge variant="info">vehicle_zip</Badge>}
+                          </div>
                         ) : (
                           <Badge variant="neutral">No .zip</Badge>
                         )}
@@ -1093,20 +1186,20 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
           body={
             readyCount > 0
               ? `Ready orders will be created with their matched details and vehicle photos, then opened in Price & PO for pricing and PO generation.${
-                  sendFlagged && flaggedCount > 0 ? ` ${plural(flaggedCount, "flagged row")} will be routed to Exceptions.` : ""
+                  sendFlagged && flaggedCount > 0 ? ` ${plural(flaggedCount, "flagged row")} will go to Exceptions only (never Price & PO).` : ""
                 }`
-              : "No ready orders will be created. Flagged rows will open in Exceptions so they can be fixed and re-processed."
+              : "No ready orders will be created. Flagged rows never go to Price & PO and will open in Exceptions to be fixed."
           }
           to={readyCount > 0 ? "Price & PO" : "Exceptions"}
           facts={[
             { label: "Data file", value: dataFile.name, mono: true },
             { label: "Ready to Price & PO", value: plural(readyCount, "order") },
-            ...(hasZip ? [{ label: "Matched photos", value: plural(staged.matchedImagesCount, "image") }] : []),
+            ...(hasAnyImages ? [{ label: "Matched photos", value: plural(staged.matchedImagesCount, "image") }] : []),
             ...(flaggedCount > 0
               ? [
                   {
                     label: "Flagged rows",
-                    value: sendFlagged ? `${flaggedCount.toLocaleString()} → Exceptions` : `${flaggedCount.toLocaleString()} skipped`,
+                    value: sendFlagged ? `${flaggedCount.toLocaleString()} → Exceptions only` : `${flaggedCount.toLocaleString()} skipped`,
                   },
                 ]
               : []),

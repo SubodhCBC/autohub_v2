@@ -1,5 +1,6 @@
 import { unzip } from "fflate";
 import type { VehicleImage } from "@/types/domain";
+import type { VehicleZipEntry } from "@/app/api/vehicle-zip/route";
 
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|bmp|avif|heic)$/i;
 const JUNK_PATH = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)(\/|$)/i;
@@ -59,9 +60,8 @@ function tokenize(raw: string) {
     .filter(Boolean);
 }
 
-/** Extract all valid image files from a .zip archive in the browser. */
-export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
-  const buf = new Uint8Array(await file.arrayBuffer());
+/** Extract all valid image files from raw .zip bytes. */
+export async function extractZipImagesFromBytes(buf: Uint8Array, archiveName: string): Promise<ZipImageEntry[]> {
   const entries = await new Promise<Record<string, Uint8Array>>((resolve, reject) => {
     unzip(buf, (err, data) => {
       if (err) reject(err);
@@ -86,7 +86,7 @@ export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
 
     out.push({
       path,
-      archiveName: file.name,
+      archiveName,
       fileName,
       label: stemRaw,
       folderKeys,
@@ -102,22 +102,22 @@ export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
   return out;
 }
 
-/**
- * Cross-match extracted zip images against normalized VIN/chassis numbers from the data file.
- * Supports subfolder-named (`VIN/photo.jpg`, `root/VIN/sub/photo.jpg`), file-named (`VIN.jpg`, `VIN_1.jpg`, `front_VIN.jpg`),
- * hyphen/underscore variations, and single-vehicle archive names (`VIN.zip`).
- */
-export function matchZipImagesToVins(images: ZipImageEntry[], knownVins: Set<string>, zipFileName?: string): ZipMatchResult {
-  const matchedByVin = new Map<string, ZipImageEntry[]>();
-  const unmatchedMap = new Map<string, ZipImageEntry[]>();
+/** Extract all valid image files from a browser File .zip archive. */
+export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
+  return extractZipImagesFromBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+}
+
+const SINGLE_VIN_NAME = /^[A-HJ-NPR-Z0-9]{17}$/;
+
+/** Match a string against a set of normalized VINs. */
+function buildVinMatcher(knownVins: Set<string>) {
   const alnumToVin = new Map<string, string>();
   for (const vin of knownVins) {
     const a = normAlnum(vin);
     if (a) alnumToVin.set(a, vin);
   }
   const vinsByLen = Array.from(knownVins).sort((a, b) => b.length - a.length);
-
-  const matchText = (raw: string): string | null => {
+  return (raw: string): string | null => {
     const upper = raw.toUpperCase();
     if (knownVins.has(upper)) return upper;
     const alnumHit = alnumToVin.get(normAlnum(raw));
@@ -133,6 +133,64 @@ export function matchZipImagesToVins(images: ZipImageEntry[], knownVins: Set<str
     }
     return null;
   };
+}
+
+/**
+ * Query /api/vehicle-zip (public/vehicle_zip/) and fetch + extract archives relevant to `knownVins`.
+ * Single-VIN archives in public/vehicle_zip/ that are not in `knownVins` are skipped cleanly.
+ */
+export async function syncPublicVehicleZips(knownVins?: Set<string>): Promise<{
+  totalCount: number;
+  syncedAt: string;
+  entries: VehicleZipEntry[];
+  archives: { name: string; images: ZipImageEntry[] }[];
+}> {
+  const res = await fetch("/api/vehicle-zip", { cache: "no-store" });
+  if (!res.ok) throw new Error("Unable to scan public/vehicle_zip");
+  const { files, syncedAt } = (await res.json()) as { files: VehicleZipEntry[]; syncedAt: string };
+  if (!knownVins || knownVins.size === 0) {
+    return { totalCount: files.length, syncedAt, entries: files, archives: [] };
+  }
+
+  const matchText = buildVinMatcher(knownVins);
+  const toLoad = files.filter((f) => {
+    if (matchText(f.stem)) return true;
+    // If an archive isn't named after a single 17-char VIN, inspect it in case it holds multiple VIN subfolders.
+    return !SINGLE_VIN_NAME.test(normAlnum(f.stem));
+  });
+
+  const archives = (
+    await Promise.all(
+      toLoad.map(async (f) => {
+        try {
+          const zipRes = await fetch(`${f.url}?v=${f.modifiedMs}`, { cache: "no-store" });
+          if (!zipRes.ok) return null;
+          const images = await extractZipImagesFromBytes(new Uint8Array(await zipRes.arrayBuffer()), f.name);
+          return images.length ? { name: f.name, images } : null;
+        } catch {
+          return null;
+        }
+      }),
+    )
+  ).filter((x): x is { name: string; images: ZipImageEntry[] } => x !== null);
+
+  return { totalCount: files.length, syncedAt, entries: files, archives };
+}
+
+/**
+ * Cross-match extracted zip images against normalized VIN/chassis numbers from the data file.
+ * Supports subfolder-named (`VIN/photo.jpg`, `root/VIN/sub/photo.jpg`), file-named (`VIN.jpg`, `VIN_1.jpg`, `front_VIN.jpg`),
+ * hyphen/underscore variations, and single-vehicle archive names (`VIN.zip`).
+ */
+export function matchZipImagesToVins(images: ZipImageEntry[], knownVins: Set<string>, zipFileName?: string): ZipMatchResult {
+  const matchedByVin = new Map<string, ZipImageEntry[]>();
+  const unmatchedMap = new Map<string, ZipImageEntry[]>();
+  const matchText = buildVinMatcher(knownVins);
+  const alnumToVin = new Map<string, string>();
+  for (const vin of knownVins) {
+    const a = normAlnum(vin);
+    if (a) alnumToVin.set(a, vin);
+  }
 
   const archiveVinCache = new Map<string, string | null>();
   const archiveVinOf = (archiveName: string) => {
@@ -198,10 +256,10 @@ async function entryToDataUrl(entry: ZipImageEntry): Promise<string> {
   const copy = new Uint8Array(entry.bytes.byteLength);
   copy.set(entry.bytes);
   const blob = new Blob([copy], { type: entry.mime });
-  if (entry.bytes.byteLength > 80_000 && typeof createImageBitmap === "function" && typeof document !== "undefined") {
+  if (entry.bytes.byteLength > 40_000 && typeof createImageBitmap === "function" && typeof document !== "undefined") {
     try {
       const bmp = await createImageBitmap(blob);
-      const maxDim = 1024;
+      const maxDim = 640;
       const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bmp.width * scale));
@@ -210,7 +268,7 @@ async function entryToDataUrl(entry: ZipImageEntry): Promise<string> {
       if (ctx) {
         ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
         bmp.close();
-        return canvas.toDataURL("image/jpeg", 0.72);
+        return canvas.toDataURL("image/jpeg", 0.62);
       }
       bmp.close();
     } catch {

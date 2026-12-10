@@ -274,11 +274,20 @@ export const CORE_KEYS = new Set([
   "eta",
 ]);
 
-/** "20261129" (source record) or "2026-11-29" → "2026-11-29"; anything else is returned as given. */
+/** Normalize common date formats ("20261129", "2026-11-29", "2026/11/29", "29/11/2026", "11/29/2026") → "YYYY-MM-DD". */
 export function normDate(v: string) {
   const s = v.trim();
-  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : s;
+  const compact = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (compact) return `${compact[1]}-${compact[2]}-${compact[3]}`;
+  const ymd = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(s);
+  if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, "0")}-${ymd[3].padStart(2, "0")}`;
+  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  if (dmy) {
+    const [, a, b, y] = dmy;
+    const [m, d] = Number(b) > 12 && Number(a) <= 12 ? [a, b] : [b, a];
+    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  }
+  return s;
 }
 
 /** Customs value in NZD from the record's price and currency. */

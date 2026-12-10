@@ -10,7 +10,7 @@
  * Malware scanning and transport security sit in the MVP's intake service; the
  * prototype covers format, validation, provenance and operator identity.
  */
-import type { Customer, Database, ImportBatch, ImportRow } from "@/types/domain";
+import type { Customer, Database, ImportBatch, ImportRow, VehicleImage } from "@/types/domain";
 import { createOrder, findDuplicate, isValidChassis, type NewOrderInput } from "./orders";
 import { assertCan } from "./permissions";
 import { plural } from "@/lib/format";
@@ -202,6 +202,92 @@ export function validateRow(db: Database, data: Record<string, string>, seenVins
 
 function assertIntakeOpen(db: Database) {
   if (db.settings.integrations.file_import === "disabled") throw new WorkflowError("Controlled file import is switched off. An admin enables it under Integrations.");
+}
+
+export type ParsedImportRow = {
+  rowNo: number;
+  data: Record<string, string>;
+  vin: string;
+  valid: boolean;
+  errors: string[];
+};
+
+/** Parse & validate spreadsheet rows without mutating the database, for staged cross-match review. */
+export function parseImportRows(db: Database, actor: Actor, rawRows: string[][]): ParsedImportRow[] {
+  assertCan(actor.role, "orders.import");
+  assertIntakeOpen(db);
+  const rows = rawRows.filter((r) => r.some((v) => v.trim() !== ""));
+  if (rows.length < 2) throw new WorkflowError("The file has no data rows.");
+  const header = rows[0].map(headerKey);
+  const missing = ORDER_FIELDS.filter((c) => isRequired(db, c) && !header.includes(c.key)).map(columnOf);
+  if (missing.length) throw new WorkflowError(`Missing columns: ${missing.join(", ")}. Add them to the file and upload it again.`);
+
+  const seen = new Set<string>();
+  return rows.slice(1).map((cells, i) => {
+    const data = Object.fromEntries(header.map((h, j) => [h, (cells[j] ?? "").trim()]));
+    const vin = (data.vin ?? "").trim().toUpperCase();
+    const { input, errors } = validateRow(db, data, seen, actor);
+    return { rowNo: i + 2, data, vin, valid: !!input, errors };
+  });
+}
+
+export type StagedImportInput = {
+  ready: { rowNo: number; data: Record<string, string>; images?: VehicleImage[] }[];
+  flagged: { rowNo: number; data: Record<string, string>; errors: string[] }[];
+};
+
+/** Commit a staged bulk import: create orders for ready rows (with matched images) and record flagged rows as exceptions. */
+export function commitStagedImport(db: Database, actor: Actor, fileName: string, staged: StagedImportInput) {
+  assertCan(actor.role, "orders.import");
+  assertIntakeOpen(db);
+  let draft = structuredClone(db);
+  const now = new Date().toISOString();
+  const batch: ImportBatch = {
+    id: `imp_${crypto.randomUUID().slice(0, 8)}`,
+    fileName,
+    at: now,
+    by: actor.id,
+    total: staged.ready.length + staged.flagged.length,
+    created: 0,
+    failed: 0,
+  };
+  const seen = new Set<string>();
+  const createdIds: string[] = [];
+  const failed: ImportRow[] = [];
+
+  for (const item of staged.ready) {
+    const { input, errors } = validateRow(draft, item.data, seen, actor);
+    if (input) {
+      if (item.images?.length) input.vehicle = { ...input.vehicle, images: item.images };
+      const res = createOrder(draft, actor, input);
+      draft = res.db;
+      createdIds.push(res.id);
+    } else {
+      failed.push({ id: `imr_${crypto.randomUUID().slice(0, 8)}`, batchId: batch.id, fileName, rowNo: item.rowNo, data: item.data, errors, status: "open", at: now, by: actor.id });
+    }
+  }
+
+  for (const item of staged.flagged) {
+    failed.push({
+      id: `imr_${crypto.randomUUID().slice(0, 8)}`,
+      batchId: batch.id,
+      fileName,
+      rowNo: item.rowNo,
+      data: item.data,
+      errors: item.errors.length ? item.errors : ["Flagged for review"],
+      status: "open",
+      at: now,
+      by: actor.id,
+    });
+  }
+
+  batch.created = createdIds.length;
+  batch.orderIds = createdIds;
+  batch.failed = failed.length;
+  draft.imports = [batch, ...(draft.imports ?? [])];
+  draft.importRows = [...failed, ...(draft.importRows ?? [])];
+  audit(draft, actor, "Bulk import", `${fileName} · ${plural(batch.total, "row")} · ${plural(batch.created, "order")} created · ${batch.failed} sent to exceptions`);
+  return { db: draft, batch, createdIds, failed };
 }
 
 /** Run pre-parsed spreadsheet rows (.xlsx, .csv, .tsv): create orders from valid rows, keep invalid rows as import exceptions. */

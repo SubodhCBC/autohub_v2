@@ -1,0 +1,233 @@
+import { unzip } from "fflate";
+import type { VehicleImage } from "@/types/domain";
+
+const IMAGE_EXT = /\.(jpe?g|png|webp|gif|bmp|avif|heic)$/i;
+const JUNK_PATH = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)(\/|$)/i;
+
+const MIME_BY_EXT: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  avif: "image/avif",
+  heic: "image/heic",
+};
+
+export type ZipImageEntry = {
+  path: string;
+  archiveName: string;
+  fileName: string;
+  label: string;
+  folderKeys: string[];
+  folderKey: string | null;
+  fileStem: string;
+  fileTokens: string[];
+  mime: string;
+  bytes: Uint8Array;
+};
+
+export type ZipUnmatchedGroup = {
+  key: string;
+  images: ZipImageEntry[];
+};
+
+export type ZipMatchResult = {
+  matchedByVin: Map<string, ZipImageEntry[]>;
+  unmatchedGroups: ZipUnmatchedGroup[];
+  totalImages: number;
+};
+
+function mimeOf(fileName: string) {
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  return MIME_BY_EXT[ext] ?? "image/jpeg";
+}
+
+function normKey(raw: string) {
+  return raw.trim().toUpperCase();
+}
+
+function normAlnum(raw: string) {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function tokenize(raw: string) {
+  return raw
+    .toUpperCase()
+    .split(/[^A-Z0-9-]+/)
+    .filter(Boolean);
+}
+
+/** Extract all valid image files from a .zip archive in the browser. */
+export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const entries = await new Promise<Record<string, Uint8Array>>((resolve, reject) => {
+    unzip(buf, (err, data) => {
+      if (err) reject(err);
+      else resolve(data);
+    });
+  });
+
+  const out: ZipImageEntry[] = [];
+  for (const [rawPath, bytes] of Object.entries(entries)) {
+    const path = rawPath.replace(/\\/g, "/");
+    if (path.endsWith("/") || bytes.length === 0) continue;
+    if (JUNK_PATH.test(path)) continue;
+    const parts = path.split("/").filter(Boolean);
+    const fileName = parts.at(-1) ?? "";
+    if (!fileName || fileName.startsWith("._") || !IMAGE_EXT.test(fileName)) continue;
+
+    const folderKeys = parts.slice(0, -1).map(normKey);
+    const folderKey = folderKeys.at(-1) ?? null;
+    const stemRaw = fileName.replace(/\.[^.]+$/, "");
+    const fileStem = normKey(stemRaw);
+    const fileTokens = tokenize(stemRaw);
+
+    out.push({
+      path,
+      archiveName: file.name,
+      fileName,
+      label: stemRaw,
+      folderKeys,
+      folderKey,
+      fileStem,
+      fileTokens,
+      mime: mimeOf(fileName),
+      bytes,
+    });
+  }
+
+  out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+}
+
+/**
+ * Cross-match extracted zip images against normalized VIN/chassis numbers from the data file.
+ * Supports subfolder-named (`VIN/photo.jpg`, `root/VIN/sub/photo.jpg`), file-named (`VIN.jpg`, `VIN_1.jpg`, `front_VIN.jpg`),
+ * hyphen/underscore variations, and single-vehicle archive names (`VIN.zip`).
+ */
+export function matchZipImagesToVins(images: ZipImageEntry[], knownVins: Set<string>, zipFileName?: string): ZipMatchResult {
+  const matchedByVin = new Map<string, ZipImageEntry[]>();
+  const unmatchedMap = new Map<string, ZipImageEntry[]>();
+  const alnumToVin = new Map<string, string>();
+  for (const vin of knownVins) {
+    const a = normAlnum(vin);
+    if (a) alnumToVin.set(a, vin);
+  }
+  const vinsByLen = Array.from(knownVins).sort((a, b) => b.length - a.length);
+
+  const matchText = (raw: string): string | null => {
+    const upper = raw.toUpperCase();
+    if (knownVins.has(upper)) return upper;
+    const alnumHit = alnumToVin.get(normAlnum(raw));
+    if (alnumHit) return alnumHit;
+    for (const t of tokenize(raw)) {
+      if (knownVins.has(t)) return t;
+      const tAlnum = alnumToVin.get(normAlnum(t));
+      if (tAlnum) return tAlnum;
+    }
+    const upperAlnum = normAlnum(raw);
+    for (const vin of vinsByLen) {
+      if (vin.length >= 6 && (upper.includes(vin) || upperAlnum.includes(normAlnum(vin)))) return vin;
+    }
+    return null;
+  };
+
+  const archiveVinCache = new Map<string, string | null>();
+  const archiveVinOf = (archiveName: string) => {
+    if (!archiveVinCache.has(archiveName)) {
+      archiveVinCache.set(archiveName, matchText(archiveName.replace(/\.zip$/i, "")));
+    }
+    return archiveVinCache.get(archiveName) ?? null;
+  };
+  const fallbackArchiveVin = zipFileName ? archiveVinOf(zipFileName) : null;
+
+  for (const img of images) {
+    const candidates = [...img.folderKeys, img.fileStem, ...img.fileTokens, ...img.folderKeys.flatMap(tokenize)];
+    let hit: string | null = null;
+
+    for (const c of candidates) {
+      if (knownVins.has(c)) {
+        hit = c;
+        break;
+      }
+      const alnumHit = alnumToVin.get(normAlnum(c));
+      if (alnumHit) {
+        hit = alnumHit;
+        break;
+      }
+    }
+
+    if (!hit) {
+      hit = matchText(img.path) ?? (img.archiveName ? archiveVinOf(img.archiveName) : fallbackArchiveVin);
+    }
+
+    if (hit) {
+      const list = matchedByVin.get(hit) ?? [];
+      list.push(img);
+      matchedByVin.set(hit, list);
+    } else {
+      const guess = img.folderKey || img.fileTokens[0] || img.fileStem;
+      const list = unmatchedMap.get(guess) ?? [];
+      list.push(img);
+      unmatchedMap.set(guess, list);
+    }
+  }
+
+  const unmatchedGroups: ZipUnmatchedGroup[] = Array.from(unmatchedMap.entries())
+    .map(([key, imgs]) => ({ key, images: imgs }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+
+  return { matchedByVin, unmatchedGroups, totalImages: images.length };
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Failed to read image data URL"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read image"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function entryToDataUrl(entry: ZipImageEntry): Promise<string> {
+  const copy = new Uint8Array(entry.bytes.byteLength);
+  copy.set(entry.bytes);
+  const blob = new Blob([copy], { type: entry.mime });
+  if (entry.bytes.byteLength > 80_000 && typeof createImageBitmap === "function" && typeof document !== "undefined") {
+    try {
+      const bmp = await createImageBitmap(blob);
+      const maxDim = 1024;
+      const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bmp.width * scale));
+      canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        bmp.close();
+        return canvas.toDataURL("image/jpeg", 0.72);
+      }
+      bmp.close();
+    } catch {
+      // Fallback to raw data URL if browser cannot decode this image format (e.g. HEIC)
+    }
+  }
+  return blobToDataUrl(blob);
+}
+
+/** Convert matched zip image entries into VehicleImage records ready for Order storage. */
+export async function toVehicleImages(entries: ZipImageEntry[]): Promise<VehicleImage[]> {
+  return Promise.all(
+    entries.map(async (entry) => ({
+      id: `img_${crypto.randomUUID().slice(0, 8)}`,
+      url: await entryToDataUrl(entry),
+      label: entry.label,
+      fileName: entry.fileName,
+    })),
+  );
+}

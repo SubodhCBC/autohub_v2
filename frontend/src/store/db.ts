@@ -24,7 +24,7 @@ import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import type { CustomerAccountCreated } from "@/domain/customers";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
-import { discardRow, importCsv, importRows, reprocessRow } from "@/domain/imports";
+import { commitStagedImport, discardRow, importCsv, importRows, reprocessRow, type StagedImportInput } from "@/domain/imports";
 import type { Database, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
@@ -415,6 +415,17 @@ export function runImport(actor: Actor, fileName: string, input: string | string
   let out: Omit<ReturnType<typeof importCsv>, "db"> | null = null;
   apply((db) => {
     const { db: next, ...rest } = typeof input === "string" ? importCsv(db, actor, fileName, input) : importRows(db, actor, fileName, input);
+    out ??= rest;
+    return next;
+  });
+  return out!;
+}
+
+/** Commit staged bulk upload (matched ready orders with vehicle images + flagged rows to exceptions). */
+export function runStagedImport(actor: Actor, fileName: string, staged: StagedImportInput) {
+  let out: Omit<ReturnType<typeof commitStagedImport>, "db"> | null = null;
+  apply((db) => {
+    const { db: next, ...rest } = commitStagedImport(db, actor, fileName, staged);
     out ??= rest;
     return next;
   });

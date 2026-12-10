@@ -3,11 +3,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { BulkImagesButton, CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { EASE } from "@/lib/motion";
-import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Inbox, PackageCheck, Sparkles, TriangleAlert, Truck } from "lucide-react";
+import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Inbox, Sparkles, TriangleAlert, Truck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { Avatar } from "@/components/ui/Avatar";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { StatCard } from "./StatCard";
 import { FirstRunState } from "@/components/ui/FirstRunState";
@@ -172,14 +173,18 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
                         href={isEx ? "/exceptions" : `/queue/${a.id}`}
                         className={cn("group flex items-center gap-3 px-5 py-3 transition-[background-color,box-shadow] duration-700 hover:bg-slate-50/70", a.o && live.has(a.o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]")}
                       >
-                        <span
-                          className={cn(
-                            "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
-                            isEx ? (a.e.blocking ? "bg-red-50 text-red-600 ring-red-100" : "bg-amber-50 text-amber-600 ring-amber-100") : "bg-brand-50 text-brand-600 ring-brand-100",
-                          )}
-                        >
-                          {isEx ? <TriangleAlert className="size-[18px]" /> : <PackageCheck className="size-[18px]" />}
-                        </span>
+                        {isEx ? (
+                          <span
+                            className={cn(
+                              "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+                              a.e.blocking ? "bg-red-50 text-red-600 ring-red-100" : "bg-amber-50 text-amber-600 ring-amber-100",
+                            )}
+                          >
+                            <TriangleAlert className="size-[18px]" />
+                          </span>
+                        ) : (
+                          <VehicleThumb order={a.o} className="h-10 w-[3.25rem] shrink-0 rounded-xl" />
+                        )}
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13.5px] font-semibold text-ink-900 group-hover:text-brand-700">{isEx ? a.e.reason : vehicleName(a.o)}</span>
                           <span className="block truncate text-[12px] text-ink-500">

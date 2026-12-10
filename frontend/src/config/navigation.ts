@@ -3,7 +3,6 @@ import {
   CarFront,
   ClipboardList,
   FileClock,
-  ImageOff,
   Images,
   LayoutDashboard,
   ReceiptText,
@@ -17,7 +16,7 @@ import { stripPortal } from "@/lib/portal";
 import { canOpen } from "@/domain/permissions";
 
 /** Live counts shown as sidebar badges, computed from the shared database. */
-export type BadgeKey = "exceptions" | "approvals" | "queue" | "missing_images" | "covered_images";
+export type BadgeKey = "exceptions" | "approvals" | "queue" | "missing_images";
 
 export type NavItem = {
   label: string;
@@ -75,8 +74,7 @@ export const NAVIGATION: NavSection[] = [
     title: "Governance",
     items: [
       { label: "Audit trail", href: "/audit", icon: ScrollText, roles: ALL },
-      { label: "Missing Images", href: "/orders/images?tab=missing", icon: ImageOff, roles: ALL, badge: "missing_images" },
-      { label: "Orders with Images", href: "/orders/images?tab=covered", icon: Images, roles: ALL, badge: "covered_images" },
+      { label: "Vehicle images", href: "/orders/images", icon: Images, roles: ALL, badge: "missing_images" },
     ],
   },
   {

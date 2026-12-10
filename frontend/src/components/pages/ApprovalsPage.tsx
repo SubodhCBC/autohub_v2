@@ -17,6 +17,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CheckerRequestBadge } from "@/components/domain/badges";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { statusOf } from "@/domain/workflow";
 import { checkerApprovalGroups, currentTab, ORDER_TABS, type ApprovalGroup, type ApprovalGroupId } from "@/domain/queue";
 import { userName, vehicleName } from "@/domain/selectors";
@@ -149,8 +150,13 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                 return (
                   <TR key={a.id} interactive highlight={live.has(a.orderId)} onClick={() => router.push(hrefOf(a))} className={cn("group", !waiting && "opacity-90")}>
                     <TD>
-                      <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
-                      <p className="text-caption">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
+                      <div className="flex items-center gap-3">
+                        {o && <VehicleThumb order={o} className="h-9 w-12 shrink-0 rounded-lg" />}
+                        <div className="min-w-0">
+                          <p className="font-medium whitespace-nowrap text-ink-800 group-hover:text-brand-700">{a.orderId}</p>
+                          <p className="text-caption truncate">{o ? `${vehicleName(o)} · ${o.customer.name}` : ""}</p>
+                        </div>
+                      </div>
                     </TD>
                     <TD>
                       {/* The Checker's stage — same pill as the dashboard's "Needs your action". */}

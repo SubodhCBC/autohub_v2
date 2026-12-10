@@ -51,22 +51,7 @@ function badgeCount(db: Database | null, key: BadgeKey | undefined, role?: Role)
       return role ? queueCount(db, role) : 0;
     case "missing_images":
       return db.orders.filter((o) => !hasVehicleImages(o)).length;
-    case "covered_images":
-      return db.orders.filter((o) => hasVehicleImages(o)).length;
   }
-}
-
-function matchesNavHref(pathname: string, search: URLSearchParams, href: string) {
-  const [targetPath, query] = href.split("?");
-  if (query) {
-    if (pathname !== targetPath) return false;
-    const params = new URLSearchParams(query);
-    for (const [k, v] of params.entries()) {
-      if (search.get(k) !== v) return false;
-    }
-    return true;
-  }
-  return pathname === targetPath || pathname.startsWith(`${targetPath}/`);
 }
 
 /**
@@ -371,25 +356,19 @@ function NavLink({
   item,
   collapsed,
   count,
-  hasDb,
   nested = false,
   onNavigate,
 }: {
   item: NavItem;
   collapsed: boolean;
   count: number;
-  hasDb: boolean;
   /** Sits inside a titled section — smaller row on the section's guide rail. */
   nested?: boolean;
   onNavigate?: () => void;
 }) {
   const pathname = stripPortal(usePathname());
-  const search = useSearchParams();
-  const active = matchesNavHref(pathname, search, item.href);
+  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
   const Icon = item.icon;
-  const isImageStat = item.badge === "missing_images" || item.badge === "covered_images";
-  const isHot = item.badge === "missing_images" ? count > 0 : item.badge !== "covered_images" && count > 0;
-  const showCount = item.badge ? (isImageStat ? hasDb : count > 0) : false;
 
   return (
     <Link
@@ -402,20 +381,10 @@ function NavLink({
       {active && <ActivePill nested={nested} />}
       <NavIcon icon={Icon} active={active} nested={nested} />
       {!collapsed && <span className="relative truncate">{item.label}</span>}
-      {!collapsed && showCount && (
-        <LiveCount
-          value={count}
-          className={cn(
-            countBase,
-            isHot
-              ? "bg-brand-500/15 text-brand-300 ring-1 ring-brand-500/30 ring-inset"
-              : item.badge === "missing_images" && count === 0
-                ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/25 ring-inset"
-                : "bg-white/[0.08] text-[#9eb0ce]",
-          )}
-        />
+      {!collapsed && count > 0 && (
+        <LiveCount value={count} className={cn(countBase, "bg-brand-500/15 text-brand-300 ring-1 ring-brand-500/30 ring-inset")} />
       )}
-      {collapsed && isHot && (
+      {collapsed && count > 0 && (
         <span className="absolute top-1.5 right-3 size-2 rounded-full bg-brand-500 shadow-[0_0_8px_rgb(244_66_52/0.8)] ring-2 ring-shell" />
       )}
       {collapsed && (
@@ -424,13 +393,8 @@ function NavLink({
           className="pointer-events-none absolute left-full z-50 ml-3 flex -translate-x-1 items-center gap-2 rounded-lg bg-[#08111f] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-white opacity-0 shadow-lg ring-1 ring-white/10 transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100"
         >
           {item.label}
-          {showCount && (
-            <span
-              className={cn(
-                "rounded px-1.5 text-[10.5px] font-semibold tabular-nums",
-                isHot ? "bg-brand-500/25 text-brand-300" : "bg-white/10 text-slate-200",
-              )}
-            >
+          {count > 0 && (
+            <span className="rounded bg-brand-500/25 px-1.5 text-[10.5px] font-semibold text-brand-300 tabular-nums">
               {count}
             </span>
           )}
@@ -522,13 +486,10 @@ function NavGroup({
 }) {
   const pathname = stripPortal(usePathname());
   const reduce = useReducedMotion();
-  const holdsCurrent = section.items.some((i) => {
-    const base = i.href.split("?")[0];
-    return pathname === base || pathname.startsWith(`${base}/`);
-  });
+  const holdsCurrent = section.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
   const open = !section.title || collapsed || !closed;
   useReopenOnEnter(holdsCurrent, closed, () => onToggle(false));
-  const total = section.items.reduce((sum, item, idx) => (item.badge === "covered_images" ? sum : sum + counts[idx]), 0);
+  const total = counts.reduce((a, b) => a + b, 0);
 
   const items = (
     <div className={section.title && !collapsed ? SECTION_RAIL : "space-y-1"}>
@@ -539,7 +500,7 @@ function NavGroup({
         ) : item.badge === "approvals" && role === "checker" && !collapsed && db ? (
           <ApprovalsNavSection key={`${item.href}-${item.label}`} db={db} label={item.label} onNavigate={onNavigate} />
         ) : (
-          <NavLink key={`${item.href}-${item.label}`} item={item} collapsed={collapsed} count={counts[i]} hasDb={!!db} nested={!!section.title && !collapsed} onNavigate={onNavigate} />
+          <NavLink key={`${item.href}-${item.label}`} item={item} collapsed={collapsed} count={counts[i]} nested={!!section.title && !collapsed} onNavigate={onNavigate} />
         )
       ))}
     </div>

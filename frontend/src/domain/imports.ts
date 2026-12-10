@@ -351,7 +351,12 @@ export function reprocessRow(db: Database, actor: Actor, rowId: string, data: Re
     return { db: draft, errors };
   }
   const res = createOrder(draft, actor, input);
-  const out = res.db;
+  let out = res.db;
+  try {
+    out = runAction(out, actor, "validate", res.id);
+  } catch (e) {
+    if (!(e instanceof WorkflowError)) throw e;
+  }
   const r = out.importRows!.find((x) => x.id === rowId)!;
   Object.assign(r, { status: "processed", errors: [], orderId: res.id });
   audit(out, actor, "Import row re-processed", `${row.fileName} row ${row.rowNo} → ${res.id}`, res.id);

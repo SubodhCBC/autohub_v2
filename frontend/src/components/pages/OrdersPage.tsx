@@ -23,6 +23,7 @@ import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { ownerText } from "@/components/domain/OrderProgress";
 import { blockingExceptions, FILTER_STATUSES, STAGE_INDEX, stageMeta, STATUS, statusOf } from "@/domain/workflow";
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
 import { ordersPageTabs, queueFor, withCheckerIds } from "@/domain/queue";
 import { showsColumn, type OrderColumnId } from "@/domain/orderView";
@@ -319,9 +320,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                     {col("vehicle") && (
                       <TD>
                         <div className="flex items-center gap-3">
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                            <CarFront className="size-4" />
-                          </span>
+                          <VehicleThumb order={o} className="h-9 w-12 shrink-0 rounded-lg" />
                           <div className="min-w-0 whitespace-nowrap">
                             <p className="truncate font-medium text-ink-800">{vehicleName(o)}</p>
                             <p className="truncate font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>

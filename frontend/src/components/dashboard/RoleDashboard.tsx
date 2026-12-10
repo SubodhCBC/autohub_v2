@@ -28,6 +28,7 @@ import { CardTitle } from "./CardTitle";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { FirstRunState } from "@/components/ui/FirstRunState";
 import { CheckerRequestBadge, StatusBadge } from "@/components/domain/badges";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import type { ApprovalKind } from "@/types/domain";
 import { approvalGroups, queueCount, queueFor } from "@/domain/queue";
 import { queueStageRows, StageCard, type StageRow } from "./StageCard";
@@ -224,6 +225,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                           live.has(o.id) && "bg-sky-50/80 shadow-[inset_3px_0_0_var(--color-sky-400)]",
                         )}
                       >
+                        <VehicleThumb order={o} className="h-9 w-12 shrink-0 rounded-lg" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13.5px] font-semibold text-ink-900">{vehicleName(o)}</span>
                           <span className="block truncate text-[12px] text-ink-500">

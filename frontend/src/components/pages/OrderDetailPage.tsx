@@ -26,6 +26,7 @@ import {
   UserRound,
   ChevronDown,
   History,
+  Images,
   Layers,
   Lock,
   ClipboardList,
@@ -74,7 +75,7 @@ import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSe
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
 import { employeeIdOf, requestedOf, updatedOf, userName, vehicleName } from "@/domain/selectors";
 import { Avatar } from "@/components/ui/Avatar";
-import { date, dateTime, money, moneyExact, relative } from "@/lib/format";
+import { date, dateTime, money, moneyExact, plural, relative } from "@/lib/format";
 import { ROLE_LABELS, type Role, type SessionUser } from "@/types/auth";
 import type { Approval, Database, Order, Provenance } from "@/types/domain";
 import { CreatedMeta } from "@/components/domain/CreatedMeta";
@@ -231,6 +232,7 @@ function PriceBreakdownCard({
   breakdown,
   threshold,
   fixedCodes,
+  compact = false,
   onAmount,
   onLabel,
   onRemove,
@@ -241,32 +243,56 @@ function PriceBreakdownCard({
   threshold: number;
   /** Editable mode: items already on the order — amount only; everything else was just added. */
   fixedCodes?: Set<string>;
+  compact?: boolean;
   onAmount?: (index: number, amount: string) => void;
   onLabel?: (index: number, label: string) => void;
   onRemove?: (index: number) => void;
   onAdd?: () => void;
 }) {
   return (
-    <div className="px-5 py-5 sm:px-7 sm:py-6">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h4 className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">Price breakdown</h4>
-        <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11.5px] font-medium text-ink-600 tabular-nums">{items.length} items</span>
-      </div>
-
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
-        <div className="flex items-center justify-between gap-4 border-b border-slate-200 bg-slate-50/80 px-4 py-2 text-[11px] font-semibold tracking-[0.06em] text-ink-400 uppercase sm:px-5">
-          <span>Item</span>
-          <span className={cn("text-right sm:w-40", onAmount && "max-sm:hidden", onRemove && "sm:mr-12")}>Amount</span>
+    <div className={cn(!compact && "p-3.5 sm:p-5")}>
+      <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
+        {/* Card header */}
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 px-3.5 py-2 sm:px-4">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <h4 className="text-[13px] font-semibold tracking-[-0.01em] text-ink-900">Price breakdown</h4>
+            <span className="hidden text-[11px] text-ink-400 sm:inline">· Price list (NZD)</span>
+          </div>
+          <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-600 ring-1 ring-slate-200/80 tabular-nums">
+            {items.length} items
+          </span>
         </div>
+
+        {/* Column strip */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3.5 py-1.5 text-[10px] font-semibold tracking-[0.06em] text-ink-400 uppercase sm:px-4">
+          <span>Item</span>
+          <span className={cn("text-right sm:w-36", onAmount && "max-sm:hidden", onRemove && "sm:mr-9")}>Amount</span>
+        </div>
+
+        {/* Line items */}
         <ul className="divide-y divide-slate-100">
           {items.map((c, i) => {
             const off = c.amount !== "" && isOverride(c.code, Number(c.amount) || 0, threshold);
-            // Just added in this session (not saved yet): its description is typed and it can still be taken out.
             const added = !!onAmount && !!fixedCodes && !fixedCodes.has(c.code);
             return (
-              <li key={c.code} className={cn("flex items-center justify-between gap-3 px-4 py-3 transition-colors sm:gap-4 sm:px-5", onAmount && "max-sm:flex-wrap max-sm:gap-y-2", onAmount && "focus-within:bg-brand-50/30 hover:bg-slate-50/60", added && "bg-brand-50/20")}>
-                <div className={cn("flex min-w-0 flex-1 items-center gap-3", onAmount && "max-sm:basis-full")}>
-                  <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold tabular-nums", added ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-ink-500")}>{i + 1}</span>
+              <li
+                key={c.code}
+                className={cn(
+                  "flex items-center justify-between gap-2.5 px-3.5 transition-colors sm:px-4",
+                  onAmount ? "py-1.5 focus-within:bg-brand-50/30 hover:bg-slate-50/60" : "py-2 hover:bg-slate-50/50",
+                  onAmount && "max-sm:flex-wrap max-sm:gap-y-1.5",
+                  added && "bg-brand-50/20",
+                )}
+              >
+                <div className={cn("flex min-w-0 flex-1 items-center gap-2.5", onAmount && "max-sm:basis-full")}>
+                  <span
+                    className={cn(
+                      "flex size-5 shrink-0 items-center justify-center rounded-md text-[10.5px] font-semibold tabular-nums",
+                      added ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-ink-500",
+                    )}
+                  >
+                    {i + 1}
+                  </span>
                   {added ? (
                     <Input
                       aria-label={`Item ${i + 1} description`}
@@ -275,41 +301,43 @@ function PriceBreakdownCard({
                       placeholder="Item description, e.g. Extra cleaning"
                       onChange={(e) => onLabel?.(i, e.target.value)}
                       invalid={!c.label.trim() && c.amount !== ""}
-                      className="h-10 font-medium"
+                      className="h-8 text-[13px] font-medium"
                     />
                   ) : (
-                    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-medium break-words text-ink-900 sm:flex-nowrap sm:truncate sm:text-[14px]">
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium break-words text-ink-800 sm:flex-nowrap sm:truncate">
                       {c.label}
                       {off && <Badge variant="violet">Off price list</Badge>}
                     </p>
                   )}
                 </div>
-                <div className={cn("shrink-0 sm:w-40", onAmount && "max-sm:ml-10 max-sm:flex-1")}>
+                <div className={cn("shrink-0 sm:w-36", onAmount && "max-sm:ml-7.5 max-sm:flex-1")}>
                   {onAmount ? (
                     <Input
                       aria-label={`${c.label} amount`}
                       inputMode="decimal"
                       value={c.amount}
                       placeholder="0.00"
-                      leftIcon={<span className="text-[13px] font-medium text-ink-400">$</span>}
+                      leftIcon={<span className="text-[12px] font-medium text-ink-400">$</span>}
                       onChange={(e) => onAmount(i, e.target.value.replace(/[^\d.]/g, ""))}
-                      className={cn("h-10 text-right font-medium text-ink-900 tabular-nums", off && "border-violet-300")}
+                      className={cn("h-8 text-right text-[13px] font-medium text-ink-900 tabular-nums", off && "border-violet-300")}
                     />
                   ) : (
-                    <p className="text-right text-[13.5px] font-medium whitespace-nowrap text-ink-900 tabular-nums sm:text-[14px]">{moneyExact(Number(c.amount) || 0)}</p>
+                    <p className="text-right text-[13px] font-semibold whitespace-nowrap text-ink-900 tabular-nums">
+                      {moneyExact(Number(c.amount) || 0)}
+                    </p>
                   )}
                 </div>
                 {onRemove && (
-                  <span className="flex w-7 shrink-0 justify-center sm:w-8">
+                  <span className="flex w-7 shrink-0 justify-center">
                     {added && (
                       <button
                         type="button"
                         aria-label={`Remove ${c.label || `item ${i + 1}`}`}
                         title="Remove — only items you just added, before saving"
                         onClick={() => onRemove(i)}
-                        className="flex size-8 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                        className="flex size-7 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
                       >
-                        <X className="size-4" />
+                        <X className="size-3.5" />
                       </button>
                     )}
                   </span>
@@ -318,35 +346,40 @@ function PriceBreakdownCard({
             );
           })}
         </ul>
+
         {onAdd && (
-          <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
+          <div className="border-t border-slate-100 px-3.5 py-1.5 sm:px-4">
             <button
               type="button"
               onClick={onAdd}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
             >
-              <Plus className="size-4" /> Add item
+              <Plus className="size-3.5" /> Add item
             </button>
           </div>
         )}
 
-        <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-4 sm:px-5">
-          <dl className="ml-auto max-w-sm space-y-2 text-[13px]">
-            <div className="flex items-center justify-between">
+        {/* Balanced compact totals bar */}
+        <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50/80 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+          <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+            <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-500">Subtotal</dt>
-              <dd className="font-medium text-ink-800 tabular-nums">{moneyExact(breakdown.subtotal)}</dd>
+              <dd className="font-semibold text-ink-800 tabular-nums">{moneyExact(breakdown.subtotal)}</dd>
             </div>
-            <div className="flex items-center justify-between">
+            <span className="text-ink-300">·</span>
+            <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-500">GST 15%</dt>
-              <dd className="font-medium text-ink-800 tabular-nums">{moneyExact(breakdown.gst)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between border-t border-dashed border-slate-300 pt-3">
-              <dt className="text-[13px] font-semibold text-ink-900">
-                PO total <span className="font-normal text-ink-400">NZD</span>
-              </dt>
-              <dd className="text-[22px] font-semibold tracking-[-0.025em] text-ink-900 tabular-nums">{moneyExact(breakdown.total)}</dd>
+              <dd className="font-semibold text-ink-800 tabular-nums">{moneyExact(breakdown.gst)}</dd>
             </div>
           </dl>
+          <div className="flex items-baseline justify-between gap-2.5 sm:justify-end">
+            <span className="text-[12px] font-semibold text-ink-700">
+              PO total <span className="font-normal text-ink-400">NZD</span>
+            </span>
+            <span className="text-[17px] font-semibold tracking-[-0.02em] text-ink-900 tabular-nums">
+              {moneyExact(breakdown.total)}
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -861,8 +894,8 @@ function OrderFile({ db, order: o, asCards }: { db: Database; order: Order; asCa
           block(
             "Pricing & PO",
             <ReceiptText />,
-            <div className={cn(asCards ? "plain [&>div]:px-5 [&>div]:py-5 sm:[&>div]:px-6" : "overflow-hidden rounded-xl border border-slate-200 [&>div]:px-4 [&>div]:py-4")}>
-              <PriceBreakdownCard items={po.breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={po.breakdown} threshold={db.settings.overrideThresholdPct} />
+            <div className={asCards ? "plain [&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none" : undefined}>
+              <PriceBreakdownCard compact items={po.breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={po.breakdown} threshold={db.settings.overrideThresholdPct} />
             </div>,
           )}
         {(po || o.invoice) &&
@@ -1588,9 +1621,6 @@ const TAB_OWNER: Record<TabId, Role> = {
   release: "employee",
 };
 
-/** The role's own stage — opened by default when reached (Finance › Payment, Checker › Clearance). */
-const ROLE_FOCUS: Partial<Record<Role, TabId>> = { finance: "payment", checker: "clearance" };
-
 function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser; order: Order }) {
   const st = statusOf(o);
   const isAdmin = user.role === "admin";
@@ -1885,7 +1915,7 @@ function TimelineCard({ db, order: o, stateOf }: { db: Database; order: Order; s
 }
 
 /** One card of the details accordion. `state` overrides the stage's own state (Requests, Order file). */
-type AccSection = { id: OrderSectionId; tab: TabId; state?: SectionState; icon: ReactNode; title: string; meta?: ReactNode; tag?: ReactNode; body: ReactNode };
+type AccSection = { id: OrderSectionId | "images"; tab: TabId; state?: SectionState; stateLabel?: string; icon: ReactNode; title: string; meta?: ReactNode; tag?: ReactNode; body: ReactNode };
 
 const emptyNote = (text: string) => <p className="rounded-xl bg-slate-50/80 px-4 py-3.5 text-[13px] text-ink-400 ring-1 ring-slate-100 ring-inset">{text}</p>;
 
@@ -2040,9 +2070,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         o.charges.length === 0 && !po ? (
           emptyNote("The price breakdown is set in Pricing & PO.")
         ) : (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04)] [&>div]:px-4 [&>div]:py-4 sm:[&>div]:px-5">
-            <PriceBreakdownCard items={breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={breakdown} threshold={db.settings.overrideThresholdPct} />
-          </div>
+          <PriceBreakdownCard compact items={breakdown.lines.map((l) => ({ code: l.code, label: l.label, amount: String(l.amount) }))} breakdown={breakdown} threshold={db.settings.overrideThresholdPct} />
         ),
     },
     payment: {
@@ -2119,16 +2147,45 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
     },
   };
 
-  const sections = policy.sections.flatMap((id) => available[id] ?? []);
+  const baseSections = policy.sections.flatMap((id) => available[id] ?? []);
+  const imageCount = o.vehicle.images?.length ?? 0;
+  const imagesSection: AccSection = {
+    id: "images",
+    tab: "order",
+    state: "done",
+    stateLabel: imageCount > 0 ? undefined : "Missing",
+    icon: <Images />,
+    title: "Vehicle images",
+    tag: (
+      <Badge variant={imageCount > 0 ? "success" : "warning"}>
+        {imageCount > 0 ? plural(imageCount, "photo") : "No photos"}
+      </Badge>
+    ),
+    meta: o.vehicle.vin,
+    body: <VehicleImagesGallery order={o} embedded canUpload={can(user.role, "orders.import")} className="py-0" />,
+  };
+
+  const anchorIdx =
+    user.role === "finance"
+      ? -1
+      : baseSections.findIndex((x) => x.id === "pricing") >= 0
+        ? baseSections.findIndex((x) => x.id === "pricing")
+        : baseSections.findIndex((x) => x.id === "order") >= 0
+          ? baseSections.findIndex((x) => x.id === "order")
+          : baseSections.length - 1;
+
+  const sections: AccSection[] =
+    anchorIdx >= 0
+      ? [...baseSections.slice(0, anchorIdx + 1), imagesSection, ...baseSections.slice(anchorIdx + 1)]
+      : baseSections;
+
   const stateFor = (s: AccSection): SectionState => s.state ?? stateOf(s.tab);
   const openable = sections.filter((s) => stateFor(s) !== "upcoming");
-  const focus = ROLE_FOCUS[user.role];
   /**
-   * Open unless the reader has said otherwise: the current stage, this role's own stage and
-   * anything still pending. Derived on every render, so a stage change made elsewhere opens
-   * the section that now matters without wiping what the reader opened or closed by hand.
+   * Open only the current stage queue by default; keep past, auxiliary (Vehicle images, Order)
+   * and locked upcoming accordions closed until expanded.
    */
-  const defaultOpen = (s: AccSection) => (s.id === "requests" ? stateFor(s) === "current" : s.tab !== "order" && (s.tab === cur || (s.tab === focus && stateFor(s) !== "skipped")));
+  const defaultOpen = (s: AccSection) => s.tab !== "order" && s.id !== "requests" && s.tab === cur;
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const isOpen = (s: AccSection) => toggled[s.id] ?? defaultOpen(s);
   const toggle = (s: AccSection) => setToggled((prev) => ({ ...prev, [s.id]: !isOpen(s) }));
@@ -2148,22 +2205,24 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
           {allOpen ? "Collapse all" : "Expand all"}
         </button>
       </header>
-      {user.role !== "finance" && <VehicleImagesGallery order={o} canUpload={can(user.role, "orders.import")} className="mb-3" />}
       {/* One card per section, collapsible; the current stage is the outlined one. */}
       <ul className="space-y-3">
         {sections.map((s) => {
           const state = stateFor(s);
           const locked = state === "upcoming";
           const open = !locked && isOpen(s);
-          const chip = STATE_CHIP[state];
-          const owner = s.id === "requests" || s.id === "file" ? undefined : TAB_OWNER[s.tab];
+          const chip = s.stateLabel
+            ? { label: s.stateLabel, cls: "bg-amber-50 text-amber-800 ring-amber-200" }
+            : STATE_CHIP[state];
+          const owner = s.id === "requests" || s.id === "file" || s.id === "images" ? undefined : TAB_OWNER[s.tab];
+          const highlightActive = state === "current";
           return (
             <li
               key={s.id}
               className={cn(
                 cardSurface,
                 "overflow-hidden transition-[border-color,box-shadow] hover:translate-y-0",
-                state === "current" && "border-brand-200 shadow-[0_0_0_3px_rgb(229_39_26/0.05)]",
+                highlightActive && "border-brand-200 shadow-[0_0_0_3px_rgb(229_39_26/0.05)]",
                 locked && "bg-slate-50/60 shadow-none",
               )}
             >
@@ -2177,7 +2236,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
                 <span
                   className={cn(
                     "flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset [&_svg]:size-4",
-                    state === "current" ? "bg-brand-600 text-white shadow-brand ring-brand-600" : state === "done" ? "bg-white text-ink-700 ring-slate-200" : "bg-slate-50 text-ink-300 ring-slate-200",
+                    highlightActive ? "bg-brand-600 text-white shadow-brand ring-brand-600" : state === "done" ? "bg-white text-ink-700 ring-slate-200" : "bg-slate-50 text-ink-300 ring-slate-200",
                   )}
                 >
                   {locked ? <Lock /> : s.icon}
@@ -2731,7 +2790,23 @@ function CheckerRequestView({ db, user, order: o, request: a, run }: { db: Datab
             </div>
           </RequestSection>
 
-          <RequestSection n={2} title="Documents" sub="PO, invoices and vehicle export documents" icon={<FileText />}>
+          <RequestSection
+            n={2}
+            title="Vehicle images"
+            sub="Matched chassis photos — click any thumbnail to launch showroom slider"
+            icon={<Images />}
+            aside={
+              <Badge variant={(o.vehicle.images?.length ?? 0) > 0 ? "success" : "warning"}>
+                {(o.vehicle.images?.length ?? 0) > 0 ? `${o.vehicle.images!.length} photos` : "No photos"}
+              </Badge>
+            }
+          >
+            <div className="px-4 py-2 sm:px-5">
+              <VehicleImagesGallery order={o} embedded />
+            </div>
+          </RequestSection>
+
+          <RequestSection n={3} title="Documents" sub="PO, invoices and vehicle export documents" icon={<FileText />}>
             <div className="bg-[#f2f4f7] p-4 sm:p-5">
               <OrderDocumentsPanel db={db} order={o} />
             </div>

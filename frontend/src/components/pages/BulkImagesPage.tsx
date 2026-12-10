@@ -2,8 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { AlertTriangle, ArrowRight, Camera, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FolderSync, ImageOff, Images, Layers } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FolderSync, ImageOff, Images } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
@@ -12,19 +11,17 @@ import { buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { StatusBadge } from "@/components/domain/badges";
-import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { BackLink } from "@/components/layout/BackLink";
 import { TableSearch } from "@/components/layout/PageSection";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import { usePortalRouter } from "@/hooks/usePortal";
 import { can, PermissionError } from "@/domain/permissions";
 import { hasVehicleImages, vehicleName } from "@/domain/selectors";
 import { WorkflowError } from "@/domain/workflow";
 import { runAttachBulkImages } from "@/store/db";
 import { extractZipImages, matchZipImagesToVins, syncPublicVehicleZips, toVehicleImages, type ZipImageEntry, type ZipUnmatchedGroup } from "@/lib/zipImages";
-import { date, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import type { Order } from "@/types/domain";
 import { NoAccess } from "./NoAccess";
 import { downloadCsvFile, ParallelDropZone, TabButton, UploadProblemCard, type UploadProblem } from "./ImportOrdersPage";
@@ -32,7 +29,7 @@ import { downloadCsvFile, ParallelDropZone, TabButton, UploadProblemCard, type U
 type PreviewZipImage = ZipImageEntry & { previewUrl: string };
 type ArchiveSource = "uploaded" | "vehicle_zip";
 type StagedArchive = { name: string; source: ArchiveSource; images: PreviewZipImage[] };
-type ImagesTab = "matched" | "unmatched" | "missing" | "covered";
+type ImagesTab = "matched" | "unmatched" | "missing";
 
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 const COMPACT_TH = "sm:h-9 sm:px-3 sm:py-2 sm:text-[11px] sm:first:pl-4 sm:last:pr-4";
@@ -82,9 +79,6 @@ function downloadUnmatchedZipCsv(groups: ZipUnmatchedGroup[]) {
  */
 export function BulkImagesPage() {
   const { db, user } = useWorkspace();
-  const router = usePortalRouter();
-  const searchParams = useSearchParams();
-  const tabParam = searchParams.get("tab");
   const [archives, setArchives] = useState<StagedArchive[]>([]);
   const archivesRef = useRef<StagedArchive[]>([]);
 
@@ -94,7 +88,7 @@ export function BulkImagesPage() {
   const [libraryTotalCount, setLibraryTotalCount] = useState(0);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [tabPick, setTabPick] = useState<{ param: string | null; tab: ImagesTab } | null>(null);
+  const [tabPick, setTabPick] = useState<ImagesTab | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -124,7 +118,6 @@ export function BulkImagesPage() {
   const orders = useMemo(() => [...(db?.orders ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [db?.orders]);
 
   const missingOrders = useMemo(() => orders.filter((o) => !hasVehicleImages(o)), [orders]);
-  const coveredOrders = useMemo(() => orders.filter((o) => hasVehicleImages(o)), [orders]);
 
   const ordersByVin = useMemo(() => {
     const map = new Map<string, Order[]>();
@@ -219,7 +212,7 @@ export function BulkImagesPage() {
         }
         return Array.from(byName.values());
       });
-      setTabPick({ param: tabParam, tab: "matched" });
+      setTabPick("matched");
       setPage(1);
     } catch {
       setProblem({ fileName: valid[0].name, message: "One of the .zip archives couldn't be read. Ensure all files are valid, unencrypted .zip archives.", missing: [] });
@@ -256,7 +249,7 @@ export function BulkImagesPage() {
         }
         return Array.from(byName.values());
       });
-      setTabPick({ param: tabParam, tab: "matched" });
+      setTabPick("matched");
       setPage(1);
       toast.success("Synced vehicle_zip", `${plural(nextArchives.length, "matching archive")} loaded.`);
     } catch {
@@ -285,13 +278,8 @@ export function BulkImagesPage() {
   }
 
   function selectTab(next: ImagesTab) {
-    const nextParam = next === "missing" || next === "covered" ? next : null;
-    setTabPick({ param: nextParam, tab: next });
+    setTabPick(next);
     setPage(1);
-    const targetHref = nextParam ? `/orders/images?tab=${nextParam}` : "/orders/images";
-    if ((tabParam ?? null) !== nextParam) {
-      router.replace(targetHref, { scroll: false });
-    }
   }
 
   async function commitAttach() {
@@ -324,14 +312,10 @@ export function BulkImagesPage() {
 
   const hasArchives = archives.length > 0;
   const activeTab: ImagesTab = useMemo(() => {
-    if (tabPick && tabPick.param === tabParam) {
-      if ((tabPick.tab === "matched" || tabPick.tab === "unmatched") && !hasArchives) return "missing";
-      return tabPick.tab;
-    }
-    if (tabParam === "missing" || tabParam === "covered") return tabParam;
-    if (hasArchives) return matchedRows.length > 0 ? "matched" : unmatchedGroups.length > 0 ? "unmatched" : "missing";
-    return "missing";
-  }, [tabPick, tabParam, hasArchives, matchedRows.length, unmatchedGroups.length]);
+    if (!hasArchives) return "missing";
+    if (tabPick) return tabPick;
+    return matchedRows.length > 0 ? "matched" : unmatchedGroups.length > 0 ? "unmatched" : "missing";
+  }, [tabPick, hasArchives, matchedRows.length, unmatchedGroups.length]);
 
   const term = search.trim().toLowerCase();
 
@@ -356,13 +340,6 @@ export function BulkImagesPage() {
     );
   }, [missingOrders, term]);
 
-  const filteredCovered = useMemo(() => {
-    if (!term) return coveredOrders;
-    return coveredOrders.filter((o) =>
-      [o.id, o.sourceRef ?? "", o.customer.name, o.vehicle.vin, vehicleName(o), o.stage].some((v) => v.toLowerCase().includes(term)),
-    );
-  }, [coveredOrders, term]);
-
   if (!db || !user) return null;
   if (user.role === "customer" || !can(user.role, "orders.view")) return <NoAccess />;
   const canUpload = can(user.role, "orders.import");
@@ -372,25 +349,19 @@ export function BulkImagesPage() {
       ? filteredMatched.length
       : activeTab === "unmatched"
         ? filteredUnmatched.length
-        : activeTab === "missing"
-          ? filteredMissing.length
-          : filteredCovered.length;
+        : filteredMissing.length;
 
   const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
   const sliceStart = (safePage - 1) * pageSize;
   const sliceEnd = sliceStart + pageSize;
 
   const totalOrders = orders.length;
+  const coveredCount = Math.max(0, totalOrders - missingOrders.length);
   const newlyMatchedMissingCount = missingOrders.filter((o) => matchedOrderIds.has(o.id)).length;
   const remainingMissingCount = Math.max(0, missingOrders.length - newlyMatchedMissingCount);
-  const totalPhotosCount = orders.reduce((sum, o) => sum + (o.vehicle.images?.length ?? 0), 0);
-  const uploadedPhotosCount = orders.reduce((sum, o) => sum + (o.vehicle.images?.filter((i) => !i.url.startsWith("/vehicles/")).length ?? 0), 0);
-  const uploadedOrdersCount = orders.filter((o) => (o.vehicle.images ?? []).some((i) => !i.url.startsWith("/vehicles/"))).length;
-  const sampleSvgOrdersCount = Math.max(0, coveredOrders.length - uploadedOrdersCount);
-  const avgPhotos = coveredOrders.length ? (totalPhotosCount / coveredOrders.length).toFixed(1) : "0";
 
   const pct = (n: number) => (totalOrders ? `${((n / totalOrders) * 100).toFixed(totalOrders >= 100 ? 1 : 0)}%` : "0%");
-  const coveredPct = totalOrders ? (coveredOrders.length / totalOrders) * 100 : 0;
+  const coveredPct = totalOrders ? (coveredCount / totalOrders) * 100 : 0;
   const newlyMatchedPct = totalOrders ? (newlyMatchedMissingCount / totalOrders) * 100 : 0;
   const remainingMissingPct = totalOrders ? (remainingMissingCount / totalOrders) * 100 : 0;
 
@@ -464,141 +435,59 @@ export function BulkImagesPage() {
 
       {problem && <UploadProblemCard problem={problem} onClose={() => setProblem(null)} />}
 
-      {/* Coverage summary, fleet image stats & staged attach CTA */}
-      <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Total orders</span>
-              <Layers className="size-3.5 text-ink-400" />
+      {/* Staged .zip match summary strip — shown after .zip upload or vehicle_zip sync */}
+      {hasArchives && (
+        <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-1.5">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Images</span>
+                <span className="text-[17px] font-semibold text-ink-900 tabular-nums sm:text-[18px]">{allPreviewImages.length.toLocaleString()}</span>
+              </div>
+              <span className="hidden h-5 w-px bg-line sm:block" />
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 shrink-0 rounded-full bg-sage-500" />
+                <span className="text-[12px] text-ink-500">Matched orders</span>
+                <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{matchedRows.length.toLocaleString()}</span>
+                <span className="text-[11px] text-ink-400 tabular-nums">({matchedImagesCount.toLocaleString()} photos)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 shrink-0 rounded-full bg-red-500" />
+                <span className="text-[12px] text-ink-500">Unmatched ZIP</span>
+                <span className="text-[15px] font-semibold text-red-600 tabular-nums">{unmatchedGroups.length.toLocaleString()}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 shrink-0 rounded-full bg-amber-400" />
+                <span className="text-[12px] text-ink-500">Still missing</span>
+                <span className="text-[15px] font-semibold text-amber-700 tabular-nums">{remainingMissingCount.toLocaleString()}</span>
+                <span className="text-[11px] text-ink-400 tabular-nums">({pct(remainingMissingCount)})</span>
+              </div>
             </div>
-            <p className="mt-1 text-[20px] leading-tight font-semibold text-ink-900 tabular-nums">{totalOrders.toLocaleString()}</p>
-            <p className="mt-0.5 truncate text-[11.5px] text-ink-500">
-              {plural(totalPhotosCount, "photo")} stored · avg {avgPhotos}/order
-            </p>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => selectTab("covered")}
-            className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-left transition-colors hover:border-sage-300 hover:bg-sage-50/40"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Orders with images</span>
-              <Images className="size-3.5 text-sage-600" />
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <p className="text-[20px] leading-tight font-semibold text-sage-700 tabular-nums">{coveredOrders.length.toLocaleString()}</p>
-              <span className="text-[12px] font-medium text-ink-400 tabular-nums">({pct(coveredOrders.length)})</span>
-            </div>
-            <p className="mt-0.5 truncate text-[11.5px] text-ink-500">
-              {uploadedOrdersCount.toLocaleString()} uploaded ({uploadedPhotosCount.toLocaleString()} photos) · {sampleSvgOrdersCount.toLocaleString()} sample
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab("missing")}
-            className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-left transition-colors hover:border-amber-300 hover:bg-amber-50/40"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Missing images</span>
-              <ImageOff className={cn("size-3.5", missingOrders.length > 0 ? "text-amber-600" : "text-sage-600")} />
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <p className={cn("text-[20px] leading-tight font-semibold tabular-nums", missingOrders.length > 0 ? "text-amber-700" : "text-sage-700")}>
-                {missingOrders.length.toLocaleString()}
-              </p>
-              <span className="text-[12px] font-medium text-ink-400 tabular-nums">({pct(missingOrders.length)})</span>
-            </div>
-            <p className="mt-0.5 truncate text-[11.5px] text-ink-500">
-              {newlyMatchedMissingCount > 0
-                ? `${newlyMatchedMissingCount.toLocaleString()} matched in staged .zip`
-                : missingOrders.length > 0
-                  ? "Awaiting .zip chassis match"
-                  : "100% order photo coverage"}
-            </p>
-          </button>
-
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">{hasArchives ? "Staged .zip match" : "Uploaded photos"}</span>
-              <Camera className="size-3.5 text-sky-600" />
-            </div>
-            {hasArchives ? (
-              <>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <p className="text-[20px] leading-tight font-semibold text-sky-700 tabular-nums">{matchedRows.length.toLocaleString()}</p>
-                  <span className="text-[12px] font-medium text-ink-500 tabular-nums">orders</span>
-                </div>
-                <p className="mt-0.5 truncate text-[11.5px] text-ink-500">
-                  +{matchedImagesCount.toLocaleString()} photos · {unmatchedGroups.length.toLocaleString()} unmatched
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <p className="text-[20px] leading-tight font-semibold text-ink-900 tabular-nums">{uploadedPhotosCount.toLocaleString()}</p>
-                  <span className="text-[12px] font-medium text-ink-400 tabular-nums">photos</span>
-                </div>
-                <p className="mt-0.5 truncate text-[11.5px] text-ink-500">
-                  Across {plural(uploadedOrdersCount, "order")} ({plural(libraryTotalCount, "zip")} in library)
-                </p>
-              </>
+            {canUpload && matchedRows.length > 0 && (
+              <div className="flex w-full shrink-0 sm:w-auto">
+                <button
+                  type="button"
+                  disabled={committing}
+                  onClick={() => setConfirmOpen(true)}
+                  className={cn(buttonClasses("primary", "sm"), "h-9 w-full justify-center px-3.5 sm:h-8 sm:w-auto", committing && "pointer-events-none opacity-60")}
+                >
+                  <Images className="size-3.5" />
+                  <span>{committing ? "Attaching…" : `Attach ${matchedImagesCount.toLocaleString()} Photos to ${plural(matchedRows.length, "Order")}`}</span>
+                </button>
+              </div>
             )}
           </div>
-        </div>
 
-        <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-500">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-sage-500" />
-              With images ({pct(coveredOrders.length)})
-            </span>
-            {newlyMatchedMissingCount > 0 && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-sky-500" />
-                Newly matched ({newlyMatchedMissingCount.toLocaleString()})
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-amber-400" />
-              Missing ({pct(remainingMissingCount)})
-            </span>
-          </div>
-
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3 lg:shrink-0">
-            {canUpload && hasArchives && matchedRows.length > 0 ? (
-              <button
-                type="button"
-                disabled={committing}
-                onClick={() => setConfirmOpen(true)}
-                className={cn(buttonClasses("primary", "sm"), "h-9 w-full justify-center px-3.5 sm:h-8 sm:w-auto", committing && "pointer-events-none opacity-60")}
-              >
-                <Images className="size-3.5" />
-                <span>{committing ? "Attaching…" : `Attach ${matchedImagesCount.toLocaleString()} Photos to ${plural(matchedRows.length, "Order")}`}</span>
-              </button>
-            ) : missingOrders.length === 0 ? (
-              <Badge variant="success" icon={<CircleCheck />}>
-                All orders have images
-              </Badge>
-            ) : (
-              <Badge variant="warning" icon={<ImageOff />}>
-                {plural(missingOrders.length, "order")} awaiting images
-              </Badge>
-            )}
-          </div>
-        </div>
-
-        {/* Segmented fleet coverage bar */}
-        {totalOrders > 0 && (
-          <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Order image coverage">
-            {coveredPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${coveredPct}%` }} title={`With images: ${coveredOrders.length}`} />}
-            {newlyMatchedPct > 0 && <div className="bg-sky-500 transition-all duration-300" style={{ width: `${newlyMatchedPct}%` }} title={`Newly matched in .zip: ${newlyMatchedMissingCount}`} />}
-            {remainingMissingPct > 0 && <div className="bg-amber-400 transition-all duration-300" style={{ width: `${remainingMissingPct}%` }} title={`Still missing images: ${remainingMissingCount}`} />}
-          </div>
-        )}
-      </section>
+          {totalOrders > 0 && (
+            <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Order image coverage">
+              {coveredPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${coveredPct}%` }} title={`With images: ${coveredCount}`} />}
+              {newlyMatchedPct > 0 && <div className="bg-sky-500 transition-all duration-300" style={{ width: `${newlyMatchedPct}%` }} title={`Newly matched in .zip: ${newlyMatchedMissingCount}`} />}
+              {remainingMissingPct > 0 && <div className="bg-amber-400 transition-all duration-300" style={{ width: `${remainingMissingPct}%` }} title={`Still missing images: ${remainingMissingCount}`} />}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Unified Tabbed Workspace */}
       <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
@@ -631,14 +520,6 @@ export function BulkImagesPage() {
               label="Missing Images"
               count={missingOrders.length}
               tone={missingOrders.length ? "warning" : "success"}
-            />
-            <TabButton
-              active={activeTab === "covered"}
-              onClick={() => selectTab("covered")}
-              icon={<Images className="size-3.5 text-ink-500" />}
-              label="Orders with Images"
-              count={coveredOrders.length}
-              tone="neutral"
             />
           </div>
 
@@ -821,55 +702,6 @@ export function BulkImagesPage() {
                     </TR>
                   );
                 })}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {/* Orders with Images tab */}
-        {activeTab === "covered" && (
-          filteredCovered.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {coveredOrders.length === 0 ? "No orders have vehicle images yet." : "No orders match your search."}
-            </p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Order</TH>
-                  <TH className={COMPACT_TH}>Vehicle</TH>
-                  <TH className={COMPACT_TH}>Customer</TH>
-                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                  <TH className={COMPACT_TH}>Photos</TH>
-                  <TH className={COMPACT_TH}>Updated</TH>
-                  <TH className={COMPACT_TH} align="right" />
-                </tr>
-              </THead>
-              <TBody>
-                {filteredCovered.slice(sliceStart, sliceEnd).map((o) => (
-                  <TR key={o.id}>
-                    <TD className={cn(COMPACT_TD, "font-semibold whitespace-nowrap text-ink-800")}>{o.id}</TD>
-                    <TD className={COMPACT_TD}>
-                      <div className="flex items-center gap-2.5">
-                        <VehicleThumb order={o} className="h-7 w-10 rounded-lg" />
-                        <span className="whitespace-nowrap text-ink-700">{vehicleName(o)}</span>
-                      </div>
-                    </TD>
-                    <TD className={cn(COMPACT_TD, "sm:max-w-[180px] sm:truncate text-ink-700")}>{o.customer.name}</TD>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-700")}>{o.vehicle.vin}</TD>
-                    <TD className={COMPACT_TD}>
-                      <Badge variant="success" icon={<Images />}>
-                        {plural(o.vehicle.images?.length ?? 0, "photo")}
-                      </Badge>
-                    </TD>
-                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-500")}>{date(o.updatedAt)}</TD>
-                    <TD className={COMPACT_TD} align="right">
-                      <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                        Open <ArrowRight className="size-3.5" />
-                      </Link>
-                    </TD>
-                  </TR>
-                ))}
               </TBody>
             </Table>
           )

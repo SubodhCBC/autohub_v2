@@ -68,16 +68,21 @@ export type UploadProblem = { fileName: string; message: string; missing: string
 
 const MAX_DATA_BYTES = 2 * 1024 * 1024;
 
+function formatSheetCell(cell: unknown, localDate = false): string {
+  if (cell === null || cell === undefined) return "";
+  if (cell instanceof Date) {
+    if (localDate) {
+      return `${cell.getFullYear()}-${String(cell.getMonth() + 1).padStart(2, "0")}-${String(cell.getDate()).padStart(2, "0")}`;
+    }
+    return cell.toISOString().slice(0, 10);
+  }
+  return String(cell);
+}
+
 async function parseDataFile(file: File): Promise<string[][]> {
   if (/\.xlsx$/i.test(file.name)) {
     const sheet = await readSheet(file);
-    return sheet.map((row) =>
-      row.map((cell) => {
-        if (cell === null || cell === undefined) return "";
-        if (cell instanceof Date) return cell.toISOString().slice(0, 10);
-        return String(cell);
-      }),
-    );
+    return sheet.map((row) => row.map((cell) => formatSheetCell(cell, false)));
   }
   if (/\.xls$/i.test(file.name)) {
     const XLSX = await import("xlsx");
@@ -85,13 +90,7 @@ async function parseDataFile(file: File): Promise<string[][]> {
     const first = wb.SheetNames[0];
     if (!first) return [];
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[first], { header: 1, defval: "" });
-    return rows.map((row) =>
-      row.map((cell) => {
-        if (cell === null || cell === undefined) return "";
-        if (cell instanceof Date) return cell.toISOString().slice(0, 10);
-        return String(cell);
-      }),
-    );
+    return rows.map((row) => row.map((cell) => formatSheetCell(cell, true)));
   }
   return parseCsv(await file.text());
 }

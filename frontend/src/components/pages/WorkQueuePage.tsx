@@ -7,15 +7,17 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CarFront, CircleCheck, Inbox, ShieldAlert } from "lucide-react";
+import { ArrowRight, CircleCheck, Inbox, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch, EntriesLabel } from "@/components/layout/PageSection";
+import { Badge } from "@/components/ui/Badge";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { NoAccess } from "./NoAccess";
 import { queueFor, queueGroupSort, type QueueGroup } from "@/domain/queue";
 import { STATUS, statusOf } from "@/domain/workflow";
@@ -154,19 +156,22 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
                   <TR key={o.id} interactive highlight={live.has(o.id)} onClick={() => router.push(`/queue/${o.id}`)} className={cn("group", !yours && "opacity-75")}>
                     <TD className="whitespace-nowrap">
                       <p className="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap text-ink-900 group-hover:text-brand-700">{o.id}</p>
-                      {/* Stopped by an exception: still listed, but not work you can take on. */}
-                      {blockedIds.has(o.id) && (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-red-700 ring-1 ring-red-200 ring-inset">
-                          <ShieldAlert className="size-3" />
-                          Blocked
-                        </span>
+                      {(o.source === "import" || blockedIds.has(o.id)) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {o.source === "import" && <Badge variant="neutral">Import</Badge>}
+                          {/* Stopped by an exception: still listed, but not work you can take on. */}
+                          {blockedIds.has(o.id) && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-red-700 ring-1 ring-red-200 ring-inset">
+                              <ShieldAlert className="size-3" />
+                              Blocked
+                            </span>
+                          )}
+                        </div>
                       )}
                     </TD>
                     <TD>
                       <div className="flex items-center gap-3 whitespace-nowrap">
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-ink-500 ring-1 ring-slate-200/80 ring-inset">
-                          <CarFront className="size-4" />
-                        </span>
+                        <VehicleThumb order={o} className="h-9 w-12 shrink-0 rounded-lg" />
                         <div>
                           <p className="font-medium text-ink-800">{vehicleName(o)}</p>
                           <p className="font-mono text-[11px] tracking-tight text-ink-400">{o.vehicle.vin}</p>

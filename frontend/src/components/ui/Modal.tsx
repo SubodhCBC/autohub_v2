@@ -29,6 +29,8 @@ type ModalProps = {
   children?: ReactNode;
   /** No header or footer chrome: the children draw the whole panel (title is used as the dialog's label). */
   bare?: boolean;
+  /** Optional class overrides for the dialog panel container. */
+  panelClassName?: string;
 };
 
 export function Modal({
@@ -42,6 +44,7 @@ export function Modal({
   dismissible = true,
   children,
   bare = false,
+  panelClassName,
 }: ModalProps) {
   const titleId = useId();
   const descId = useId();
@@ -102,6 +105,7 @@ export function Modal({
               "shadow-[0_0_0_1px_rgb(16_24_40/0.06),0_32px_64px_-16px_rgb(11_22_40/0.35)]",
               "rounded-t-3xl sm:rounded-3xl",
               sizes[size],
+              panelClassName,
             )}
             initial={
               reduceMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.97 }

@@ -22,6 +22,7 @@ import { Button, buttonClasses, Select } from "@/components/ui/FormControls";
 import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RoleBadge } from "@/components/domain/badges";
+import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { vehicleName, myOpenExceptions } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age } from "@/lib/format";
@@ -182,10 +183,15 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       </div>
                     </TD>
                     <TD>
-                      <Link href={orderHref(e.orderId)} onClick={(ev) => ev.stopPropagation()} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
-                        {e.orderId}
-                      </Link>
-                      <p className="text-caption">{o ? vehicleName(o) : ""}</p>
+                      <div className="flex items-center gap-2.5">
+                        {o && <VehicleThumb order={o} className="h-8 w-11 shrink-0 rounded-lg" />}
+                        <div className="min-w-0">
+                          <Link href={orderHref(e.orderId)} onClick={(ev) => ev.stopPropagation()} className="font-medium whitespace-nowrap text-ink-800 hover:text-brand-600">
+                            {e.orderId}
+                          </Link>
+                          <p className="text-caption truncate">{o ? vehicleName(o) : ""}</p>
+                        </div>
+                      </div>
                     </TD>
                     <TD>
                       {ctx && <StageChip stage={ctx.stage} />}

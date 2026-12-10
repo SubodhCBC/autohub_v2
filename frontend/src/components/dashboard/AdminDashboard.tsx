@@ -17,6 +17,7 @@ import {
   CircleDollarSign,
   ClipboardList,
   Clock,
+  ImageOff,
   TriangleAlert,
   Truck,
   Wallet,
@@ -30,7 +31,7 @@ import { StatCard } from "./StatCard";
 import { CardTitle } from "./CardTitle";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { useNow } from "@/hooks/useWorkspace";
-import { adminKpis, collections, paymentPosition, vehicleName, weeklyThroughput } from "@/domain/selectors";
+import { adminKpis, collections, hasVehicleImages, paymentPosition, vehicleName, weeklyThroughput } from "@/domain/selectors";
 import { date, greeting, money, moneyCompact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database } from "@/types/domain";
@@ -223,6 +224,7 @@ function OverdueCollections({ db }: { db: Database }) {
 export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }) {
   const k = adminKpis(db);
   const tp = weeklyThroughput(db, 8);
+  const missingImages = db.orders.filter((o) => !hasVehicleImages(o)).length;
 
   const firstName = user.name.split(" ")[0];
   const today = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
@@ -241,6 +243,13 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto max-sm:*:flex-auto">
           <DatasetSwitch />
+          {missingImages > 0 && (
+            <Link href="/orders/images" className={buttonClasses("secondary", "md")}>
+              <ImageOff className="size-4 text-amber-600" />
+              <span>Missing images</span>
+              <span className="rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-800 tabular-nums">{missingImages.toLocaleString()}</span>
+            </Link>
+          )}
           <Link href="/exceptions" className={buttonClasses("primary", "md")}>
             <TriangleAlert /> Review exceptions
           </Link>

@@ -340,9 +340,9 @@ async function poll() {
 
 /** Queue a change for the server; replayed on the latest copy if someone saved first. */
 function push(m: Mutation) {
-  if (sync.mode !== "server") return;
+  if (sync.mode === "local") return;
   sync.queue.push(m);
-  void flush();
+  if (sync.mode === "server") void flush();
 }
 
 async function flush() {

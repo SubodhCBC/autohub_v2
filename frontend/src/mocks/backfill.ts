@@ -11,7 +11,7 @@ import { stampExceptions } from "@/domain/exceptionContext";
 const shift = (iso: string, hours: number) => new Date(Date.parse(iso) + hours * 3_600_000).toISOString();
 const short = (seed: string) => Math.abs([...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)).toString(36).padStart(8, "0").slice(0, 8);
 
-export function backfill(db: Database): boolean {
+export function backfill(db: Database, options: { demoPhotos?: boolean } = {}): boolean {
   let changed = false;
   for (const o of db.orders) {
     // Supporting documents — except ones an open "missing evidence" exception says are missing.
@@ -26,7 +26,7 @@ export function backfill(db: Database): boolean {
       o.evidence = docs;
       changed = true;
     }
-    if (!o.vehicle.images) {
+    if (options.demoPhotos && !o.vehicle.images) {
       o.vehicle.images = [
         { id: `img_${short(o.id + "ext")}`, url: "/vehicles/exterior.svg", label: "Exterior (front 3/4)" },
         { id: `img_${short(o.id + "int")}`, url: "/vehicles/interior.svg", label: "Interior & dashboard" },

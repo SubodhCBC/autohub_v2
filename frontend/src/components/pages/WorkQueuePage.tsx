@@ -1,6 +1,6 @@
 "use client";
 
-import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { BulkImagesButton, CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { can } from "@/domain/permissions";
 import { useRecentlyChanged } from "@/store/live";
 import { useEffect, useMemo, useState } from "react";
@@ -85,6 +85,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
         actions={
           <>
             <DatasetSwitch />
+            <BulkImagesButton />
             <CreateOrderButton />
           </>
         }
@@ -123,6 +124,7 @@ function GroupTable({ db, user, group: g }: { db: Database; user: SessionUser; g
               action={
                 <>
                   <CreateOrderButton />
+                  <BulkImagesButton />
                   <SampleDataButton size="md" />
                 </>
               }

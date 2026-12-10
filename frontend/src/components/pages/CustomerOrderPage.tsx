@@ -1,10 +1,9 @@
-/* eslint-disable @next/next/no-img-element -- vehicle photos may be static SVGs or uploaded data URLs */
 "use client";
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { Banknote, CalendarDays, CarFront, CircleCheck, Clock3, Download, Expand, MapPin, ReceiptText, Ship, Truck } from "lucide-react";
+import { Banknote, CalendarDays, CarFront, CircleCheck, Clock3, Download, MapPin, ReceiptText, Ship, Truck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { cn } from "@/lib/cn";
@@ -14,14 +13,14 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/FormControls";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Modal } from "@/components/ui/Modal";
 import { BillingDocModal } from "@/components/domain/BillingDocs";
+import { VehicleImagesGallery } from "@/components/domain/VehicleImagesGallery";
 import { CUSTOMER_STEPS, customerOrder, customerStage } from "@/domain/customers";
 import { statusOf } from "@/domain/workflow";
 import { vehicleName } from "@/domain/selectors";
 import { date, dateTime, moneyExact } from "@/lib/format";
 import { NoAccess } from "./NoAccess";
-import type { Database, Order, VehicleImage } from "@/types/domain";
+import type { Database, Order } from "@/types/domain";
 
 /**
  * Customer portal › one order. The buyer's own copy of the record: the vehicle, where it is
@@ -61,9 +60,7 @@ export function CustomerOrderPage() {
 
 function CustomerOrderView({ db, order: o }: { db: Database; order: Order }) {
   const [docOpen, setDocOpen] = useState(false);
-  const [previewImg, setPreviewImg] = useState<VehicleImage | null>(null);
   const stage = customerStage(statusOf(o).key);
-  const images = o.vehicle.images ?? [];
   const released = o.stage === "released";
   const inv = o.invoice;
   const paid = o.paymentStatus === "cleared";
@@ -134,25 +131,7 @@ function CustomerOrderView({ db, order: o }: { db: Database; order: Order }) {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel icon={<CarFront />} title="Your vehicle">
-          {images.length > 0 && (
-            <div className="py-3">
-              <div className="grid grid-cols-3 gap-2.5">
-                {images.map((img) => (
-                  <button
-                    key={img.id}
-                    type="button"
-                    onClick={() => setPreviewImg(img)}
-                    className="group relative aspect-[16/10] overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-left transition hover:border-brand-300"
-                  >
-                    <img src={img.url} alt={img.label || vehicleName(o)} className="size-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                    <span className="absolute right-1.5 bottom-1.5 flex size-6 items-center justify-center rounded-md bg-white/90 text-ink-700 opacity-0 shadow-sm ring-1 ring-slate-200/80 transition-opacity group-hover:opacity-100">
-                      <Expand className="size-3.5" />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <VehicleImagesGallery order={o} embedded />
           <Row label="Vehicle" value={vehicleName(o)} />
           <Row label="Chassis no." value={o.vehicle.vin} mono />
           <Row label="Colour" value={o.vehicle.colour} />
@@ -209,14 +188,6 @@ function CustomerOrderView({ db, order: o }: { db: Database; order: Order }) {
       </div>
 
       <BillingDocModal db={db} order={o} kind={docOpen ? "invoice" : null} onClose={() => setDocOpen(false)} />
-
-      <Modal open={!!previewImg} onClose={() => setPreviewImg(null)} title={previewImg?.label || vehicleName(o)} description={`${vehicleName(o)} · ${o.vehicle.vin}`} icon={<CarFront />} size="lg">
-        {previewImg && (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-            <img src={previewImg.url} alt={previewImg.label || vehicleName(o)} className="max-h-[70vh] w-full object-contain" />
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }

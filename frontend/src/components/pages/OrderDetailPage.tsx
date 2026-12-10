@@ -68,6 +68,7 @@ import { can } from "@/domain/permissions";
 import { orderGroupKeys, orderViewPolicy, showsBanner, type OrderSectionId } from "@/domain/orderView";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
+import { VehicleImagesGallery } from "@/components/domain/VehicleImagesGallery";
 import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, pendingApproval, statusOf, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
@@ -1234,6 +1235,8 @@ function OrderView({ db, user, order: o, run, work }: { db: Database; user: Sess
 
             {!checkerView && sel === 0 && (
               <div className="grid grid-cols-1 gap-4 bg-slate-50/50 p-4 sm:p-6 lg:grid-cols-3">
+                {user.role !== "finance" && <VehicleImagesGallery order={o} canUpload={can(user.role, "orders.import")} className="lg:col-span-3" />}
+
                 {/* Buyer · Vehicle · Shipping: the Create order fields, in the same steps and groups. */}
                 <OrderFieldsCards db={db} order={o} />
 
@@ -2145,6 +2148,7 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
           {allOpen ? "Collapse all" : "Expand all"}
         </button>
       </header>
+      {user.role !== "finance" && <VehicleImagesGallery order={o} canUpload={can(user.role, "orders.import")} className="mb-3" />}
       {/* One card per section, collapsible; the current stage is the outlined one. */}
       <ul className="space-y-3">
         {sections.map((s) => {

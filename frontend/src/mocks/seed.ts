@@ -428,7 +428,7 @@ export function createSeed(now = Date.now()): Database {
   approvals.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
 
   const db: Database = { version: DB_VERSION, seededAt: iso(now), settings: { ...DEFAULT_SETTINGS, fileImportDefaulted: true, backfilled: true }, users: [...STAFF, ...CUSTOMER_ACCOUNTS], orders, exceptions, approvals, audit };
-  backfill(db);
+  backfill(db, { demoPhotos: true });
   return db;
 }
 

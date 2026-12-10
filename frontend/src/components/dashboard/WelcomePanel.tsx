@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, BadgeCheck, CarFront, ClipboardList, Inbox, Lock, ReceiptText, ScrollText, ShieldCheck, Truck, UserPlus, Users, Wallet } from "lucide-react";
 import { EASE } from "@/lib/motion";
 import Link from "@/components/layout/PortalLink";
-import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { BulkImagesButton, CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { buttonClasses } from "@/components/ui/FormControls";
 import { cn } from "@/lib/cn";
@@ -45,6 +45,7 @@ function heroFor(role: Role): Hero {
         actions: (
           <>
             <CreateOrderButton size="lg" className={cn(HERO_PRIMARY, "px-6")} />
+            <BulkImagesButton size="lg" className={HERO_SECONDARY} />
             {sample}
           </>
         ),

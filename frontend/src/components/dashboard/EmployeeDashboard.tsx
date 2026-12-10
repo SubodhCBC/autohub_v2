@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { BulkImagesButton, CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { EASE } from "@/lib/motion";
 import { Activity, ArrowRight, BadgeCheck, Check, ClipboardList, Clock, Inbox, PackageCheck, Sparkles, TriangleAlert, Truck } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
@@ -107,6 +107,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto max-sm:*:flex-auto">
           <DatasetSwitch />
+          <BulkImagesButton />
           <CreateOrderButton />
         </div>
       </div>
@@ -138,7 +139,10 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
               title="No orders yet"
               description="Create your first order — it lands here when it needs you."
               actions={
-                <CreateOrderButton />
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <CreateOrderButton />
+                  <BulkImagesButton />
+                </div>
               }
             />
           ) : focus.length === 0 ? (

@@ -13,6 +13,7 @@ import {
   CornerDownLeft,
   FilePlus2,
   FileSpreadsheet,
+  Images,
   LayoutGrid,
   ReceiptText,
   Search,
@@ -91,6 +92,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
     const actions: { id: string; label: string; hint: string; icon: LucideIcon; href: string; permission?: Permission }[] = [
       { id: "qa-new", label: "Create new order", hint: "Manual entry", icon: FilePlus2, href: "/orders/new", permission: "orders.capture" },
       { id: "qa-import", label: "Import CSV orders", hint: "Bulk upload", icon: FileSpreadsheet, href: "/orders/import", permission: "orders.import" },
+      { id: "qa-images", label: "Bulk upload images", hint: "Match chassis .zip photos", icon: Images, href: "/orders/images", permission: "orders.import" },
       { id: "qa-queue", label: "Open my work queue", hint: "Actionable items", icon: ClipboardList, href: "/queue", permission: "queue.view" },
       { id: "qa-approvals", label: "Pending approvals", hint: "Checker sign-off", icon: Sparkles, href: "/approvals?group=pending", permission: "approvals.view" },
       { id: "qa-invoices", label: "Invoices & payments", hint: "Finance ledger", icon: ReceiptText, href: "/invoices", permission: "finance.view" },

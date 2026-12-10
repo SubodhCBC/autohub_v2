@@ -387,3 +387,39 @@ export function clearImportBatch(db: Database, actor: Actor, batchId?: string) {
   }
   return draft;
 }
+
+export interface BulkImageAttachItem {
+  orderId: string;
+  images: VehicleImage[];
+  sourceLabel?: string;
+}
+
+/**
+ * Append matched bulk vehicle photos to existing orders by order ID / VIN.
+ * Preserves any photos already on the order.
+ */
+export function attachBulkImages(db: Database, actor: Actor, matches: BulkImageAttachItem[]) {
+  assertCan(actor.role, "orders.import");
+  const draft = structuredClone(db);
+  const now = new Date().toISOString();
+  let updatedOrders = 0;
+  let totalPhotos = 0;
+
+  for (const item of matches) {
+    if (!item.images.length) continue;
+    const order = draft.orders.find((o) => o.id === item.orderId);
+    if (!order) continue;
+    const existing = order.vehicle.images ?? [];
+    order.vehicle = { ...order.vehicle, images: [...existing, ...item.images] };
+    order.updatedAt = now;
+    updatedOrders += 1;
+    totalPhotos += item.images.length;
+    const via = item.sourceLabel ? ` · ${item.sourceLabel}` : "";
+    audit(draft, actor, "Vehicle images attached", `${plural(item.images.length, "photo")} attached to ${order.vehicle.vin}${via}`, order.id);
+  }
+
+  if (updatedOrders > 0) {
+    audit(draft, actor, "Bulk vehicle images", `${plural(totalPhotos, "photo")} matched across ${plural(updatedOrders, "order")}`);
+  }
+  return { db: draft, updatedOrders, totalPhotos };
+}

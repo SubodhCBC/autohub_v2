@@ -1,6 +1,6 @@
 "use client";
 
-import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { BulkImagesButton, CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
@@ -146,6 +146,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
             <Button variant="secondary" leftIcon={<Download />} onClick={exportCsv}>
               Export CSV
             </Button>
+            <BulkImagesButton />
             <CreateOrderButton />
           </>
         }
@@ -264,7 +265,10 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
             action={
               <>
                 {user.role === "employee" ? (
-                  <CreateOrderButton />
+                  <>
+                    <CreateOrderButton />
+                    <BulkImagesButton />
+                  </>
                 ) : user.role === "admin" ? (
                   <Link href="/users" className={buttonClasses("primary", "md")}>
                     <UserPlus /> Invite your team

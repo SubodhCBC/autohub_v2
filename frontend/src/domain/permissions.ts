@@ -105,6 +105,7 @@ const ROUTES: { path: string; permission: Permission }[] = [
   { path: "/queue", permission: "queue.view" },
   { path: "/orders", permission: "orders.view" },
   { path: "/orders/new", permission: "orders.capture" },
+  { path: "/orders/images", permission: "orders.view" },
   { path: "/orders/import", permission: "orders.import" },
   { path: "/orders/*/edit", permission: "orders.edit" },
   { path: "/exceptions", permission: "exceptions.view" },

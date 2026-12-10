@@ -3,6 +3,8 @@ import {
   CarFront,
   ClipboardList,
   FileClock,
+  ImageOff,
+  Images,
   LayoutDashboard,
   ReceiptText,
   ScrollText,
@@ -15,7 +17,7 @@ import { stripPortal } from "@/lib/portal";
 import { canOpen } from "@/domain/permissions";
 
 /** Live counts shown as sidebar badges, computed from the shared database. */
-export type BadgeKey = "exceptions" | "approvals" | "queue";
+export type BadgeKey = "exceptions" | "approvals" | "queue" | "missing_images" | "covered_images";
 
 export type NavItem = {
   label: string;
@@ -73,6 +75,8 @@ export const NAVIGATION: NavSection[] = [
     title: "Governance",
     items: [
       { label: "Audit trail", href: "/audit", icon: ScrollText, roles: ALL },
+      { label: "Missing Images", href: "/orders/images?tab=missing", icon: ImageOff, roles: ALL, badge: "missing_images" },
+      { label: "Orders with Images", href: "/orders/images?tab=covered", icon: Images, roles: ALL, badge: "covered_images" },
     ],
   },
   {
@@ -95,10 +99,14 @@ export function navigationFor(role?: Role): NavSection[] {
  * where one path is named differently per role (/orders is "Approved vehicles" for the Checker).
  */
 export function titleFor(fullPath: string, role?: Role) {
-  const pathname = stripPortal(fullPath);
+  const pathname = stripPortal(fullPath).split("?")[0];
+  if (pathname === "/orders/images" || pathname.startsWith("/orders/images/")) return "Bulk upload images";
   const sections = role ? navigationFor(role) : NAVIGATION;
   for (const s of sections) {
-    for (const i of s.items) if (pathname === i.href || pathname.startsWith(`${i.href}/`)) return i.label;
+    for (const i of s.items) {
+      const base = i.href.split("?")[0];
+      if (pathname === base || pathname.startsWith(`${base}/`)) return i.label;
+    }
   }
   return "Autohub";
 }

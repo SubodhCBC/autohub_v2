@@ -3,12 +3,13 @@
 import { cardInteractive, cardSurface } from "@/lib/surfaces";
 import { useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, FilePlus2, FileSpreadsheet, PencilLine, Plus } from "lucide-react";
+import { ArrowRight, FilePlus2, FileSpreadsheet, Images, PencilLine, Plus } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { Modal } from "@/components/ui/Modal";
 import { buttonClasses, type ButtonSize, type ButtonVariant } from "@/components/ui/FormControls";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { can } from "@/domain/permissions";
+import { hasVehicleImages } from "@/domain/selectors";
 import { cn } from "@/lib/cn";
 
 /**
@@ -89,5 +90,23 @@ function ChoiceCard({ index, href, onPick, icon, title, subtitle, note }: { inde
         </span>
       </Link>
     </motion.div>
+  );
+}
+
+/** Standalone Bulk upload images button linking to /orders/images with a badge for orders missing photos. */
+export function BulkImagesButton({ variant = "secondary", size = "md", className }: { variant?: ButtonVariant; size?: ButtonSize; className?: string }) {
+  const { db, user } = useWorkspace();
+  if (!user || !can(user.role, "orders.import")) return null;
+  const missing = (db?.orders ?? []).filter((o) => !hasVehicleImages(o)).length;
+  return (
+    <Link href="/orders/images" className={buttonClasses(variant, size, className)}>
+      <Images />
+      <span>Bulk upload images</span>
+      {missing > 0 && (
+        <span className="ml-0.5 rounded-full bg-amber-100 px-1.5 py-px text-[10.5px] font-semibold text-amber-800 tabular-nums">
+          {missing.toLocaleString()}
+        </span>
+      )}
+    </Link>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { CreateOrderButton } from "@/components/domain/CreateOrderChooser";
+import { BulkImagesButton, CreateOrderButton } from "@/components/domain/CreateOrderChooser";
 import { EASE } from "@/lib/motion";
 import { actionLabel } from "@/domain/workflow";
 import Link from "@/components/layout/PortalLink";
@@ -162,6 +162,7 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
           <Link href={queueHref} className={buttonClasses("secondary", "md")}>
             <Inbox /> {user.role === "checker" ? "Approvals" : "My work queue"}
           </Link>
+          <BulkImagesButton />
           <CreateOrderButton />
         </div>
       </div>
@@ -188,7 +189,10 @@ export function RoleDashboard({ user, db }: { user: SessionUser; db: Database })
                 title="No orders yet"
                 description="Create your first order — it lands here when it needs you."
                 actions={
-                  <CreateOrderButton />
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <CreateOrderButton />
+                    <BulkImagesButton />
+                  </div>
                 }
               />
             </div>

@@ -24,6 +24,8 @@ export const vehiclePhoto = (o: Order) => {
   const images = o.vehicle.images ?? [];
   return images.find((i) => /exterior \(front/i.test(i.label ?? "")) ?? images.find((i) => /exterior/i.test(i.label ?? "")) ?? images[0];
 };
+
+export const hasVehicleImages = (o: Order) => (o.vehicle.images?.length ?? 0) > 0;
 /** "Mark Davidson (Mark Davidson)" → "Mark Davidson" (older records repeated the name). */
 const customerName = (s: string) => s.replace(/^(.+) \((\1)\)$/, "$1");
 export const userName = (db: Database, id: string) =>

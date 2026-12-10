@@ -3,10 +3,12 @@
 import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
-import { ArrowRight, CalendarClock, CarFront, CircleCheck, ListChecks, Route, UserRound, Users, Lock, Paperclip, ShieldAlert, ShieldCheck, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowRight, CalendarClock, CarFront, CircleCheck, ListChecks, Route, UserRound, Users, Lock, Paperclip, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { exceptionContext } from "@/domain/exceptionContext";
 import { RelatedFields, StageChip } from "@/components/domain/ExceptionContext";
-import { can } from "@/domain/permissions";
+import { can, PermissionError } from "@/domain/permissions";
+import { removeException } from "@/store/db";
+import { toast } from "@/components/ui/Toast";
 import { FilePickButton } from "@/components/domain/FilePickButton";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
@@ -21,7 +23,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, RoleBadge, StatusBadge } from "@/components/domain/badges";
 import { queueFor, queueStageLabel } from "@/domain/queue";
-import { actionLabel } from "@/domain/workflow";
+import { actionLabel, WorkflowError } from "@/domain/workflow";
 import { employeeIdOf, userName, vehicleName } from "@/domain/selectors";
 import { dateTime, moneyExact, relative } from "@/lib/format";
 import { ROLE_LABELS } from "@/types/auth";
@@ -43,6 +45,7 @@ export function ResolveExceptionPage() {
   const router = usePortalRouter();
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [files, setFiles] = useState<PaymentAttachment[]>([]);
   const [done, setDone] = useState<{ note: string; at: string; files: number } | null>(null);
   if (!db || !user) return null;
@@ -68,6 +71,7 @@ export function ResolveExceptionPage() {
   const o = db.orders.find((x) => x.id === e.orderId);
   const orderHref = user.role === "checker" ? `/approvals/${e.orderId}` : `/orders/${e.orderId}`;
   const canResolve = e.status === "open" && user.role === e.ownerRole;
+  const canDelete = can(user.role, "exceptions.delete");
   const raiser = e.raisedBy;
   const raiserRole = raiser ? db.users.find((u) => u.id === raiser)?.role : undefined;
   const others = db.exceptions.filter((x) => x.orderId === e.orderId && x.id !== e.id);
@@ -356,6 +360,18 @@ export function ResolveExceptionPage() {
                 </p>
               </div>
             )}
+            {canDelete && (
+              <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3.5">
+                <Button
+                  variant="secondary"
+                  leftIcon={<Trash2 />}
+                  onClick={() => setDeleting(true)}
+                  className="w-full justify-center text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                >
+                  Delete exception
+                </Button>
+              </div>
+            )}
           </section>
         </aside>
       </div>
@@ -406,6 +422,31 @@ export function ResolveExceptionPage() {
             </Button>
           </>
         }
+      />
+      {/* Confirm exception deletion (Admin) */}
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onYes={() => {
+          try {
+            removeException({ id: user.id, role: user.role }, e.id);
+            toast.success("Exception deleted", e.orderId);
+            setDeleting(false);
+            router.push("/exceptions");
+          } catch (err) {
+            toast.error("Couldn't delete exception", err instanceof WorkflowError || err instanceof PermissionError ? err.message : "Please try again.");
+          }
+        }}
+        icon={<Trash2 />}
+        tone="danger"
+        title="Delete this exception?"
+        body={e.blocking ? "Removing this blocking exception will lift the hold it had on the order." : "This permanently removes the exception record."}
+        facts={[
+          { label: "Exception", value: e.reason },
+          { label: "Order", value: o ? `${o.id} · ${vehicleName(o)}` : e.orderId },
+          { label: "Severity", value: e.blocking ? "Blocking" : "Non-blocking" },
+        ]}
+        yesLabel="Delete exception"
       />
     </div>
   );

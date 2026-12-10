@@ -1,15 +1,18 @@
 "use client";
 
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
+import { toast } from "@/components/ui/Toast";
 import { NoAccess } from "./NoAccess";
-import { can } from "@/domain/permissions";
-import { ACTIONS, statusOf } from "@/domain/workflow";
+import { can, PermissionError } from "@/domain/permissions";
+import { ACTIONS, statusOf, WorkflowError } from "@/domain/workflow";
+import { removeBillingEntry } from "@/store/db";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { cn } from "@/lib/cn";
-import { ArrowRight, CircleCheck, CircleDollarSign, Download, ReceiptText } from "lucide-react";
+import { ArrowRight, CircleCheck, CircleDollarSign, Download, ReceiptText, Trash2 } from "lucide-react";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
 import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
@@ -48,6 +51,8 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
 
   // Payment steps are workflow actions — the same table the order page uses.
   const isFinance = ACTIONS.record_payment.roles.includes(user.role);
+  const canDelete = can(user.role, "finance.delete");
+  const [deleting, setDeleting] = useState<Order | null>(null);
   // The same groups as Finance's work queue (domain/queue): Generate invoice · Awaiting payment
   // (on-hold POs included, as in the queue, sidebar and dashboards), then cleared. Recording a
   // payment clears it, so there is no "paid but not cleared" group in between.
@@ -143,7 +148,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                 <TH>Status</TH>
                 <PeopleHeads />
                 <TH>Updated at</TH>
-                <TH align="right">{isFinance ? "Action" : ""}</TH>
+                <TH align="right">{isFinance || canDelete ? "Action" : ""}</TH>
               </tr>
             </THead>
             <TBody>
@@ -175,7 +180,7 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                   <TD><StatusBadge order={o} /></TD>
                   <PeopleCells db={db} created={createdOf(o)} />
                   <TimeCell at={o.updatedAt} />
-                  <TD align="right">
+                  <TD align="right" onClick={(e) => e.stopPropagation()}>
                     {isFinance && o.stage === "awaiting_payment" && statusOf(o).key === "invoice_pending" && o.paymentStatus !== "held" ? (
                       <Link href={`/queue/${o.id}/invoice`} className={buttonClasses("primary", "sm")}>
                         {ACTIONS.generate_invoice.label} <ArrowRight />
@@ -187,10 +192,24 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
                         </Button>
                       </div>
                     ) : (
-                      // Admin (read-only oversight): the PO / invoice's own details page.
-                      <Link href={`/invoices/${o.id}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
-                        View <ArrowRight className="size-3.5" />
-                      </Link>
+                      // Admin oversight: view details or remove invoice/PO entry.
+                      <div className="flex items-center justify-end gap-2">
+                        <Link href={`/invoices/${o.id}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
+                          View <ArrowRight className="size-3.5" />
+                        </Link>
+                        {canDelete && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            leftIcon={<Trash2 />}
+                            aria-label={`Delete ${o.invoice ? `invoice ${o.invoice.invoiceNo ?? o.id}` : `PO ${o.billing?.po?.number ?? o.id}`}`}
+                            onClick={() => setDeleting(o)}
+                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </TD>
                 </TR>
@@ -210,6 +229,37 @@ function FinanceView({ db, user, run }: { db: Database; user: SessionUser; run: 
           onRecorded={() => {
             setPayingId(null);
           }}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onYes={() => {
+            try {
+              const res = removeBillingEntry({ id: user.id, role: user.role }, deleting.id);
+              toast.success(res.kind === "invoice" ? "Invoice deleted" : "Purchase order deleted", res.ref);
+              setDeleting(null);
+            } catch (e) {
+              toast.error("Couldn't delete entry", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+            }
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={deleting.invoice ? `Delete invoice ${deleting.invoice.invoiceNo ?? deleting.billing?.po?.number ?? deleting.id}?` : `Delete purchase order ${deleting.billing?.po?.number ?? deleting.id}?`}
+          body={
+            deleting.invoice
+              ? "This permanently removes the invoice and any recorded payments, returning the PO to un-invoiced status."
+              : "This removes the purchase order from Invoices & payments and returns the order to Pricing & PO."
+          }
+          facts={[
+            { label: deleting.invoice ? "Invoice" : "PO", value: deleting.invoice?.invoiceNo ?? deleting.billing?.po?.number ?? "—", mono: true },
+            { label: "Order", value: `${deleting.id} · ${vehicleName(deleting)}` },
+            { label: "Customer", value: deleting.customer.name },
+            { label: "Total", value: moneyExact(total(deleting)) },
+          ]}
+          yesLabel={deleting.invoice ? "Delete invoice" : "Delete PO"}
         />
       )}
 

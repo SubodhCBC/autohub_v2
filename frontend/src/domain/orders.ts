@@ -4,9 +4,10 @@
  */
 import type { Role } from "@/types/auth";
 import type { Customer, Database, FieldChange, Order, OrderException, Provenance } from "@/types/domain";
-import { ACTIONS, applyChanges, audit, canRun, describeChanges, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
+import { ACTIONS, applyChanges, audit, canRun, claimPendingImages, describeChanges, isStatusAction, notify, pendingApproval, statusGate, statusOf, STATUS_STEPS, WorkflowError, type ActionId, type Actor } from "./workflow";
 import { assertCan } from "./permissions";
 import { columnOf, CORE_KEYS, CREATE_FIELDS, normDate, ORDER_FIELDS, type CsvColumn, type OrderFieldSection } from "./orderFields";
+import { plural } from "@/lib/format";
 import { ensureCustomerAccount, type CustomerAccountCreated } from "./customers";
 
 /* ------------------------------------------------------------- Phases */
@@ -99,6 +100,10 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
   // Filled by the system when not given (Create order doesn't ask for them): Ref. no. and AH ref. no. = the order ID, Order date = today.
   const record = { ...input.record, "AH REF.NO.": input.record?.["AH REF.NO."] || id, "ORDER DATE": input.record?.["ORDER DATE"] || now.slice(0, 10) };
 
+  const normalizedVin = input.vehicle.vin.trim().toUpperCase();
+  const claimedImages = claimPendingImages(draft, normalizedVin);
+  const combinedImages = [...(input.vehicle.images ?? []), ...claimedImages];
+
   const order: Order = {
     id,
     createdAt: now,
@@ -107,7 +112,11 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     ownerId: actor.id,
     stage: "draft",
     customer: input.customer,
-    vehicle: { ...input.vehicle, vin: input.vehicle.vin.trim().toUpperCase() },
+    vehicle: {
+      ...input.vehicle,
+      vin: normalizedVin,
+      ...(combinedImages.length ? { images: combinedImages } : {}),
+    },
     voyage: input.voyage,
     charges: [],
     paymentStatus: "not_invoiced",
@@ -131,6 +140,9 @@ export function createOrder(db: Database, actor: Actor, input: NewOrderInput): {
     `${order.vehicle.year} ${order.vehicle.make} ${order.vehicle.model} for ${order.customer.name}${input.sourceRef?.trim() ? ` · ref ${input.sourceRef.trim()}` : ""}`,
     id,
   );
+  if (claimedImages.length > 0) {
+    audit(draft, "system", "Vehicle images auto-attached", `${plural(claimedImages.length, "queued photo")} matched by chassis ${normalizedVin}`, id);
+  }
 
   if (input.highRisk) {
     const note = input.highRiskNote?.trim() || undefined;

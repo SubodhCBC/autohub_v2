@@ -390,11 +390,22 @@ export type Database = {
   /** CSV intake batches and the rows that failed validation. */
   imports?: ImportBatch[];
   importRows?: ImportRow[];
+  /** Vehicle photos uploaded before their matching order arrives (auto-attached on create/import). */
+  pendingImages?: PendingVehicleImages[];
   /**
    * The other dataset, parked while this one is in use (see store/db loadDataset),
    * so switching between "with data" and "without data" never loses work.
    */
   parked?: Database;
+};
+
+export type PendingVehicleImages = {
+  /** Normalized Chassis / VIN (or archive key) used for auto-matching. */
+  vin: string;
+  images: VehicleImage[];
+  archiveName?: string;
+  uploadedAt: ISODate;
+  uploadedBy: ID;
 };
 
 export type ImportBatch = { id: ID; fileName: string; at: ISODate; by: ID; total: number; created: number; failed: number; orderIds?: ID[] };

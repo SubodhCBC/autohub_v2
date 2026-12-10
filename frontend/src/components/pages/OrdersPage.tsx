@@ -7,7 +7,7 @@ import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
 import { usePortalRouter } from "@/hooks/usePortal";
 import { motion } from "framer-motion";
-import { BadgeCheck, CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Truck, UserPlus, X } from "lucide-react";
+import { BadgeCheck, CarFront, CircleDollarSign, ClipboardList, Clock3, Download, FileWarning, Hourglass, Trash2, Truck, UserPlus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { EntriesLabel, PageIntro, TableCard, TableSearch } from "@/components/layout/PageSection";
@@ -17,11 +17,15 @@ import { Pagination } from "@/components/ui/Pagination";
 import { liveRowHighlight, Table, TBody, TD, TH, THead } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/FormControls";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
+import { toast } from "@/components/ui/Toast";
 import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwitch";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PaymentBadge, StatusBadge } from "@/components/domain/badges";
 import { ownerText } from "@/components/domain/OrderProgress";
-import { blockingExceptions, FILTER_STATUSES, STAGE_INDEX, stageMeta, STATUS, statusOf } from "@/domain/workflow";
+import { can, PermissionError } from "@/domain/permissions";
+import { removeOrder } from "@/store/db";
+import { blockingExceptions, FILTER_STATUSES, STAGE_INDEX, stageMeta, STATUS, statusOf, WorkflowError } from "@/domain/workflow";
 import { createdOf, isActive, isProcurementOrder, unpaidValue, vehicleName, releasedAt } from "@/domain/selectors";
 import { VehicleThumb } from "@/components/domain/VehicleThumb";
 import { PeopleCells, PeopleHeads } from "@/components/domain/PeopleCells";
@@ -55,6 +59,8 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
 
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState(params.get("q") ?? "");
+  const [deleting, setDeleting] = useState<Order | null>(null);
+  const canDelete = can(user.role, "orders.delete");
 
   // Employee and Finance: the orders in their work-queue groups plus finished ones, filtered by
   // those groups (see ordersPageTabs). Other roles: procurement orders only. Admin: the full register.
@@ -125,22 +131,21 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
     ]);
   }
 
+  function confirmDelete() {
+    if (!deleting) return;
+    try {
+      removeOrder({ id: user.id, role: user.role }, deleting.id);
+      toast.success("Order deleted", `${deleting.id} · ${vehicleName(deleting)}`);
+      setDeleting(null);
+    } catch (e) {
+      toast.error("Couldn't delete order", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+    }
+  }
+
   return (
     <>
       <PageIntro
-        title={
-          checkerView ? (
-            "Approved vehicles"
-          ) : user.role === "admin" ? (
-            // Admin oversees orders: it can open and read every order, but takes no action on them.
-            <span className="inline-flex items-center gap-3">
-              Orders
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 align-middle font-sans text-[12px] font-semibold tracking-normal text-ink-600 ring-1 ring-slate-200 ring-inset">View only</span>
-            </span>
-          ) : (
-            "Orders"
-          )
-        }
+        title={checkerView ? "Approved vehicles" : "Orders"}
         actions={
           <>
             <DatasetSwitch />
@@ -293,6 +298,7 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                 {col("stage") && <TH>Stage</TH>}
                 {col("payment") && <TH>Payment</TH>}
                 {col("people") && <PeopleHeads />}
+                {canDelete && <TH align="right">Action</TH>}
               </tr>
             </THead>
             <TBody>
@@ -377,6 +383,20 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
                       </TD>
                     )}
                     {col("people") && <PeopleCells db={db} created={createdOf(o)} />}
+                    {canDelete && (
+                      <TD align="right" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leftIcon={<Trash2 />}
+                          aria-label={`Delete order ${o.id}`}
+                          onClick={() => setDeleting(o)}
+                          className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                        >
+                          Delete
+                        </Button>
+                      </TD>
+                    )}
                   </motion.tr>
                 );
               })}
@@ -384,6 +404,25 @@ function OrdersView({ db, user }: { db: Database; user: SessionUser }) {
           </Table>
         )}
       </TableCard>
+
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onYes={confirmDelete}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete order ${deleting.id}?`}
+          body="This permanently removes the order and its linked exceptions, approvals, billing records and notifications."
+          facts={[
+            { label: "Order", value: deleting.id, mono: true },
+            { label: "Customer", value: deleting.customer.name },
+            { label: "Vehicle", value: `${vehicleName(deleting)} · ${deleting.vehicle.vin}` },
+            { label: "Stage", value: statusOf(deleting).label },
+          ]}
+          yesLabel="Delete order"
+        />
+      )}
     </>
   );
 }

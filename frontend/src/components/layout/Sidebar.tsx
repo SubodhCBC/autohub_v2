@@ -15,7 +15,7 @@ import { Logo } from "./Logo";
 import { useSidebar } from "./SidebarContext";
 import { UserMenu } from "./UserMenu";
 import { approvalGroupOf, checkerApprovalGroups, queueCount, queueFor, withCheckerIds, type ApprovalGroupId } from "@/domain/queue";
-import { hasVehicleImages, myOpenExceptions } from "@/domain/selectors";
+import { exceptionsBadgeCount, hasVehicleImages } from "@/domain/selectors";
 import { ROLE_LABELS, type Role } from "@/types/auth";
 
 /**
@@ -42,8 +42,8 @@ function badgeCount(db: Database | null, key: BadgeKey | undefined, role?: Role)
   if (!db || !key) return 0;
   switch (key) {
     case "exceptions":
-      // Same list as the Exceptions page's first tab.
-      return role ? myOpenExceptions(db, role).length : 0;
+      // Same list as the Exceptions page (including open bulk-import rows for Employee & Admin).
+      return role ? exceptionsBadgeCount(db, role) : 0;
     case "approvals":
       // Orders with the Checker — the same number as Pending approvals and Employee › Awaiting Checker.
       return withCheckerIds(db).size;
@@ -367,7 +367,8 @@ function NavLink({
   onNavigate?: () => void;
 }) {
   const pathname = stripPortal(usePathname());
-  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+  const isImagesSubroute = pathname === "/orders/images" || pathname.startsWith("/orders/images/");
+  const active = (pathname === item.href || pathname.startsWith(`${item.href}/`)) && !(item.href === "/orders" && isImagesSubroute);
   const Icon = item.icon;
 
   return (

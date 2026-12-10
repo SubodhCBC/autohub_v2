@@ -179,6 +179,13 @@ export function myOpenExceptions(db: Database, role: Role) {
   );
 }
 
+/** Exceptions badge count (open exceptions + open failed bulk-import rows for Employee & Admin). */
+export function exceptionsBadgeCount(db: Database, role: Role) {
+  const openEx = myOpenExceptions(db, role).length;
+  const openRows = role === "employee" || role === "admin" ? (db.importRows ?? []).filter((r) => r.status === "open").length : 0;
+  return openEx + openRows;
+}
+
 /**
  * Employee › Exceptions: exceptions someone raised by hand with a reason (an employee, Finance or the
  * Checker) for the Employee team, plus the Create order chassis checks the system raises (format,

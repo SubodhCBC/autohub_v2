@@ -60,6 +60,7 @@ function AuditView({ db, role }: { db: Database; role: Role }) {
   const [period, setPeriod] = useState<Period>("7d");
   const [q, setQ] = useState("");
   const now = useNow();
+  const orderIds = useMemo(() => new Set(db.orders.map((o) => o.id)), [db.orders]);
   // Events in the chosen period (role counts in the dropdown follow it too).
   const inPeriod = useMemo(() => {
     const days = PERIODS.find((p) => p.value === period)!.days;
@@ -188,9 +189,15 @@ function AuditView({ db, role }: { db: Database; role: Role }) {
                   </TD>
                   <TD>
                     {e.orderId ? (
-                      <Link href={`/orders/${e.orderId}`} className="font-medium text-ink-800 hover:text-brand-600">
-                        {e.orderId}
-                      </Link>
+                      orderIds.has(e.orderId) ? (
+                        <Link href={`/orders/${e.orderId}`} className="font-medium text-ink-800 hover:text-brand-600">
+                          {e.orderId}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-[12px] text-ink-400" title="Order deleted">
+                          {e.orderId} · deleted
+                        </span>
+                      )
                     ) : (
                       <span className="text-caption">Workspace</span>
                     )}

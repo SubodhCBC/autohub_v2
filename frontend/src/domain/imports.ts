@@ -10,13 +10,72 @@
  * Malware scanning and transport security sit in the MVP's intake service; the
  * prototype covers format, validation, provenance and operator identity.
  */
-import type { Customer, Database, ImportBatch, ImportRow, VehicleImage } from "@/types/domain";
+import type { Role } from "@/types/auth";
+import type { Customer, Database, ImportBatch, ImportRow, PendingVehicleImages, VehicleImage } from "@/types/domain";
 import { createOrder, findDuplicate, isValidChassis, type NewOrderInput } from "./orders";
 import { assertCan } from "./permissions";
 import { plural } from "@/lib/format";
-import { audit, runAction, WorkflowError, type Actor } from "./workflow";
+import { audit, catalogueCharges, claimPendingImages, runAction, statusOf, WorkflowError, type Actor } from "./workflow";
 
 import { columnOf, CORE_KEYS, CSV_ORDER, CURRENCIES, normDate, ORDER_FIELDS, valueNzdOf, type CsvColumn } from "./orderFields";
+
+export type ImportTargetStage = "pricing" | "invoice_pending" | "awaiting_payment" | "under_clearance" | "cleared" | "released";
+
+const STAGE_SYNONYMS: Record<string, ImportTargetStage> = {
+  "": "pricing",
+  draft: "pricing",
+  pricing: "pricing",
+  price_po: "pricing",
+  price_and_po: "pricing",
+  po: "invoice_pending",
+  invoice_pending: "invoice_pending",
+  generate_invoice: "invoice_pending",
+  invoice: "awaiting_payment",
+  awaiting_payment: "awaiting_payment",
+  finance: "awaiting_payment",
+  clearance: "under_clearance",
+  under_clearance: "under_clearance",
+  release_clearance: "under_clearance",
+  awaiting_checker: "under_clearance",
+  checker: "under_clearance",
+  cleared: "cleared",
+  ready_for_release: "cleared",
+  ready: "cleared",
+  released: "released",
+};
+
+/** Parse an optional QUEUE / STAGE cell from a CSV upload into a canonical workflow destination. */
+export function parseQueueStage(raw?: string): ImportTargetStage | null {
+  const k = (raw ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return k in STAGE_SYNONYMS ? STAGE_SYNONYMS[k] : null;
+}
+
+/** Destination queue badge label, owning role and tone for one CSV row. */
+export function resolveRowTargetQueue(data: Record<string, string>): {
+  targetStage: ImportTargetStage;
+  label: string;
+  ownerRole: Role;
+  tone: "success" | "info" | "warning" | "violet";
+} {
+  const parsed = parseQueueStage(data.queue_stage) ?? "pricing";
+  switch (parsed) {
+    case "invoice_pending":
+      return { targetStage: "invoice_pending", label: "Generate invoice", ownerRole: "finance", tone: "info" };
+    case "awaiting_payment":
+      return { targetStage: "awaiting_payment", label: "Awaiting payment", ownerRole: "finance", tone: "warning" };
+    case "under_clearance":
+      return { targetStage: "under_clearance", label: "Release clearance", ownerRole: "checker", tone: "violet" };
+    case "cleared":
+      return { targetStage: "cleared", label: "Ready for release", ownerRole: "employee", tone: "success" };
+    case "released":
+      return { targetStage: "released", label: "Released", ownerRole: "employee", tone: "success" };
+    default:
+      if (isYes(data.high_risk) || isYes(data.stock_check)) {
+        return { targetStage: "pricing", label: "Awaiting Checker", ownerRole: "checker", tone: "violet" };
+      }
+      return { targetStage: "pricing", label: "Price & PO", ownerRole: "employee", tone: "success" };
+  }
+}
 
 /* Order fields live in ./orderFields (shared with Edit order); re-exported for existing callers. */
 export { columnOf, CREATE_FIELDS, CURRENCIES, normDate, ORDER_FIELDS, SECTION_LABEL, valueNzdOf, type CsvColumn, type OrderFieldSection } from "./orderFields";
@@ -52,6 +111,10 @@ export function fieldErrors(db: Database, data: Record<string, string>): Record<
   for (const f of DATE_FIELDS) if (badDate(v(f.key))) out[f.key] = `${f.label} is not a valid date (use YYYY-MM-DD)`;
   if (v("currency") && !CURRENCIES.some((c) => c.value === v("currency"))) out.currency = `Currency must be one of ${CURRENCIES.map((c) => c.value).join(", ")}`;
   if (v("stock_check") && !["yes", "no", "y", "n", "true", "false", "1", "0"].includes(v("stock_check").toLowerCase())) out.stock_check = "Request stock check must be yes or no";
+  if (v("high_risk") && !["yes", "no", "y", "n", "true", "false", "1", "0"].includes(v("high_risk").toLowerCase())) out.high_risk = "High risk must be yes or no";
+  if (v("queue_stage") && !parseQueueStage(v("queue_stage"))) {
+    out.queue_stage = "Queue stage must be Price & PO, Generate invoice, Awaiting payment, Release clearance, Ready for release, or Released";
+  }
   return out;
 }
 
@@ -124,6 +187,8 @@ export function buildOrderInput(db: Database, data: Record<string, string>, acto
     notes: v("notes") || undefined,
     record: Object.keys(record).length ? record : undefined,
     requestStockCheck: isYes(v("stock_check")),
+    highRisk: isYes(v("high_risk")),
+    ...(isYes(v("high_risk")) && v("notes") ? { highRiskNote: v("notes") } : {}),
     source,
   };
 }
@@ -144,12 +209,22 @@ function detectDelimiter(text: string) {
   return semis > commas ? ";" : ",";
 }
 
-/** Header cell → field key. Accepts the key ("customer_name"), the record column ("BUYER NAME") or the form label. */
+const HEADER_ALIASES: Record<string, string> = {
+  queue: "queue_stage",
+  stage: "queue_stage",
+  workflow_stage: "queue_stage",
+  target_stage: "queue_stage",
+  target_queue: "queue_stage",
+  highrisk: "high_risk",
+};
+
+/** Header cell → field key. Accepts the key ("customer_name"), the record column ("BUYER NAME"), form label, or alias. */
 export function headerKey(cell: string) {
   // Brackets are kept, so "ETD(Day-Month)" stays its own column and never overwrites "ETD".
   const norm = (x: string) => x.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
   const n = norm(cell);
-  return ORDER_FIELDS.find((f) => f.key === n || norm(columnOf(f)) === n || norm(f.label) === n)?.key ?? n;
+  const aliased = HEADER_ALIASES[n] ?? n;
+  return ORDER_FIELDS.find((f) => f.key === aliased || norm(columnOf(f)) === aliased || norm(f.label) === aliased)?.key ?? aliased;
 }
 
 /** Minimal RFC 4180 parser: quoted fields, escaped quotes, CRLF; "," or ";" separated. */
@@ -185,19 +260,30 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-/** Validate one CSV row with the shared rules; a bad or duplicate chassis is an error here (never merged). */
-export function validateRow(db: Database, data: Record<string, string>, seenVins: Set<string>, actor: Actor): { input?: NewOrderInput; errors: string[] } {
+/** Validate one CSV row with the shared rules; bad or duplicate chassis fails unless `updateExisting` is on. */
+export function validateRow(
+  db: Database,
+  data: Record<string, string>,
+  seenVins: Set<string>,
+  actor: Actor,
+  opts?: { updateExisting?: boolean },
+): { input?: NewOrderInput; existingOrderId?: string; errors: string[] } {
   const errors = Object.values(fieldErrors(db, data));
   const vin = (data.vin ?? "").trim().toUpperCase();
+  let existingOrderId: string | undefined;
   if (vin) {
     if (!isValidChassis(vin)) errors.push("Chassis must be a 17-character VIN");
     const dupe = findDuplicate(db, vin);
-    if (dupe) errors.push(`Duplicate chassis — already on ${dupe.id}`);
-    else if (seenVins.has(vin)) errors.push("Duplicate chassis — appears earlier in this file");
+    if (dupe) {
+      if (opts?.updateExisting) existingOrderId = dupe.id;
+      else errors.push(`Duplicate chassis — already on ${dupe.id}`);
+    } else if (seenVins.has(vin)) {
+      errors.push("Duplicate chassis — appears earlier in this file");
+    }
   }
   if (errors.length) return { errors };
   seenVins.add(vin);
-  return { errors, input: buildOrderInput(db, data, actor, "import") };
+  return { errors, existingOrderId, input: buildOrderInput(db, data, actor, "import") };
 }
 
 function assertIntakeOpen(db: Database) {
@@ -209,11 +295,12 @@ export type ParsedImportRow = {
   data: Record<string, string>;
   vin: string;
   valid: boolean;
+  existingOrderId?: string;
   errors: string[];
 };
 
 /** Parse & validate spreadsheet rows without mutating the database, for staged cross-match review. */
-export function parseImportRows(db: Database, actor: Actor, rawRows: string[][]): ParsedImportRow[] {
+export function parseImportRows(db: Database, actor: Actor, rawRows: string[][], opts?: { updateExisting?: boolean }): ParsedImportRow[] {
   assertCan(actor.role, "orders.import");
   assertIntakeOpen(db);
   const rows = rawRows.filter((r) => r.some((v) => v.trim() !== ""));
@@ -226,17 +313,139 @@ export function parseImportRows(db: Database, actor: Actor, rawRows: string[][])
   return rows.slice(1).map((cells, i) => {
     const data = Object.fromEntries(header.map((h, j) => [h, (cells[j] ?? "").trim()]));
     const vin = (data.vin ?? "").trim().toUpperCase();
-    const { input, errors } = validateRow(db, data, seen, actor);
-    return { rowNo: i + 2, data, vin, valid: !!input, errors };
+    const { input, existingOrderId, errors } = validateRow(db, data, seen, actor, opts);
+    return { rowNo: i + 2, data, vin, valid: !!input, existingOrderId, errors };
   });
 }
 
 export type StagedImportInput = {
-  ready: { rowNo: number; data: Record<string, string>; images?: VehicleImage[] }[];
+  ready: { rowNo: number; data: Record<string, string>; images?: VehicleImage[]; existingOrderId?: string }[];
   flagged: { rowNo: number; data: Record<string, string>; errors: string[] }[];
+  updateExisting?: boolean;
 };
 
-/** Commit a staged bulk import: create orders for ready rows (with matched images) and record flagged rows as exceptions. */
+const TARGET_ORDER: Record<ImportTargetStage, number> = {
+  pricing: 1,
+  invoice_pending: 2,
+  awaiting_payment: 3,
+  under_clearance: 4,
+  cleared: 5,
+  released: 6,
+};
+
+const STAGE_PROGRESS: Record<string, number> = {
+  draft: 0,
+  pricing: 1,
+  invoice_pending: 2,
+  awaiting_payment: 3,
+  payment_hold: 3,
+  payment_received: 3,
+  payment_cleared: 4,
+  under_clearance: 4,
+  clearance_hold: 4,
+  cleared: 5,
+  released: 6,
+};
+
+function roleActor(db: Database, role: "employee" | "finance" | "checker", excludeId?: string): Actor {
+  const found = db.users.find((u) => u.role === role && u.status === "active" && u.id !== excludeId);
+  return { id: found?.id ?? (role === "finance" ? "usr_finance" : role === "checker" ? "usr_checker" : "usr_employee"), role };
+}
+
+/** Advance a newly created or updated bulk order through real workflow steps up to `targetStage`. */
+function routeImportedOrderToStage(db: Database, orderId: string, targetStage: ImportTargetStage, actor: Actor): Database {
+  let out = db;
+  const rank = TARGET_ORDER[targetStage];
+  const curRank = () => STAGE_PROGRESS[statusOf(out.orders.find((o) => o.id === orderId)!).key] ?? 0;
+
+  if (curRank() < 1) {
+    try {
+      out = runAction(out, actor, "validate", orderId);
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+    }
+  }
+  if (rank <= 1 || curRank() >= rank) return out;
+
+  const fin = roleActor(out, "finance");
+  const chk = roleActor(out, "checker", actor.id);
+
+  // If risk inspection is still pending before PO and caller asked to route further, resolve inspection with Checker.
+  const orderBeforePo = out.orders.find((o) => o.id === orderId)!;
+  if (orderBeforePo.riskInspection?.status === "requested") {
+    try {
+      out = runAction(out, chk, "pass_inspection", orderId, { reason: "Verified on bulk queue import" });
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+    }
+  }
+
+  // Step 2: Price & PO -> Finance (Generate invoice)
+  if (curRank() < 2) {
+    const o = out.orders.find((x) => x.id === orderId)!;
+    if (!o.charges.length) {
+      try {
+        out = runAction(out, actor, "edit_charges", orderId, { charges: catalogueCharges(), reason: "Standard bulk schedule" });
+      } catch (e) {
+        if (!(e instanceof WorkflowError)) throw e;
+      }
+    }
+    try {
+      out = runAction(out, actor, "generate_po", orderId);
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+      return out;
+    }
+  }
+  if (rank <= 2 || curRank() >= rank) return out;
+
+  // Step 3: Generate invoice -> Finance (Awaiting payment)
+  if (curRank() < 3) {
+    try {
+      out = runAction(out, fin, "generate_invoice", orderId);
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+      return out;
+    }
+  }
+  if (rank <= 3 || curRank() >= rank) return out;
+
+  // Step 4: Clear payment -> Checker (Release clearance)
+  if (curRank() < 4) {
+    const o = out.orders.find((x) => x.id === orderId)!;
+    const due = o.invoice?.balance ?? o.billing?.po?.amount ?? 0;
+    try {
+      out = runAction(out, fin, "record_payment", orderId, { amount: due, reference: `BULK-${orderId.slice(3)}`, reason: "Settled on bulk upload" });
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+      return out;
+    }
+  }
+  if (rank <= 4 || curRank() >= rank) return out;
+
+  // Step 5: Approve clearance -> Employee (Ready for release)
+  if (curRank() < 5) {
+    try {
+      out = runAction(out, chk, "approve_release", orderId, { reason: "Approved via bulk queue update" });
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+      return out;
+    }
+  }
+  if (rank <= 5 || curRank() >= rank) return out;
+
+  // Step 6: Release vehicle -> Released
+  if (curRank() < 6) {
+    try {
+      out = runAction(out, actor, "release_vehicle", orderId);
+    } catch (e) {
+      if (!(e instanceof WorkflowError)) throw e;
+    }
+  }
+  return out;
+}
+
+/** Commit a staged bulk import: create/update ready orders, advance requested queue stages, and record flagged rows as exceptions. */
 export function commitStagedImport(db: Database, actor: Actor, fileName: string, staged: StagedImportInput) {
   assertCan(actor.role, "orders.import");
   assertIntakeOpen(db);
@@ -253,23 +462,47 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
   };
   const seen = new Set<string>();
   const createdIds: string[] = [];
+  const updatedIds: string[] = [];
   const failed: ImportRow[] = [];
 
   for (const item of staged.ready) {
-    const { input, errors } = validateRow(draft, item.data, seen, actor);
-    if (input) {
-      if (item.images?.length) input.vehicle = { ...input.vehicle, images: item.images };
-      const res = createOrder(draft, actor, input);
-      draft = res.db;
-      try {
-        draft = runAction(draft, actor, "validate", res.id);
-      } catch (e) {
-        if (!(e instanceof WorkflowError)) throw e;
-      }
-      createdIds.push(res.id);
-    } else {
+    const updateExisting = staged.updateExisting || !!item.existingOrderId;
+    const { input, existingOrderId, errors } = validateRow(draft, item.data, seen, actor, { updateExisting });
+    if (!input) {
       failed.push({ id: `imr_${crypto.randomUUID().slice(0, 8)}`, batchId: batch.id, fileName, rowNo: item.rowNo, data: item.data, errors, status: "open", at: now, by: actor.id });
+      continue;
     }
+
+    const { targetStage } = resolveRowTargetQueue(item.data);
+
+    if (existingOrderId) {
+      const target = draft.orders.find((o) => o.id === existingOrderId)!;
+      const claimed = claimPendingImages(draft, input.vehicle.vin);
+      const extraImages = [...(item.images ?? []), ...claimed];
+      const mergedImages = extraImages.length ? [...(target.vehicle.images ?? []), ...extraImages] : target.vehicle.images;
+      Object.assign(target, {
+        customer: { ...target.customer, ...input.customer, id: target.customer.id },
+        vehicle: { ...target.vehicle, ...input.vehicle, ...(mergedImages?.length ? { images: mergedImages } : {}) },
+        voyage: { ...target.voyage, ...input.voyage },
+        ...(input.notes ? { notes: input.notes } : {}),
+        ...(input.sourceRef ? { sourceRef: input.sourceRef } : {}),
+        record: input.record ? { ...target.record, ...input.record } : target.record,
+        updatedAt: now,
+      });
+      if (input.highRisk && !target.highRisk) {
+        target.highRisk = true;
+        target.highRiskNote = input.highRiskNote;
+      }
+      audit(draft, actor, "Order updated via bulk import", `${existingOrderId} (${target.vehicle.vin}) updated from ${fileName}`, existingOrderId);
+      draft = routeImportedOrderToStage(draft, existingOrderId, targetStage, actor);
+      updatedIds.push(existingOrderId);
+      continue;
+    }
+
+    if (item.images?.length) input.vehicle = { ...input.vehicle, images: item.images };
+    const res = createOrder(draft, actor, input);
+    draft = routeImportedOrderToStage(res.db, res.id, targetStage, actor);
+    createdIds.push(res.id);
   }
 
   for (const item of staged.flagged) {
@@ -286,13 +519,18 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
     });
   }
 
-  batch.created = createdIds.length;
-  batch.orderIds = createdIds;
+  batch.created = createdIds.length + updatedIds.length;
+  batch.orderIds = [...createdIds, ...updatedIds];
   batch.failed = failed.length;
   draft.imports = [batch, ...(draft.imports ?? [])];
   draft.importRows = [...failed, ...(draft.importRows ?? [])];
-  audit(draft, actor, "Bulk import", `${fileName} · ${plural(batch.total, "row")} · ${plural(batch.created, "order")} created · ${batch.failed} sent to exceptions`);
-  return { db: draft, batch, createdIds, failed };
+  audit(
+    draft,
+    actor,
+    "Bulk import",
+    `${fileName} · ${plural(batch.total, "row")} · ${plural(createdIds.length, "order")} created${updatedIds.length ? ` · ${plural(updatedIds.length, "order")} updated` : ""} · ${batch.failed} sent to exceptions`,
+  );
+  return { db: draft, batch, createdIds, updatedIds, failed };
 }
 
 /** Run pre-parsed spreadsheet rows (.xlsx, .csv, .tsv): create orders from valid rows, keep invalid rows as import exceptions. */
@@ -399,16 +637,24 @@ export interface BulkImageAttachItem {
   sourceLabel?: string;
 }
 
+export interface PendingImageQueueItem {
+  vin: string;
+  images: VehicleImage[];
+  archiveName?: string;
+}
+
 /**
- * Append matched bulk vehicle photos to existing orders by order ID / VIN.
- * Preserves any photos already on the order.
+ * Append matched bulk vehicle photos to existing orders by order ID, and optionally
+ * store unmatched VIN archives in `db.pendingImages` so they auto-attach when orders arrive.
  */
-export function attachBulkImages(db: Database, actor: Actor, matches: BulkImageAttachItem[]) {
+export function attachBulkImages(db: Database, actor: Actor, matches: BulkImageAttachItem[], pendingItems: PendingImageQueueItem[] = []) {
   assertCan(actor.role, "orders.import");
   const draft = structuredClone(db);
   const now = new Date().toISOString();
   let updatedOrders = 0;
   let totalPhotos = 0;
+  let queuedGroups = 0;
+  let queuedPhotos = 0;
 
   for (const item of matches) {
     if (!item.images.length) continue;
@@ -423,8 +669,52 @@ export function attachBulkImages(db: Database, actor: Actor, matches: BulkImageA
     audit(draft, actor, "Vehicle images attached", `${plural(item.images.length, "photo")} attached to ${order.vehicle.vin}${via}`, order.id);
   }
 
+  for (const pending of pendingItems) {
+    if (!pending.images.length) continue;
+    const cleanVin = pending.vin.trim().toUpperCase();
+    // Safety belt: if an order already exists with this VIN, attach immediately instead of queuing.
+    const existingOrder = draft.orders.find((o) => o.vehicle.vin.trim().toUpperCase() === cleanVin);
+    if (existingOrder) {
+      const existing = existingOrder.vehicle.images ?? [];
+      existingOrder.vehicle = { ...existingOrder.vehicle, images: [...existing, ...pending.images] };
+      existingOrder.updatedAt = now;
+      updatedOrders += 1;
+      totalPhotos += pending.images.length;
+      audit(draft, actor, "Vehicle images attached", `${plural(pending.images.length, "photo")} attached to ${cleanVin}`, existingOrder.id);
+      continue;
+    }
+
+    const pool = [...(draft.pendingImages ?? [])];
+    const idx = pool.findIndex((p) => p.vin.trim().toUpperCase() === cleanVin);
+    if (idx >= 0) {
+      const prev = pool[idx];
+      pool[idx] = {
+        ...prev,
+        images: [...prev.images, ...pending.images],
+        archiveName: pending.archiveName ?? prev.archiveName,
+        uploadedAt: now,
+        uploadedBy: actor.id,
+      };
+    } else {
+      const entry: PendingVehicleImages = {
+        vin: cleanVin,
+        images: pending.images,
+        ...(pending.archiveName ? { archiveName: pending.archiveName } : {}),
+        uploadedAt: now,
+        uploadedBy: actor.id,
+      };
+      pool.unshift(entry);
+    }
+    draft.pendingImages = pool;
+    queuedGroups += 1;
+    queuedPhotos += pending.images.length;
+  }
+
   if (updatedOrders > 0) {
     audit(draft, actor, "Bulk vehicle images", `${plural(totalPhotos, "photo")} matched across ${plural(updatedOrders, "order")}`);
   }
-  return { db: draft, updatedOrders, totalPhotos };
+  if (queuedGroups > 0) {
+    audit(draft, actor, "Vehicle images queued for auto-match", `${plural(queuedPhotos, "photo")} saved across ${plural(queuedGroups, "VIN")}`);
+  }
+  return { db: draft, updatedOrders, totalPhotos, queuedGroups, queuedPhotos };
 }

@@ -5,7 +5,7 @@
  * The NestJS service will implement the same table server-side.
  */
 import type { Role } from "@/types/auth";
-import type { Approval, AuditEvent, Database, FieldChange, Notice, Order, OrderException, OrderStage, PaymentAttachment } from "@/types/domain";
+import type { Approval, AuditEvent, Database, FieldChange, Notice, Order, OrderException, OrderStage, PaymentAttachment, VehicleImage } from "@/types/domain";
 import { chargesOnlyBreakdown, DEFAULT_TERMS, invoiceDueAt } from "./pricing";
 import { columnOf, INSPECTION_FIELDS, INVOICE_EDIT_FIELDS, laterFieldsFor, valueNzdOf, type CsvColumn } from "./orderFields";
 
@@ -771,6 +771,18 @@ const recordSetter = (column: string): Setter => (o, v) => {
   o.record = Object.keys(next).length ? next : undefined;
 };
 
+const normVinKey = (v: string) => v.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Claim and remove any queued auto-match vehicle photos stored for `vin`. */
+export function claimPendingImages(db: Database, vin: string): VehicleImage[] {
+  const target = normVinKey(vin);
+  if (!target || !db.pendingImages?.length) return [];
+  const idx = db.pendingImages.findIndex((p) => normVinKey(p.vin) === target);
+  if (idx < 0) return [];
+  const [entry] = db.pendingImages.splice(idx, 1);
+  return entry?.images ?? [];
+}
+
 /**
  * Apply field changes with provenance. Customer details update every order of
  * that customer. A changed chassis is re-checked for format and duplicates and
@@ -809,5 +821,10 @@ export function applyChanges(db: Database, order: Order, changes: FieldChange[],
     if (!/^[A-Z0-9]{2,7}-\d{6,7}$/.test(vin) && !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) raise("validation", "Chassis number fails format check");
     const dupe = db.orders.find((o) => o.id !== order.id && o.vehicle.vin.toUpperCase() === vin);
     if (dupe) raise("duplicate", `Possible duplicate of ${dupe.id} — same chassis number`);
+    const claimed = claimPendingImages(db, vin);
+    if (claimed.length) {
+      order.vehicle = { ...order.vehicle, images: [...(order.vehicle.images ?? []), ...claimed] };
+      audit(db, "system", "Vehicle images auto-attached", `${claimed.length} queued photo${claimed.length === 1 ? "" : "s"} attached for ${vin}`, order.id);
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
-import { ArrowRight, Banknote, Building2, CalendarClock, CarFront, CircleCheck, Clock3, FilePlus2, FileText, PauseCircle, PlayCircle, ReceiptText, Users } from "lucide-react";
+import { ArrowRight, Banknote, Building2, CalendarClock, CarFront, CircleCheck, Clock3, FilePlus2, FileText, PauseCircle, PlayCircle, ReceiptText, Trash2, Users } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { BackLink } from "@/components/layout/BackLink";
 import { Panel } from "@/components/layout/PageSection";
@@ -14,16 +14,20 @@ import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/domain/badges";
 import { BillingDocModal, billingDocs } from "@/components/domain/BillingDocs";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
+import { toast } from "@/components/ui/Toast";
 import { PaymentHoldBanner, PaymentsList, PoPanel } from "@/components/domain/OrderPanels";
-import { can } from "@/domain/permissions";
-import { ACTIONS } from "@/domain/workflow";
+import { can, PermissionError } from "@/domain/permissions";
+import { ACTIONS, WorkflowError } from "@/domain/workflow";
+import { removeBillingEntry, removePayment } from "@/store/db";
+import { usePortalRouter } from "@/hooks/usePortal";
 import { docBreakdown, invoiceDueAt, type BillingDocKind } from "@/domain/pricing";
 import { userName, vehicleName } from "@/domain/selectors";
 import { useNow, useWorkspace } from "@/hooks/useWorkspace";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { date, dateTime, moneyExact, plural, relative } from "@/lib/format";
-import { ROLE_LABELS } from "@/types/auth";
+import { ROLE_LABELS, type SessionUser } from "@/types/auth";
 import type { Database, Order, PriceBreakdown } from "@/types/domain";
 
 const DAY = 86_400_000;
@@ -67,12 +71,16 @@ export function InvoiceDetailPage() {
       </Card>
     );
   }
-  return <InvoiceDetail db={db} order={o} />;
+  return <InvoiceDetail db={db} user={user} order={o} />;
 }
 
-function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
+function InvoiceDetail({ db, user, order: o }: { db: Database; user: SessionUser; order: Order }) {
   const now = useNow();
+  const router = usePortalRouter();
   const [doc, setDoc] = useState<BillingDocKind | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const canDelete = can(user.role, "finance.delete");
+  const actor = { id: user.id, role: user.role };
   const po = o.billing!.po!;
   const inv = o.invoice;
   const docs = billingDocs(o);
@@ -131,6 +139,16 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
                 {DOC_LABEL[k]}
               </Button>
             ))}
+            {canDelete && (
+              <Button
+                variant="secondary"
+                leftIcon={<Trash2 />}
+                onClick={() => setConfirmDelete(true)}
+                className="text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+              >
+                {inv ? "Delete invoice" : "Delete PO"}
+              </Button>
+            )}
             <Link href={`/orders/${o.id}`} className={buttonClasses("primary", "md")}>
               Open order <ArrowRight />
             </Link>
@@ -164,7 +182,19 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
         <div className="min-w-0 space-y-5">
           <Panel title="Payment summary">
             <PoPanel db={db} order={o} />
-            <PaymentsList db={db} order={o} />
+            <PaymentsList
+              db={db}
+              order={o}
+              canDelete={canDelete}
+              onDeletePayment={(idx) => {
+                try {
+                  removePayment(actor, o.id, idx);
+                  toast.success("Payment deleted", inv?.invoiceNo ?? o.id);
+                } catch (e) {
+                  toast.error("Couldn't delete payment", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+                }
+              }}
+            />
           </Panel>
 
           <Panel
@@ -250,6 +280,36 @@ function InvoiceDetail({ db, order: o }: { db: Database; order: Order }) {
       </div>
 
       <BillingDocModal db={db} order={o} kind={doc} onClose={() => setDoc(null)} />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onYes={() => {
+          try {
+            const res = removeBillingEntry(actor, o.id);
+            toast.success(res.kind === "invoice" ? "Invoice deleted" : "Purchase order deleted", res.ref);
+            setConfirmDelete(false);
+            if (res.kind === "po") router.push("/invoices");
+          } catch (e) {
+            toast.error("Couldn't delete entry", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+          }
+        }}
+        icon={<Trash2 />}
+        tone="danger"
+        title={inv ? `Delete invoice ${inv.invoiceNo ?? po.number}?` : `Delete purchase order ${po.number}?`}
+        body={
+          inv
+            ? "This permanently removes the invoice and any recorded payments, returning the PO to un-invoiced status."
+            : "This removes the purchase order and returns the order to Pricing & PO."
+        }
+        facts={[
+          { label: inv ? "Invoice" : "PO", value: inv?.invoiceNo ?? po.number, mono: true },
+          { label: "Order", value: `${o.id} · ${vehicleName(o)}` },
+          { label: "Customer", value: o.customer.name },
+          { label: "Amount", value: moneyExact(inv?.total ?? po.amount) },
+        ]}
+        yesLabel={inv ? "Delete invoice" : "Delete PO"}
+      />
     </div>
   );
 }

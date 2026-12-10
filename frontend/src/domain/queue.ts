@@ -60,6 +60,7 @@ const EMPLOYEE_STATUSES = {
  * (released orders sit with Ready for release).
  */
 export const EMPLOYEE_ORDER_TABS: OrdersPageTab[] = [
+  { id: "po", label: "Price & PO", statuses: ["draft", "pricing"] },
   { id: "payment", label: "Invoice & payment", statuses: [...EMPLOYEE_STATUSES.invoice, ...EMPLOYEE_STATUSES.payment] },
   { id: "checker", label: "Awaiting Checker", statuses: EMPLOYEE_STATUSES.checker },
   { id: "ready", label: "Ready for Release/Released", statuses: [...EMPLOYEE_STATUSES.ready, "released"] },

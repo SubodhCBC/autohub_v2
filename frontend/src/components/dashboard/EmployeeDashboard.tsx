@@ -15,7 +15,7 @@ import { FirstRunState } from "@/components/ui/FirstRunState";
 import { queueCount, queueFor, queueStageLabel } from "@/domain/queue";
 import { queueStageRows, StageCard } from "./StageCard";
 import { actionLabel } from "@/domain/workflow";
-import { myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
+import { exceptionsBadgeCount, myOpenExceptions, releasedAt, userName, vehicleName } from "@/domain/selectors";
 import { useRecentlyChanged } from "@/store/live";
 import { useNow } from "@/hooks/useWorkspace";
 import { greeting, relative } from "@/lib/format";
@@ -55,6 +55,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
   const alertCount = alerts.length;
   const agingCount = alerts.filter((a) => now - Date.parse(a.at) > 86_400_000).length;
   const blockingCount = exceptions.filter((e) => e.blocking).length;
+  const openExceptionCount = exceptionsBadgeCount(db, user.role);
   const team = db.audit.slice(0, 6);
 
   /** The stage an order is at — the same names as Orders by stage. */
@@ -116,7 +117,7 @@ export function EmployeeDashboard({ user, db }: { user: SessionUser; db: Databas
       {/* Four plain stat tiles — the same numbers as the sidebar */}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="Price & PO" value={groups.find((g) => g.id === "po")?.orders.length ?? 0} icon={<ClipboardList />} tone="neutral" href="/queue?group=po" />
-        <StatCard label="Open exceptions" value={exceptions.length} icon={<TriangleAlert />} tone="brand" href="/exceptions" />
+        <StatCard label="Open exceptions" value={openExceptionCount} icon={<TriangleAlert />} tone="brand" href="/exceptions" />
         <StatCard label="Ready for release" value={groups.find((g) => g.id === "ready")?.orders.length ?? 0} icon={<BadgeCheck />} tone="brand" href="/queue?group=ready" />
         <StatCard label="Released · 7 days" value={released7} icon={<Truck />} tone="sage" href="/orders" />
       </div>

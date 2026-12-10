@@ -3,7 +3,8 @@
 import { CountUp } from "@/components/motion/CountUp";
 import { RoleBadge } from "./badges";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Banknote, BellRing, Check, CheckCheck, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, ShieldAlert, Truck } from "lucide-react";
+import { ArrowRight, Banknote, BellRing, Check, CheckCheck, FileText, Lock, MoreHorizontal, GitPullRequestArrow, Mail, MessageSquare, PackageSearch, Paperclip, PauseCircle, PencilLine, ShieldAlert, Trash2, Truck } from "lucide-react";
+import { ConfirmDialog } from "./ConfirmDialogs";
 import { BillingDocModal, billingDocs } from "./BillingDocs";
 import type { BillingDocKind } from "@/domain/pricing";
 import { cn } from "@/lib/cn";
@@ -139,9 +140,21 @@ function Banner({ tone, icon, title, meta, children }: { tone: "violet" | "amber
 
 /* --------------------------------------------------------------- Payments */
 
-export function PaymentsList({ db, order }: { db: Database; order: Order }) {
+export function PaymentsList({
+  db,
+  order,
+  canDelete = false,
+  onDeletePayment,
+}: {
+  db: Database;
+  order: Order;
+  canDelete?: boolean;
+  onDeletePayment?: (index: number) => void;
+}) {
+  const [confirmIdx, setConfirmIdx] = useState<number | null>(null);
   const payments = order.invoice?.payments ?? [];
   if (!order.invoice?.invoiceNo && !payments.length) return null;
+  const target = confirmIdx !== null ? payments[confirmIdx] : undefined;
   return (
     <section className="mt-5">
       <div className="mb-2 flex items-center justify-between gap-3">
@@ -171,9 +184,41 @@ export function PaymentsList({ db, order }: { db: Database; order: Order }) {
                 )}
               </div>
               <span className="shrink-0 text-[14px] font-semibold text-ink-900 tabular-nums">{moneyExact(p.amount)}</span>
+              {canDelete && onDeletePayment && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmIdx(i)}
+                  aria-label={`Delete payment ${p.reference}`}
+                  title="Delete payment entry"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {target && confirmIdx !== null && (
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmIdx(null)}
+          onYes={() => {
+            onDeletePayment?.(confirmIdx);
+            setConfirmIdx(null);
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete payment ${target.reference}?`}
+          body="The invoice balance will be recalculated and the order will return to awaiting payment if a balance remains."
+          facts={[
+            { label: "Order", value: order.id, mono: true },
+            { label: "Reference", value: target.reference, mono: true },
+            { label: "Amount", value: moneyExact(target.amount) },
+            { label: "Recorded", value: `${userName(db, target.by)} · ${dateTime(target.at)}` },
+          ]}
+          yesLabel="Delete payment"
+        />
       )}
     </section>
   );

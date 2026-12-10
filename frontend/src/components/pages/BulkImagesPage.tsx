@@ -2,12 +2,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Download, FileArchive, FileSpreadsheet, FolderSync, ImageOff, Images } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Clock, Download, FileArchive, FileSpreadsheet, FolderSync, ImageOff, Images, Trash2 } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
-import { buttonClasses } from "@/components/ui/FormControls";
+import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { StatusBadge } from "@/components/domain/badges";
@@ -17,11 +17,11 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { can, PermissionError } from "@/domain/permissions";
-import { hasVehicleImages, vehicleName } from "@/domain/selectors";
-import { WorkflowError } from "@/domain/workflow";
-import { runAttachBulkImages } from "@/store/db";
+import { hasVehicleImages, userName, vehicleName } from "@/domain/selectors";
+import { statusOf, WorkflowError } from "@/domain/workflow";
+import { removeOrder, removePendingImageGroup, runAttachBulkImages } from "@/store/db";
 import { extractZipImages, matchZipImagesToVins, syncPublicVehicleZips, toVehicleImages, type ZipImageEntry, type ZipUnmatchedGroup } from "@/lib/zipImages";
-import { plural } from "@/lib/format";
+import { plural, relative } from "@/lib/format";
 import type { Order } from "@/types/domain";
 import { NoAccess } from "./NoAccess";
 import { downloadCsvFile, ParallelDropZone, TabButton, UploadProblemCard, type UploadProblem } from "./ImportOrdersPage";
@@ -29,7 +29,7 @@ import { downloadCsvFile, ParallelDropZone, TabButton, UploadProblemCard, type U
 type PreviewZipImage = ZipImageEntry & { previewUrl: string };
 type ArchiveSource = "uploaded" | "vehicle_zip";
 type StagedArchive = { name: string; source: ArchiveSource; images: PreviewZipImage[] };
-type ImagesTab = "matched" | "unmatched" | "missing";
+type ImagesTab = "matched" | "unmatched" | "queued" | "missing";
 
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 const COMPACT_TH = "sm:h-9 sm:px-3 sm:py-2 sm:text-[11px] sm:first:pl-4 sm:last:pr-4";
@@ -88,6 +88,8 @@ export function BulkImagesPage() {
   const [libraryTotalCount, setLibraryTotalCount] = useState(0);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deletingOrder, setDeletingOrder] = useState<Order | null>(null);
+  const [deletingQueuedVin, setDeletingQueuedVin] = useState<string | null>(null);
   const [tabPick, setTabPick] = useState<ImagesTab | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -172,6 +174,8 @@ export function BulkImagesPage() {
 
   const matchedImagesCount = useMemo(() => matchedRows.reduce((sum, m) => sum + m.images.length, 0), [matchedRows]);
   const unmatchedGroups = useMemo(() => matchResult?.unmatchedGroups ?? [], [matchResult]);
+  const unmatchedImagesCount = useMemo(() => unmatchedGroups.reduce((sum, g) => sum + g.images.length, 0), [unmatchedGroups]);
+  const savedPending = useMemo(() => db?.pendingImages ?? [], [db?.pendingImages]);
 
   async function pickZipFiles(files: File[]) {
     setProblem(null);
@@ -283,7 +287,7 @@ export function BulkImagesPage() {
   }
 
   async function commitAttach() {
-    if (!user || !matchedRows.length) return false;
+    if (!user || (!matchedRows.length && !unmatchedGroups.length)) return false;
     setCommitting(true);
     try {
       const payload = await Promise.all(
@@ -293,16 +297,27 @@ export function BulkImagesPage() {
           sourceLabel: Array.from(new Set(m.images.map((i) => i.archiveName).filter(Boolean))).join(", "),
         })),
       );
-      const res = runAttachBulkImages({ id: user.id, role: user.role }, payload);
+      const pendingPayload = await Promise.all(
+        unmatchedGroups.map(async (g) => ({
+          vin: g.inferredVin ?? g.key,
+          images: await toVehicleImages(g.images),
+          archiveName: Array.from(new Set(g.images.map((i) => i.archiveName).filter(Boolean))).join(", "),
+        })),
+      );
+      const res = runAttachBulkImages({ id: user.id, role: user.role }, payload, pendingPayload);
+      const parts: string[] = [];
+      if (res.totalPhotos > 0) parts.push(`${plural(res.totalPhotos, "photo")} attached to ${plural(res.updatedOrders, "order")}`);
+      if (res.queuedPhotos > 0) parts.push(`${plural(res.queuedPhotos, "photo")} saved to Auto-Match Queue (${plural(res.queuedGroups, "VIN")})`);
       toast.success(
-        "Vehicle images attached",
-        `${plural(res.totalPhotos, "photo")} matched and appended across ${plural(res.updatedOrders, "order")}.`,
+        res.updatedOrders > 0 ? "Vehicle images submitted" : "Saved to Auto-Match Queue",
+        parts.join(" · ") || "Images processed.",
       );
       clearArchives();
+      if (res.queuedGroups > 0 && res.updatedOrders === 0) setTabPick("queued");
       setConfirmOpen(false);
       return true;
     } catch (e) {
-      const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Failed to attach images to matched orders.";
+      const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Failed to save vehicle images.";
       setProblem({ fileName: "Bulk vehicle images", message, missing: [] });
       return false;
     } finally {
@@ -312,10 +327,14 @@ export function BulkImagesPage() {
 
   const hasArchives = archives.length > 0;
   const activeTab: ImagesTab = useMemo(() => {
-    if (!hasArchives) return "missing";
-    if (tabPick) return tabPick;
+    if (tabPick === "queued" && savedPending.length > 0) return "queued";
+    if (!hasArchives) {
+      if (tabPick === "missing") return "missing";
+      return savedPending.length > 0 && missingOrders.length === 0 ? "queued" : "missing";
+    }
+    if (tabPick === "matched" || tabPick === "unmatched" || tabPick === "missing" || tabPick === "queued") return tabPick;
     return matchedRows.length > 0 ? "matched" : unmatchedGroups.length > 0 ? "unmatched" : "missing";
-  }, [tabPick, hasArchives, matchedRows.length, unmatchedGroups.length]);
+  }, [tabPick, hasArchives, matchedRows.length, unmatchedGroups.length, savedPending.length, missingOrders.length]);
 
   const term = search.trim().toLowerCase();
 
@@ -340,16 +359,36 @@ export function BulkImagesPage() {
     );
   }, [missingOrders, term]);
 
+  const filteredQueued = useMemo(() => {
+    if (!term) return savedPending;
+    return savedPending.filter(
+      (p) => p.vin.toLowerCase().includes(term) || (p.archiveName ?? "").toLowerCase().includes(term),
+    );
+  }, [savedPending, term]);
+
   if (!db || !user) return null;
   if (user.role === "customer" || !can(user.role, "orders.view")) return <NoAccess />;
   const canUpload = can(user.role, "orders.import");
+  const canDeleteOrder = can(user.role, "orders.delete");
+  const canDeleteQueued = canDeleteOrder || canUpload;
 
   const activeTotal =
     activeTab === "matched"
       ? filteredMatched.length
       : activeTab === "unmatched"
         ? filteredUnmatched.length
-        : filteredMissing.length;
+        : activeTab === "queued"
+          ? filteredQueued.length
+          : filteredMissing.length;
+
+  const totalStagedPhotos = matchedImagesCount + unmatchedImagesCount;
+  const submitLabel = committing
+    ? "Submitting…"
+    : matchedRows.length > 0 && unmatchedGroups.length === 0
+      ? `Attach ${matchedImagesCount.toLocaleString()} Photos to ${plural(matchedRows.length, "Order")}`
+      : matchedRows.length > 0 && unmatchedGroups.length > 0
+        ? `Attach ${matchedImagesCount.toLocaleString()} & Save ${unmatchedImagesCount.toLocaleString()} for Auto-Match`
+        : `Submit ${unmatchedImagesCount.toLocaleString()} Photos for Auto-Match (${plural(unmatchedGroups.length, "VIN")})`;
 
   const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
   const sliceStart = (safePage - 1) * pageSize;
@@ -464,7 +503,7 @@ export function BulkImagesPage() {
               </div>
             </div>
 
-            {canUpload && matchedRows.length > 0 && (
+            {canUpload && (matchedRows.length > 0 || unmatchedGroups.length > 0) && (
               <div className="flex w-full shrink-0 sm:w-auto">
                 <button
                   type="button"
@@ -473,7 +512,7 @@ export function BulkImagesPage() {
                   className={cn(buttonClasses("primary", "sm"), "h-9 w-full justify-center px-3.5 sm:h-8 sm:w-auto", committing && "pointer-events-none opacity-60")}
                 >
                   <Images className="size-3.5" />
-                  <span>{committing ? "Attaching…" : `Attach ${matchedImagesCount.toLocaleString()} Photos to ${plural(matchedRows.length, "Order")}`}</span>
+                  <span>{submitLabel}</span>
                 </button>
               </div>
             )}
@@ -521,6 +560,16 @@ export function BulkImagesPage() {
               count={missingOrders.length}
               tone={missingOrders.length ? "warning" : "success"}
             />
+            {savedPending.length > 0 && (
+              <TabButton
+                active={activeTab === "queued"}
+                onClick={() => selectTab("queued")}
+                icon={<Clock className="size-3.5 text-sky-600" />}
+                label="Saved Auto-Match"
+                count={savedPending.length}
+                tone="warning"
+              />
+            )}
           </div>
 
           <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
@@ -650,6 +699,73 @@ export function BulkImagesPage() {
           )
         )}
 
+        {/* Saved Auto-Match queue tab */}
+        {activeTab === "queued" && (
+          filteredQueued.length === 0 ? (
+            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+              {savedPending.length === 0
+                ? "No queued vehicle images waiting for orders."
+                : "No queued VINs match your search."}
+            </p>
+          ) : (
+            <Table>
+              <THead>
+                <tr>
+                  <TH className={COMPACT_TH}>Chassis / VIN Key</TH>
+                  <TH className={COMPACT_TH}>Photos</TH>
+                  <TH className={COMPACT_TH}>Archive</TH>
+                  <TH className={COMPACT_TH}>Saved by</TH>
+                  <TH className={COMPACT_TH}>Status</TH>
+                  {canDeleteQueued && <TH className={COMPACT_TH} align="right" />}
+                </tr>
+              </THead>
+              <TBody>
+                {filteredQueued.slice(sliceStart, sliceEnd).map((item) => (
+                  <TR key={item.vin}>
+                    <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{item.vin}</TD>
+                    <TD className={COMPACT_TD}>
+                      <div className="flex items-center gap-2">
+                        <div className="flex -space-x-1">
+                          {item.images.slice(0, 3).map((img) => (
+                            <img
+                              key={img.id}
+                              src={img.url}
+                              alt={img.fileName ?? item.vin}
+                              className="h-6 w-8 rounded border border-white object-cover ring-1 ring-slate-200"
+                            />
+                          ))}
+                        </div>
+                        <Badge variant="info">{plural(item.images.length, "photo")}</Badge>
+                      </div>
+                    </TD>
+                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate font-mono text-[11.5px] text-ink-600")}>{item.archiveName || "—"}</TD>
+                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-500")}>
+                      {userName(db, item.uploadedBy)} · {relative(item.uploadedAt)}
+                    </TD>
+                    <TD className={COMPACT_TD}>
+                      <Badge variant="warning">Auto-attaches when order created</Badge>
+                    </TD>
+                    {canDeleteQueued && (
+                      <TD className={COMPACT_TD} align="right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leftIcon={<Trash2 />}
+                          aria-label={`Remove queued images for ${item.vin}`}
+                          onClick={() => setDeletingQueuedVin(item.vin)}
+                          className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                        >
+                          Remove
+                        </Button>
+                      </TD>
+                    )}
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )
+        )}
+
         {/* Missing Images tracker tab */}
         {activeTab === "missing" && (
           filteredMissing.length === 0 ? (
@@ -695,9 +811,23 @@ export function BulkImagesPage() {
                         )}
                       </TD>
                       <TD className={COMPACT_TD} align="right">
-                        <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                          Open <ArrowRight className="size-3.5" />
-                        </Link>
+                        <div className="flex items-center justify-end gap-2">
+                          <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
+                            Open <ArrowRight className="size-3.5" />
+                          </Link>
+                          {canDeleteOrder && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              leftIcon={<Trash2 />}
+                              aria-label={`Delete order ${o.id}`}
+                              onClick={() => setDeletingOrder(o)}
+                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                            >
+                              Delete
+                            </Button>
+                          )}
+                        </div>
                       </TD>
                     </TR>
                   );
@@ -718,7 +848,7 @@ export function BulkImagesPage() {
               setPage(1);
             }}
             pageSizeOptions={[25, 50, 100]}
-            itemLabel={activeTab === "unmatched" ? "groups" : "orders"}
+            itemLabel={activeTab === "unmatched" ? "groups" : activeTab === "queued" ? "VINs" : "orders"}
             className="px-4 py-2.5 sm:px-4"
           />
         )}
@@ -733,16 +863,87 @@ export function BulkImagesPage() {
         loading={committing}
         icon={<ClipboardCheck />}
         tone="brand"
-        title={`Attach ${plural(matchedImagesCount, "photo")} to ${plural(matchedRows.length, "order")}?`}
-        body="Matched vehicle photos will be added to each order's Vehicle gallery in Order Details. Any existing photos on those orders are preserved and newly matched photos are appended."
-        to="Order Details"
+        title={
+          matchedRows.length > 0 && unmatchedGroups.length === 0
+            ? `Attach ${plural(matchedImagesCount, "photo")} to ${plural(matchedRows.length, "order")}?`
+            : matchedRows.length > 0
+              ? `Submit ${plural(totalStagedPhotos, "photo")} (${matchedRows.length} matched · ${unmatchedGroups.length} queued)?`
+              : `Save ${plural(unmatchedImagesCount, "photo")} to Auto-Match Queue?`
+        }
+        body={
+          matchedRows.length > 0 && unmatchedGroups.length === 0
+            ? "Matched vehicle photos will be added to each order's Vehicle gallery in Order Details. Any existing photos on those orders are preserved and newly matched photos are appended."
+            : unmatchedGroups.length > 0 && matchedRows.length === 0
+              ? "No uploaded .zip chassis matches an existing order yet. Saving these images stores them by Chassis / VIN so they automatically attach as soon as matching orders are uploaded via Bulk upload or Create order."
+              : "Matched photos will attach immediately to existing orders, and remaining .zip chassis photos will be saved to the Auto-Match Queue for incoming orders."
+        }
+        to={matchedRows.length > 0 ? "Order Details & Auto-Match" : "Auto-Match Queue"}
         facts={[
-          { label: "Orders matched", value: plural(matchedRows.length, "order") },
-          { label: "Photos to append", value: plural(matchedImagesCount, "image") },
+          ...(matchedRows.length > 0
+            ? [
+                { label: "Orders matched now", value: plural(matchedRows.length, "order") },
+                { label: "Photos to attach", value: plural(matchedImagesCount, "image") },
+              ]
+            : []),
+          ...(unmatchedGroups.length > 0
+            ? [
+                { label: "Queued for future orders", value: plural(unmatchedGroups.length, "VIN") },
+                { label: "Photos to save", value: plural(unmatchedImagesCount, "image") },
+              ]
+            : []),
           { label: "Archives loaded", value: plural(archives.length, ".zip archive") },
         ]}
-        yesLabel="Attach photos"
+        yesLabel={matchedRows.length > 0 ? "Submit images" : "Save for auto-match"}
       />
+
+      {deletingQueuedVin && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeletingQueuedVin(null)}
+          onYes={() => {
+            try {
+              removePendingImageGroup({ id: user.id, role: user.role }, deletingQueuedVin);
+              toast.success("Queued images removed", deletingQueuedVin);
+              setDeletingQueuedVin(null);
+            } catch (e) {
+              toast.error("Couldn't remove images", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+            }
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Remove queued images for ${deletingQueuedVin}?`}
+          body="These saved photos will be cleared and will no longer auto-attach when an order with this VIN arrives."
+          facts={[{ label: "Chassis / VIN", value: deletingQueuedVin, mono: true }]}
+          yesLabel="Remove images"
+        />
+      )}
+
+      {deletingOrder && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeletingOrder(null)}
+          onYes={() => {
+            try {
+              removeOrder({ id: user.id, role: user.role }, deletingOrder.id);
+              toast.success("Order deleted", `${deletingOrder.id} · ${vehicleName(deletingOrder)}`);
+              setDeletingOrder(null);
+            } catch (e) {
+              toast.error("Couldn't delete order", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+            }
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete order ${deletingOrder.id}?`}
+          body="This permanently removes the order and its linked exceptions, approvals, billing records and notifications."
+          facts={[
+            { label: "Order", value: deletingOrder.id, mono: true },
+            { label: "Customer", value: deletingOrder.customer.name },
+            { label: "Vehicle", value: `${vehicleName(deletingOrder)} · ${deletingOrder.vehicle.vin}` },
+            { label: "Stage", value: statusOf(deletingOrder).label },
+          ]}
+          yesLabel="Delete order"
+        />
+      )}
     </div>
   );
 }

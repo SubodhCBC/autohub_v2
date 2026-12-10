@@ -3,13 +3,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { CarFront, ChevronLeft, ChevronRight, Download, Expand, ImageOff, Images, ZoomIn, ZoomOut } from "lucide-react";
+import { CarFront, ChevronLeft, ChevronRight, Download, Expand, ImageOff, Images, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
-import { buttonClasses } from "@/components/ui/FormControls";
+import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { vehicleName } from "@/domain/selectors";
 import { plural } from "@/lib/format";
 import type { Order } from "@/types/domain";
@@ -25,11 +26,17 @@ export function VehicleImagesGallery({
   order: o,
   embedded = false,
   canUpload = false,
+  canDelete = false,
+  onDeleteImage,
+  onClearAll,
   className,
 }: {
   order: Order;
   embedded?: boolean;
   canUpload?: boolean;
+  canDelete?: boolean;
+  onDeleteImage?: (imageId: string) => void;
+  onClearAll?: () => void;
   className?: string;
 }) {
   const images = o.vehicle.images ?? [];
@@ -38,6 +45,8 @@ export function VehicleImagesGallery({
 
   const [slide, setSlide] = useState<{ idx: number; dir: 1 | -1 } | null>(null);
   const [zoomed, setZoomed] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmImageId, setConfirmImageId] = useState<string | null>(null);
   const swipeStartX = useRef<number | null>(null);
   const activeThumbRef = useRef<HTMLButtonElement | null>(null);
 
@@ -123,7 +132,7 @@ export function VehicleImagesGallery({
             </button>
           ))}
         </div>
-        {(total > 1 || canUpload) && (
+        {(total > 1 || canUpload || (canDelete && total > 0)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-400">
             {total > 1 ? (
               <p>
@@ -132,11 +141,22 @@ export function VehicleImagesGallery({
             ) : (
               <span />
             )}
-            {canUpload && embedded && (
-              <Link href="/orders/images" className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700">
-                <Images className="size-3.5" /> Add images
-              </Link>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {canDelete && embedded && total > 0 && onClearAll && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="inline-flex items-center gap-1 font-semibold text-red-600 hover:text-red-700"
+                >
+                  <Trash2 className="size-3.5" /> Delete all
+                </button>
+              )}
+              {canUpload && embedded && (
+                <Link href="/orders/images" className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700">
+                  <Images className="size-3.5" /> Add images
+                </Link>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -210,6 +230,17 @@ export function VehicleImagesGallery({
               >
                 <Download className="size-4" />
               </a>
+              {canDelete && onDeleteImage && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmImageId(previewImg.id)}
+                  title="Delete photo"
+                  aria-label="Delete photo"
+                  className="inline-flex size-8 items-center justify-center rounded-lg bg-red-500/20 text-red-200 ring-1 ring-red-400/30 transition-colors hover:bg-red-600 hover:text-white"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              )}
             </div>
           </header>
 
@@ -302,11 +333,59 @@ export function VehicleImagesGallery({
     </Modal>
   );
 
+  const dialogs = (
+    <>
+      {confirmImageId && (
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmImageId(null)}
+          onYes={() => {
+            const id = confirmImageId;
+            setConfirmImageId(null);
+            if (total <= 1) closeSlider();
+            onDeleteImage?.(id);
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title="Delete this vehicle photo?"
+          body="This removes the photo from the order gallery."
+          facts={[
+            { label: "Order", value: o.id, mono: true },
+            { label: "Chassis / VIN", value: o.vehicle.vin, mono: true },
+          ]}
+          yesLabel="Delete photo"
+        />
+      )}
+      {confirmClear && (
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmClear(false)}
+          onYes={() => {
+            setConfirmClear(false);
+            closeSlider();
+            onClearAll?.();
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete all ${plural(total, "photo")}?`}
+          body="All vehicle photos on this order will be removed and the order will return to the Missing Images list."
+          facts={[
+            { label: "Order", value: o.id, mono: true },
+            { label: "Chassis / VIN", value: o.vehicle.vin, mono: true },
+            { label: "Photos", value: plural(total, "photo") },
+          ]}
+          yesLabel="Delete all photos"
+        />
+      )}
+    </>
+  );
+
   if (embedded) {
     return (
       <div className={cn("py-3", className)}>
         {content}
         {modal}
+        {dialogs}
       </div>
     );
   }
@@ -327,6 +406,11 @@ export function VehicleImagesGallery({
           <Badge variant={total > 0 ? "success" : "warning"}>
             {total > 0 ? plural(total, "photo") : "No photos"}
           </Badge>
+          {canDelete && total > 0 && onClearAll && (
+            <Button size="sm" variant="ghost" leftIcon={<Trash2 />} onClick={() => setConfirmClear(true)} className="text-red-600 hover:bg-red-50 hover:text-red-700">
+              Delete all
+            </Button>
+          )}
           {canUpload && (
             <Link href="/orders/images" className={buttonClasses("secondary", "sm")}>
               <Images className="size-3.5" /> {total > 0 ? "Add images" : "Upload images"}
@@ -336,6 +420,7 @@ export function VehicleImagesGallery({
       </header>
       <div className="p-4 sm:p-5">{content}</div>
       {modal}
+      {dialogs}
     </section>
   );
 }

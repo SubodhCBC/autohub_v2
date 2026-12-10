@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { FileSpreadsheet, RotateCcw, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { toast } from "@/components/ui/Toast";
@@ -16,7 +17,7 @@ import { CSV_GROUPS, isRequired } from "@/domain/imports";
 import { can, PermissionError } from "@/domain/permissions";
 import { userName } from "@/domain/selectors";
 import { WorkflowError } from "@/domain/workflow";
-import { discardImportRow, reprocessImportRow } from "@/store/db";
+import { discardImportRow, removeImportRow, reprocessImportRow } from "@/store/db";
 import { relative } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database, ImportRow } from "@/types/domain";
@@ -173,7 +174,9 @@ export function ImportRowsPanel({
   const rows = (db.importRows ?? []).filter((r) => r.status === "open" && (!batchId || r.batchId === batchId));
   const paged = usePaged(rows);
   const [fixing, setFixing] = useState<ImportRow | null>(null);
+  const [deleting, setDeleting] = useState<ImportRow | null>(null);
   const canFix = can(user.role, "orders.import");
+  const canDelete = can(user.role, "exceptions.delete");
 
   if (!rows.length) return null;
 
@@ -230,6 +233,17 @@ export function ImportRowsPanel({
                   <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => setFixing(r)}>
                     Fix
                   </Button>
+                ) : canDelete ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    leftIcon={<Trash2 />}
+                    aria-label={`Delete import row ${r.rowNo}`}
+                    onClick={() => setDeleting(r)}
+                    className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                  >
+                    Delete
+                  </Button>
                 ) : (
                   <span className="text-caption">Employee to fix</span>
                 )}
@@ -241,6 +255,32 @@ export function ImportRowsPanel({
       <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPageChange={paged.setPage} itemLabel="rows" />
 
       <FixImportRowModal db={db} user={user} fixing={fixing} onClose={() => setFixing(null)} stay={stay} />
+
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onYes={() => {
+            try {
+              removeImportRow({ id: user.id, role: user.role }, deleting.id);
+              toast.success("Import row deleted", `${deleting.fileName} row ${deleting.rowNo}`);
+              setDeleting(null);
+            } catch (err) {
+              toast.error("Couldn't delete row", err instanceof WorkflowError || err instanceof PermissionError ? err.message : "Please try again.");
+            }
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete import row ${deleting.rowNo}?`}
+          body="This permanently removes the failed bulk-upload row from Exceptions."
+          facts={[
+            { label: "File", value: deleting.fileName },
+            { label: "Customer", value: deleting.data.customer_name || "—" },
+            { label: "Chassis / VIN", value: deleting.data.vin || "—", mono: true },
+          ]}
+          yesLabel="Delete row"
+        />
+      )}
     </section>
   );
 }

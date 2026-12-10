@@ -3,13 +3,17 @@
 import { exceptionContext, STAGE_LABEL } from "@/domain/exceptionContext";
 import { FieldChips, StageChip } from "@/components/domain/ExceptionContext";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
-import { ACTIONS } from "@/domain/workflow";
+import { ACTIONS, WorkflowError } from "@/domain/workflow";
+import { can, PermissionError } from "@/domain/permissions";
+import { removeException } from "@/store/db";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
+import { toast } from "@/components/ui/Toast";
 import { useSearchParams } from "next/navigation";
 import { ImportRowsPanel } from "@/components/domain/ImportRowsPanel";
 import { useRecentlyChanged } from "@/store/live";
 import { useMemo, useState } from "react";
 import Link from "@/components/layout/PortalLink";
-import { CircleCheck, Clock, Lock, Plus, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CircleCheck, Clock, Lock, Plus, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useNow, useWorkspace, usePaged } from "@/hooks/useWorkspace";
 import { usePortalRouter } from "@/hooks/usePortal";
@@ -23,7 +27,7 @@ import { DatasetSwitch, SampleDataButton } from "@/components/layout/DatasetSwit
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RoleBadge } from "@/components/domain/badges";
 import { VehicleThumb } from "@/components/domain/VehicleThumb";
-import { vehicleName, myOpenExceptions } from "@/domain/selectors";
+import { exceptionsBadgeCount, vehicleName, myOpenExceptions } from "@/domain/selectors";
 import { PeopleCells, PeopleHeads, type PeopleColumns } from "@/components/domain/PeopleCells";
 import { age } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
@@ -84,6 +88,8 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
   // The checker works on orders from Approvals (its decisions live there).
   const orderHref = (id: string) => (user.role === "checker" ? `/approvals/${id}` : `/orders/${id}`);
   const canResolve = (e: OrderException) => e.status === "open" && user.role === e.ownerRole;
+  const canDelete = can(user.role, "exceptions.delete");
+  const [deleting, setDeleting] = useState<OrderException | null>(null);
 
   return (
     <>
@@ -103,7 +109,7 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
       {canRaise && <RaiseExceptionModal db={db} open={raising} onClose={() => setRaising(false)} run={run} />}
 
       <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label={user.role === "checker" ? "Open · on my approvals" : teamView ? "Open" :"Open exceptions"} value={mine.length} icon={<TriangleAlert />} tone="amber" />
+        <StatCard label={user.role === "checker" ? "Open · on my approvals" : teamView ? "Open" :"Open exceptions"} value={exceptionsBadgeCount(db, user.role)} icon={<TriangleAlert />} tone="amber" />
         <StatCard label="Oldest open" value={mine.length ? age(Math.max(...mine.map((e) => now - Date.parse(e.createdAt)))) : "—"} icon={<Lock />} tone="brand" />
         <StatCard label="Average age" value={mine.length ? `${avgAgeH}h` : "—"} icon={<Clock />} tone="neutral" />
         <StatCard label="Resolved · 7 days" value={resolved7} icon={<CircleCheck />} tone="sage" />
@@ -200,14 +206,27 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
                       <RoleBadge role={e.ownerRole} />
                     </TD>
                     <PeopleCells db={db} {...exceptionPeople(e)} />
-                    <TD align="right">
-                      <Link
-                        href={`/exceptions/${e.id}`}
-                        onClick={(ev) => ev.stopPropagation()}
-                        className={canResolve(e) ? buttonClasses("secondary", "sm") : "text-[13px] font-medium whitespace-nowrap text-brand-600 hover:text-brand-700"}
-                      >
-                        {canResolve(e) ? "Resolve" : "View"}
-                      </Link>
+                    <TD align="right" onClick={(ev) => ev.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-2">
+                        <Link
+                          href={`/exceptions/${e.id}`}
+                          className={canResolve(e) ? buttonClasses("secondary", "sm") : "text-[13px] font-medium whitespace-nowrap text-brand-600 hover:text-brand-700"}
+                        >
+                          {canResolve(e) ? "Resolve" : "View"}
+                        </Link>
+                        {canDelete && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            leftIcon={<Trash2 />}
+                            aria-label={`Delete exception ${e.id}`}
+                            onClick={() => setDeleting(e)}
+                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
                     </TD>
                   </TR>
                 );
@@ -216,6 +235,32 @@ function ExceptionsView({ db, user, run }: { db: Database; user: SessionUser; ru
           </Table>
         )}
       </TableCard>
+
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onYes={() => {
+            try {
+              removeException({ id: user.id, role: user.role }, deleting.id);
+              toast.success("Exception deleted", deleting.orderId);
+              setDeleting(null);
+            } catch (err) {
+              toast.error("Couldn't delete exception", err instanceof WorkflowError || err instanceof PermissionError ? err.message : "Please try again.");
+            }
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title="Delete this exception?"
+          body={deleting.blocking ? "Removing this blocking exception will also lift the hold it had on the order." : "This permanently removes the exception record."}
+          facts={[
+            { label: "Order", value: deleting.orderId, mono: true },
+            { label: "Reason", value: deleting.reason },
+            { label: "Severity", value: deleting.blocking ? "Blocking" : "Non-blocking" },
+          ]}
+          yesLabel="Delete exception"
+        />
+      )}
 
     </>
   );

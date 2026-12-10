@@ -12,12 +12,12 @@ import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { FilePickButton } from "@/components/domain/FilePickButton";
-import { columnOf, CSV_COLUMNS, csvTemplate, parseCsv, parseImportRows, type ParsedImportRow } from "@/domain/imports";
+import { columnOf, CSV_COLUMNS, csvTemplate, parseCsv, parseImportRows, resolveRowTargetQueue, type ParsedImportRow } from "@/domain/imports";
 import { WorkflowError } from "@/domain/workflow";
 import { StatusBadge } from "@/components/domain/badges";
 import { PermissionError } from "@/domain/permissions";
 import { clearImportHistory, runStagedImport } from "@/store/db";
-import type { SessionUser } from "@/types/auth";
+import { ROLE_LABELS, type SessionUser } from "@/types/auth";
 import type { Database, ImportBatch, ImportRow, Order } from "@/types/domain";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
@@ -105,27 +105,29 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
   const [busyData, setBusyData] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
-  const [dataFile, setDataFile] = useState<{ name: string; rows: ParsedImportRow[] } | null>(null);
+  const [rawFile, setRawFile] = useState<{ name: string; rawRows: string[][] } | null>(null);
+  const [updateExisting, setUpdateExisting] = useState(false);
 
   async function pickDataFile(file: File) {
     setProblem(null);
     if (!/\.(xlsx|xls|csv|tsv)$/i.test(file.name)) {
-      setDataFile(null);
+      setRawFile(null);
       setProblem({ fileName: file.name, message: "Only .xls, .xlsx, .csv, or .tsv files can be uploaded.", missing: [] });
       return;
     }
     if (file.size > MAX_DATA_BYTES) {
-      setDataFile(null);
+      setRawFile(null);
       setProblem({ fileName: file.name, message: "The data file is larger than 2 MB. Split it into smaller files.", missing: [] });
       return;
     }
     setBusyData(true);
     try {
       const rawRows = await parseDataFile(file);
-      const parsed = parseImportRows(db, { id: user.id, role: user.role }, rawRows);
-      setDataFile({ name: file.name, rows: parsed });
+      // Validate structure eagerly so missing-column errors show immediately on upload.
+      parseImportRows(db, { id: user.id, role: user.role }, rawRows, { updateExisting });
+      setRawFile({ name: file.name, rawRows });
     } catch (e) {
-      setDataFile(null);
+      setRawFile(null);
       const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "The file couldn't be read.";
       const m = /^Missing columns: (.+?)\./.exec(message);
       setProblem(
@@ -138,13 +140,29 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
     }
   }
 
+  const dataFile = useMemo(() => {
+    if (!rawFile) return null;
+    try {
+      const rows = parseImportRows(db, { id: user.id, role: user.role }, rawFile.rawRows, { updateExisting });
+      return { name: rawFile.name, rows };
+    } catch {
+      return null;
+    }
+  }, [rawFile, db, user.id, user.role, updateExisting]);
+
+  const existingVinSet = useMemo(() => new Set(db.orders.map((o) => o.vehicle.vin.trim().toUpperCase())), [db.orders]);
+  const existingMatchesCount = useMemo(
+    () => (dataFile ? dataFile.rows.filter((r) => r.vin && existingVinSet.has(r.vin)).length : 0),
+    [dataFile, existingVinSet],
+  );
+
   const staged = useMemo(() => {
     if (!dataFile) return null;
-    const ready: { row: ParsedImportRow }[] = [];
+    const ready: { row: ParsedImportRow; queue: ReturnType<typeof resolveRowTargetQueue> }[] = [];
     const flagged: { row: ParsedImportRow; reasons: string[] }[] = [];
 
     for (const row of dataFile.rows) {
-      if (row.valid) ready.push({ row });
+      if (row.valid) ready.push({ row, queue: resolveRowTargetQueue(row.data) });
       else flagged.push({ row, reasons: row.errors });
     }
 
@@ -155,10 +173,11 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
     if (!dataFile || !staged) return false;
     setCommitting(true);
     try {
-      // Strictly send ONLY validated ready rows to Price & PO; flagged rows NEVER go to Price & PO.
+      // Strictly send ONLY validated ready rows; flagged rows NEVER go to workflow queues.
       const readyPayload = staged.ready.map(({ row }) => ({
         rowNo: row.rowNo,
         data: row.data,
+        ...(row.existingOrderId ? { existingOrderId: row.existingOrderId } : {}),
       }));
       const flaggedPayload = sendFlaggedToExceptions
         ? staged.flagged.map(({ row, reasons }) => ({
@@ -170,13 +189,26 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
       const res = runStagedImport({ id: user.id, role: user.role }, dataFile.name, {
         ready: readyPayload,
         flagged: flaggedPayload,
+        updateExisting,
       });
+      const allDefaultPo =
+        staged.ready.length > 0 &&
+        staged.ready.every(({ queue, row }) => !row.existingOrderId && queue.targetStage === "pricing" && queue.ownerRole === "employee");
       if (res.batch.created > 0) {
-        toast.success(
-          "Sent to Price & PO",
-          `${plural(res.batch.created, "order")} ready for pricing${res.batch.failed ? ` · ${plural(res.batch.failed, "row")} sent to exceptions` : ""}`,
-        );
-        router.push("/queue?group=po");
+        const roleList = Array.from(new Set(staged.ready.map(({ queue }) => ROLE_LABELS[queue.ownerRole]))).join(", ");
+        if (allDefaultPo) {
+          toast.success(
+            "Sent to Price & PO",
+            `${plural(res.batch.created, "order")} ready for pricing${res.batch.failed ? ` · ${plural(res.batch.failed, "row")} sent to exceptions` : ""}`,
+          );
+          router.push("/queue?group=po");
+        } else {
+          toast.success(
+            "Orders synced across queues",
+            `${plural(res.batch.created, "order")} routed (${roleList})${res.batch.failed ? ` · ${plural(res.batch.failed, "row")} sent to exceptions` : ""}`,
+          );
+          router.push(`/orders/import/${res.batch.id}`);
+        }
       } else {
         toast.success("Sent to Exceptions", `${plural(res.batch.failed, "row")} flagged for review`);
         router.push(`/orders/import/${res.batch.id}`);
@@ -198,8 +230,14 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
     clearProblem: () => setProblem(null),
     dataFile,
     staged,
+    existingMatchesCount,
+    updateExisting,
+    setUpdateExisting,
     pickDataFile,
-    clearDataFile: () => setDataFile(null),
+    clearDataFile: () => {
+      setRawFile(null);
+      setUpdateExisting(false);
+    },
     commit,
   };
 }
@@ -471,6 +509,9 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
     clearProblem,
     dataFile,
     staged,
+    existingMatchesCount,
+    updateExisting,
+    setUpdateExisting,
     pickDataFile,
     clearDataFile,
     commit,
@@ -487,10 +528,22 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
 
   const open = db.settings.integrations.file_import !== "disabled";
   const recentBatches = useMemo(() => db.imports ?? [], [db.imports]);
+  const pendingPhotoMap = useMemo(
+    () => new Map((db.pendingImages ?? []).map((p) => [p.vin.trim().toUpperCase(), p.images.length])),
+    [db.pendingImages],
+  );
+  const orderById = useMemo(() => new Map(db.orders.map((o) => [o.id, o])), [db.orders]);
 
   const readyCount = staged?.ready.length ?? 0;
   const flaggedCount = staged?.flagged.length ?? 0;
   const totalRows = dataFile?.rows.length ?? 0;
+  const allDefaultPo =
+    !!staged?.ready.length &&
+    staged.ready.every(({ queue, row }) => !row.existingOrderId && queue.targetStage === "pricing" && queue.ownerRole === "employee");
+  const targetRolesLabel = useMemo(() => {
+    if (!staged?.ready.length) return "Exceptions";
+    return Array.from(new Set(staged.ready.map(({ queue }) => ROLE_LABELS[queue.ownerRole]))).join(" · ");
+  }, [staged]);
 
   // Breakdown of validation reasons sorted by frequency.
   const breakdown = useMemo(() => {
@@ -562,9 +615,13 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
   const commitLabel = committing
     ? "Sending…"
     : readyCount > 0 && sendFlagged && flaggedCount > 0
-      ? `Send ${readyCount.toLocaleString()} to Price & PO & Flag ${flaggedCount.toLocaleString()}`
+      ? allDefaultPo
+        ? `Send ${readyCount.toLocaleString()} to Price & PO & Flag ${flaggedCount.toLocaleString()}`
+        : `Submit ${readyCount.toLocaleString()} Ready & Flag ${flaggedCount.toLocaleString()}`
       : readyCount > 0
-        ? `Send ${readyCount.toLocaleString()} to Price & PO`
+        ? allDefaultPo
+          ? `Send ${readyCount.toLocaleString()} to Price & PO`
+          : `Submit ${readyCount.toLocaleString()} Orders to Queues`
         : `Send ${flaggedCount.toLocaleString()} to Exceptions`;
 
   const pct = (n: number) => (totalRows ? `${((n / totalRows) * 100).toFixed(totalRows >= 100 ? 1 : 0)}%` : "0%");
@@ -638,7 +695,21 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
               </div>
             </div>
 
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3 lg:shrink-0">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 lg:shrink-0">
+              {existingMatchesCount > 0 && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={updateExisting}
+                    onChange={(e) => {
+                      setUpdateExisting(e.target.checked);
+                      setPage(1);
+                    }}
+                    className="size-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  />
+                  Update matching VINs ({existingMatchesCount})
+                </label>
+              )}
               {flaggedCount > 0 && (
                 <label className="flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink-700">
                   <input
@@ -741,26 +812,50 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                     <TH className={COMPACT_TH}>Vehicle</TH>
                     <TH className={COMPACT_TH}>Chassis / VIN</TH>
                     <TH className={COMPACT_TH}>Route</TH>
+                    <TH className={COMPACT_TH}>Images</TH>
                     <TH className={COMPACT_TH}>Queue</TH>
                   </tr>
                 </THead>
                 <TBody>
-                  {filteredReady.slice(sliceStart, sliceEnd).map(({ row }) => (
-                    <TR key={row.rowNo}>
-                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{row.rowNo}</TD>
-                      <TD className={cn(COMPACT_TD, "sm:max-w-[220px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
-                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
-                        {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
-                      </TD>
-                      <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{row.vin}</TD>
-                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
-                        {row.data.origin_port || "—"} → {row.data.destination_port || "—"}
-                      </TD>
-                      <TD className={COMPACT_TD}>
-                        <Badge variant="success">Price &amp; PO</Badge>
-                      </TD>
-                    </TR>
-                  ))}
+                  {filteredReady.slice(sliceStart, sliceEnd).map(({ row, queue }) => {
+                    const queuedPhotos = pendingPhotoMap.get(row.vin) ?? 0;
+                    const existingPhotos = row.existingOrderId ? (orderById.get(row.existingOrderId)?.vehicle.images?.length ?? 0) : 0;
+                    return (
+                      <TR key={row.rowNo}>
+                        <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>
+                          <span>Row #{row.rowNo}</span>
+                          {row.existingOrderId && (
+                            <p className="mt-0.5 font-sans">
+                              <Badge variant="info">Update {row.existingOrderId}</Badge>
+                            </p>
+                          )}
+                        </TD>
+                        <TD className={cn(COMPACT_TD, "sm:max-w-[220px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
+                        <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
+                          {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
+                        </TD>
+                        <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{row.vin}</TD>
+                        <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
+                          {row.data.origin_port || "—"} → {row.data.destination_port || "—"}
+                        </TD>
+                        <TD className={COMPACT_TD}>
+                          {queuedPhotos > 0 ? (
+                            <Badge variant="success">{queuedPhotos} auto-match</Badge>
+                          ) : existingPhotos > 0 ? (
+                            <Badge variant="neutral">{existingPhotos} existing</Badge>
+                          ) : (
+                            <span className="text-[11.5px] text-ink-400">From Bulk images</span>
+                          )}
+                        </TD>
+                        <TD className={COMPACT_TD}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={queue.tone}>{queue.label}</Badge>
+                            <span className="text-[11px] font-medium text-ink-400">{ROLE_LABELS[queue.ownerRole]}</span>
+                          </div>
+                        </TD>
+                      </TR>
+                    );
+                  })}
                 </TBody>
               </Table>
             )
@@ -893,20 +988,22 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
           tone={readyCount > 0 ? "brand" : "danger"}
           title={
             readyCount > 0
-              ? `Send ${plural(readyCount, "ready order")} to Price & PO?`
+              ? allDefaultPo
+                ? `Send ${plural(readyCount, "ready order")} to Price & PO?`
+                : `Submit ${plural(readyCount, "ready order")} to destination queues?`
               : `Send ${plural(flaggedCount, "flagged row")} to Exceptions?`
           }
           body={
             readyCount > 0
-              ? `Ready orders will be created and opened in Price & PO for pricing and PO generation. Vehicle photos can be matched anytime from Bulk upload images.${
-                  sendFlagged && flaggedCount > 0 ? ` ${plural(flaggedCount, "flagged row")} will go to Exceptions only (never Price & PO).` : ""
+              ? `Ready orders will be created${updateExisting ? " or updated" : ""} and placed directly into each target role queue (${targetRolesLabel}), with any saved Auto-Match photos attached.${
+                  sendFlagged && flaggedCount > 0 ? ` ${plural(flaggedCount, "flagged row")} will go to Exceptions only.` : ""
                 }`
-              : "No ready orders will be created. Flagged rows never go to Price & PO and will open in Exceptions to be fixed."
+              : "No ready orders will be created. Flagged rows never enter workflow queues and will open in Exceptions to be fixed."
           }
-          to={readyCount > 0 ? "Price & PO" : "Exceptions"}
+          to={readyCount > 0 ? (allDefaultPo ? "Price & PO" : targetRolesLabel) : "Exceptions"}
           facts={[
             { label: "Data file", value: dataFile.name, mono: true },
-            { label: "Ready to Price & PO", value: plural(readyCount, "order") },
+            { label: allDefaultPo ? "Ready to Price & PO" : "Target role queues", value: `${plural(readyCount, "order")} · ${targetRolesLabel}` },
             ...(flaggedCount > 0
               ? [
                   {
@@ -916,7 +1013,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 ]
               : []),
           ]}
-          yesLabel={readyCount > 0 ? "Send to Price & PO" : "Send to Exceptions"}
+          yesLabel={readyCount > 0 ? (allDefaultPo ? "Send to Price & PO" : "Submit to queues") : "Send to Exceptions"}
         />
       )}
 

@@ -31,6 +31,7 @@ export type ZipImageEntry = {
 
 export type ZipUnmatchedGroup = {
   key: string;
+  inferredVin?: string;
   images: ZipImageEntry[];
 };
 
@@ -108,6 +109,15 @@ export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
 }
 
 const SINGLE_VIN_NAME = /^[A-HJ-NPR-Z0-9]{17}$/;
+const VIN_IN_TEXT = /\b[A-HJ-NPR-Z0-9]{17}\b/i;
+
+/** Extract a clean 17-character VIN from a filename, folder, or archive name when present. */
+export function extractVinCandidate(raw: string): string | null {
+  const alnum = normAlnum(raw);
+  if (SINGLE_VIN_NAME.test(alnum)) return alnum;
+  const hit = VIN_IN_TEXT.exec(raw.toUpperCase());
+  return hit ? hit[0].toUpperCase() : null;
+}
 
 /** Match a string against a set of normalized VINs. */
 function buildVinMatcher(knownVins: Set<string>) {
@@ -226,15 +236,38 @@ export function matchZipImagesToVins(images: ZipImageEntry[], knownVins: Set<str
       list.push(img);
       matchedByVin.set(hit, list);
     } else {
-      const guess = img.folderKey || img.fileTokens[0] || img.fileStem;
-      const list = unmatchedMap.get(guess) ?? [];
+      const archiveStem = img.archiveName ? normKey(img.archiveName.replace(/\.zip$/i, "")) : zipFileName ? normKey(zipFileName.replace(/\.zip$/i, "")) : "";
+      const vinGuess =
+        img.folderKeys.map(extractVinCandidate).find(Boolean) ??
+        img.fileTokens.map(extractVinCandidate).find(Boolean) ??
+        (archiveStem ? extractVinCandidate(archiveStem) : null);
+      const rawGuess = vinGuess || img.folderKey || archiveStem || img.fileTokens[0] || img.fileStem;
+      const list = unmatchedMap.get(rawGuess) ?? [];
       list.push(img);
-      unmatchedMap.set(guess, list);
+      unmatchedMap.set(rawGuess, list);
     }
   }
 
-  const unmatchedGroups: ZipUnmatchedGroup[] = Array.from(unmatchedMap.entries())
-    .map(([key, imgs]) => ({ key, images: imgs }))
+  // If multiple distinct archives had no VIN and shared the exact same generic folder name (e.g. "photos"),
+  // keep separate per-archive keys instead of merging unrelated .zips under one group.
+  const finalUnmatched = new Map<string, { vin?: string; images: ZipImageEntry[] }>();
+  for (const [key, imgs] of unmatchedMap.entries()) {
+    const vin = extractVinCandidate(key) ?? undefined;
+    const distinctArchives = Array.from(new Set(imgs.map((i) => i.archiveName).filter(Boolean)));
+    if (!vin && distinctArchives.length > 1) {
+      for (const arch of distinctArchives) {
+        const stem = normKey(arch.replace(/\.zip$/i, ""));
+        const archImgs = imgs.filter((i) => i.archiveName === arch);
+        const k = `${stem} / ${key}`;
+        finalUnmatched.set(k, { images: archImgs });
+      }
+    } else {
+      finalUnmatched.set(key, { vin, images: imgs });
+    }
+  }
+
+  const unmatchedGroups: ZipUnmatchedGroup[] = Array.from(finalUnmatched.entries())
+    .map(([key, { vin, images: imgs }]) => ({ key, inferredVin: vin, images: imgs }))
     .sort((a, b) => a.key.localeCompare(b.key));
 
   return { matchedByVin, unmatchedGroups, totalImages: images.length };

@@ -4,7 +4,7 @@ import { ExceptionMeta } from "@/components/domain/ExceptionContext";
 import { CustomerOrderPage } from "./CustomerOrderPage";
 import { RaiseExceptionModal } from "@/components/domain/RaiseException";
 import { InvoiceSteps, type InvoiceSent } from "@/components/domain/InvoiceSteps";
-import { SuccessDialog } from "@/components/domain/ConfirmDialogs";
+import { ConfirmDialog, SuccessDialog } from "@/components/domain/ConfirmDialogs";
 import { RecordPaymentModal } from "@/components/domain/RecordPaymentModal";
 import { ActionFlow, type FlowCopy } from "@/components/domain/ActionFlow";
 import { LaterFieldsForm, laterValues } from "@/components/domain/LaterFieldsForm";
@@ -45,6 +45,7 @@ import {
   TriangleAlert,
   Info,
   PencilLine,
+  Trash2,
   Truck,
   Workflow,
   Plus,
@@ -65,12 +66,13 @@ import { OrderStepper } from "@/components/domain/OrderProgress";
 import { StatusBadge } from "@/components/domain/badges";
 import { approvalGroupOf, currentTab, ORDER_TABS, queueFor, queueStageLabel, tabStep, type QueueGroup } from "@/domain/queue";
 import { actionsFor, EDIT_STEPS, nextStep, provenanceOf, type AvailableAction, type EditStepField } from "@/domain/orders";
-import { can } from "@/domain/permissions";
+import { can, PermissionError } from "@/domain/permissions";
 import { orderGroupKeys, orderViewPolicy, showsBanner, type OrderSectionId } from "@/domain/orderView";
 import { usePortalRouter } from "@/hooks/usePortal";
+import { removeOrder, removeOrderEvidence, removeOrderImages, removePayment } from "@/store/db";
 import { ClearanceHoldBanner, PaymentHoldBanner, RiskInspectionBanner, StockCheckBanner, OrderActions, PaymentsList, PendingChangeBanner, PoPanel, ReleasePanel } from "@/components/domain/OrderPanels";
 import { VehicleImagesGallery } from "@/components/domain/VehicleImagesGallery";
-import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, pendingApproval, statusOf, type ActionId } from "@/domain/workflow";
+import { ACTIONS, actionLabel, blockingExceptions, canRun, catalogueCharges, isOverride, pendingApproval, statusOf, WorkflowError, type ActionId } from "@/domain/workflow";
 import { columnOf, CREATE_FIELDS, ORDER_FIELDS, SECTION_LABEL, type OrderFieldSection } from "@/domain/imports";
 import { groupFields, INSPECTION_FIELDS, laterFieldsFor } from "@/domain/orderFields";
 import { employeeIdOf, requestedOf, updatedOf, userName, vehicleName } from "@/domain/selectors";
@@ -858,7 +860,7 @@ function FullDetailsModal({ db, order: o, open, onClose }: { db: Database; order
 }
 
 /** The order file: the Create order fields, what was added after creation, the PO, payment and release. */
-function OrderFile({ db, order: o, asCards }: { db: Database; order: Order; asCards?: boolean }) {
+function OrderFile({ db, order: o, asCards, canDeleteFinance, onDeletePayment }: { db: Database; order: Order; asCards?: boolean; canDeleteFinance?: boolean; onDeletePayment?: (index: number) => void }) {
   const po = o.billing?.po;
   const ship = laterFieldsFor("employee").filter((f) => o.record?.[columnOf(f)]);
   const rel = db.approvals.filter((a) => a.orderId === o.id && a.kind === "release").sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
@@ -904,7 +906,7 @@ function OrderFile({ db, order: o, asCards }: { db: Database; order: Order; asCa
             <FileText />,
             <div className={cn(asCards ? "plain p-5 sm:p-6" : "rounded-xl border border-slate-200 p-4 sm:p-5")}>
               <PoPanel db={db} order={o} />
-              <PaymentsList db={db} order={o} />
+              <PaymentsList db={db} order={o} canDelete={canDeleteFinance} onDeletePayment={onDeletePayment} />
             </div>,
           )}
         {(ship.length > 0 || rel || o.releasedAt) &&
@@ -1622,8 +1624,11 @@ const TAB_OWNER: Record<TabId, Role> = {
 };
 
 function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser; order: Order }) {
+  const router = usePortalRouter();
+  const [deletingOrder, setDeletingOrder] = useState(false);
   const st = statusOf(o);
   const isAdmin = user.role === "admin";
+  const canDeleteOrder = can(user.role, "orders.delete");
   const released = o.stage === "released";
   const blockers = blockingExceptions(db, o.id);
   const blocked = blockers.length > 0 && !released;
@@ -1642,7 +1647,7 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
   const stageLabel = isAdmin ? st.label : queueStageLabel(queueFor(db, user.role), o);
   const mine = st.owner === user.role;
   // No chip when it's this role's turn ("Your step" isn't shown on the overview).
-  const turn = isAdmin ? "View only" : released ? "Completed" : mine ? null : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
+  const turn = isAdmin ? (canDeleteOrder ? "Admin oversight" : "View only") : released ? "Completed" : mine ? null : st.owner === "none" ? st.label : `With ${ROLE_LABELS[st.owner]}`;
   const actor = { id: user.id, role: user.role };
   // What this role may do from the overview (domain/orderView): Admin oversees and acts on nothing.
   const policy = orderViewPolicy(user.role);
@@ -1703,7 +1708,7 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
                 {o.invoice?.invoiceNo && o.invoice.balance > 0.005 && <span className="text-[12px] font-medium text-amber-700">{moneyExact(o.invoice.balance)} due</span>}
               </div>
             </div>
-            {(workHref || editHref) && (
+            {(workHref || editHref || canDeleteOrder) && (
               <div className="flex flex-wrap items-center gap-2">
                 {editHref && (
                   <Link href={editHref} className={buttonClasses("secondary", "md")}>
@@ -1716,6 +1721,16 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
                     Open in {user.role === "checker" ? "Approvals" : "my work queue"}
                     <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
                   </Link>
+                )}
+                {canDeleteOrder && (
+                  <Button
+                    variant="secondary"
+                    leftIcon={<Trash2 />}
+                    onClick={() => setDeletingOrder(true)}
+                    className="text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                  >
+                    Delete order
+                  </Button>
                 )}
               </div>
             )}
@@ -1806,6 +1821,32 @@ function OrderOverview({ db, user, order: o }: { db: Database; user: SessionUser
         </div>
         <DetailsAccordion db={db} user={user} order={o} stateOf={stateOf} cur={tabs[cur].id} />
       </div>
+
+      <ConfirmDialog
+        open={deletingOrder}
+        onClose={() => setDeletingOrder(false)}
+        onYes={() => {
+          try {
+            removeOrder(actor, o.id);
+            toast.success("Order deleted", `${o.id} · ${vehicleName(o)}`);
+            setDeletingOrder(false);
+            router.push("/orders");
+          } catch (e) {
+            toast.error("Couldn't delete order", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+          }
+        }}
+        icon={<Trash2 />}
+        tone="danger"
+        title={`Delete order ${o.id}?`}
+        body="This permanently removes the order and its linked exceptions, approvals, billing records and notifications."
+        facts={[
+          { label: "Order", value: o.id, mono: true },
+          { label: "Customer", value: o.customer.name },
+          { label: "Vehicle", value: `${vehicleName(o)} · ${o.vehicle.vin}` },
+          { label: "Stage", value: st.label },
+        ]}
+        yesLabel="Delete order"
+      />
     </div>
   );
 }
@@ -1929,6 +1970,9 @@ const emptyNote = (text: string) => <p className="rounded-xl bg-slate-50/80 px-4
  * change made in another portal shows here as soon as it lands.
  */
 function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; user: SessionUser; order: Order; stateOf: (id: TabId) => SectionState; cur: TabId }) {
+  const actor = { id: user.id, role: user.role };
+  const canDeleteOrder = can(user.role, "orders.delete");
+  const canDeleteFinance = can(user.role, "finance.delete");
   const policy = orderViewPolicy(user.role);
   const po = o.billing?.po;
   const record = recordGroups(o.record);
@@ -2058,7 +2102,21 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       icon: <FileText />,
       title: "Documents",
       meta: documentsSummaryMeta(o),
-      body: <OrderDocumentsPanel db={db} order={o} />,
+      body: (
+        <OrderDocumentsPanel
+          db={db}
+          order={o}
+          canDelete={canDeleteOrder}
+          onDeleteDoc={(docId) => {
+            try {
+              removeOrderEvidence(actor, o.id, docId);
+              toast.success("Document deleted", o.id);
+            } catch (e) {
+              toast.error("Couldn't delete document", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+            }
+          }}
+        />
+      ),
     },
     pricing: {
       id: "pricing",
@@ -2084,7 +2142,21 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(16_24_40/0.04)] sm:p-5">
           <PoPanel db={db} order={o} />
           {/* Every payment taken, with its reference and proof — Finance's own record. */}
-          {policy.ledger && <PaymentsList db={db} order={o} />}
+          {policy.ledger && (
+            <PaymentsList
+              db={db}
+              order={o}
+              canDelete={canDeleteFinance}
+              onDeletePayment={(idx) => {
+                try {
+                  removePayment(actor, o.id, idx);
+                  toast.success("Payment deleted", o.invoice?.invoiceNo ?? o.id);
+                } catch (e) {
+                  toast.error("Couldn't delete payment", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+                }
+              }}
+            />
+          )}
         </div>
       ),
     },
@@ -2143,7 +2215,21 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       icon: <ScrollText />,
       title: "Order file",
       meta: "Every field, the PO, payments and the release",
-      body: <OrderFile db={db} order={o} />,
+      body: (
+        <OrderFile
+          db={db}
+          order={o}
+          canDeleteFinance={canDeleteFinance}
+          onDeletePayment={(idx) => {
+            try {
+              removePayment(actor, o.id, idx);
+              toast.success("Payment deleted", o.invoice?.invoiceNo ?? o.id);
+            } catch (e) {
+              toast.error("Couldn't delete payment", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+            }
+          }}
+        />
+      ),
     },
   };
 
@@ -2162,7 +2248,31 @@ function DetailsAccordion({ db, user, order: o, stateOf, cur }: { db: Database; 
       </Badge>
     ),
     meta: o.vehicle.vin,
-    body: <VehicleImagesGallery order={o} embedded canUpload={can(user.role, "orders.import")} className="py-0" />,
+    body: (
+      <VehicleImagesGallery
+        order={o}
+        embedded
+        canUpload={can(user.role, "orders.import")}
+        canDelete={canDeleteOrder}
+        onDeleteImage={(imgId) => {
+          try {
+            removeOrderImages(actor, o.id, imgId);
+            toast.success("Vehicle photo deleted", o.id);
+          } catch (e) {
+            toast.error("Couldn't delete photo", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+          }
+        }}
+        onClearAll={() => {
+          try {
+            removeOrderImages(actor, o.id);
+            toast.success("Vehicle images cleared", o.id);
+          } catch (e) {
+            toast.error("Couldn't clear images", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+          }
+        }}
+        className="py-0"
+      />
+    ),
   };
 
   const anchorIdx =
@@ -2489,8 +2599,19 @@ function documentsSummaryMeta(o: Order): string {
 }
 
 /** PO, Invoices, and vehicle-related export certificate / supporting documents. */
-function OrderDocumentsPanel({ db, order: o }: { db: Database; order: Order }) {
+function OrderDocumentsPanel({
+  db,
+  order: o,
+  canDelete = false,
+  onDeleteDoc,
+}: {
+  db: Database;
+  order: Order;
+  canDelete?: boolean;
+  onDeleteDoc?: (docId: string) => void;
+}) {
   const [doc, setDoc] = useState<BillingDocKind | null>(null);
+  const [confirmDoc, setConfirmDoc] = useState<{ id: string; fileName: string } | null>(null);
   const po = o.billing?.po;
   const inv = o.invoice;
   const docs = o.evidence ?? [];
@@ -2563,7 +2684,20 @@ function OrderDocumentsPanel({ db, order: o }: { db: Database; order: Order }) {
                     </p>
                   </div>
                 </div>
-                <Badge variant={d.kind === "export_certificate" ? "info" : "neutral"}>{EVIDENCE_NAME[d.kind] ?? "Document"}</Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant={d.kind === "export_certificate" ? "info" : "neutral"}>{EVIDENCE_NAME[d.kind] ?? "Document"}</Badge>
+                  {canDelete && onDeleteDoc && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDoc({ id: d.id, fileName: d.fileName })}
+                      aria-label={`Delete ${d.fileName}`}
+                      title="Delete document"
+                      className="flex size-7 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -2573,6 +2707,26 @@ function OrderDocumentsPanel({ db, order: o }: { db: Database; order: Order }) {
       </DetailCard>
 
       <BillingDocModal db={db} order={o} kind={doc} onClose={() => setDoc(null)} />
+
+      {confirmDoc && (
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmDoc(null)}
+          onYes={() => {
+            onDeleteDoc?.(confirmDoc.id);
+            setConfirmDoc(null);
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete ${confirmDoc.fileName}?`}
+          body="This removes the attached document from the order record."
+          facts={[
+            { label: "Order", value: o.id, mono: true },
+            { label: "File", value: confirmDoc.fileName },
+          ]}
+          yesLabel="Delete document"
+        />
+      )}
     </div>
   );
 }

@@ -10,8 +10,9 @@
  * the same matrix in its guards.
  *
  * Role intent
- * - Admin:         oversight and configuration. Sees everything, manages users,
- *                  and rules; views every order but runs no order workflow step itself.
+ * - Admin:         oversight, configuration and deletions. Sees everything, manages users
+ *                  and rules, and can remove erroneous orders, invoices, payments,
+ *                  exceptions, images, or user accounts; runs no workflow step itself.
  * - Employee:      operations. Creates and confirms orders, sets the price breakdown,
  *                  generates the PO, requests and performs the release.
  * - Finance:       checks and clears payments (ledger + invoice), reconciliation.
@@ -30,17 +31,21 @@ export type Permission =
   | "orders.edit"
   | "orders.import"
   | "orders.export"
+  | "orders.delete"
   | "exceptions.view"
+  | "exceptions.delete"
   | "approvals.view"
   | "approvals.decide"
   | "finance.view"
   | "finance.export"
+  | "finance.delete"
   | "reconciliation.view"
   | "reconciliation.run"
   | "reconciliation.export"
   | "audit.view"
   | "audit.export"
   | "users.manage"
+  | "users.delete"
   | "rules.manage";
 
 const MATRIX: Record<Role, readonly Permission[]> = {
@@ -48,14 +53,18 @@ const MATRIX: Record<Role, readonly Permission[]> = {
     "dashboard.view",
     "orders.view",
     "orders.export",
+    "orders.delete",
     "exceptions.view",
+    "exceptions.delete",
     "finance.view",
     "finance.export",
+    "finance.delete",
     "reconciliation.view",
     "reconciliation.export",
     "audit.view",
     "audit.export",
     "users.manage",
+    "users.delete",
     "rules.manage",
   ],
   employee: ["dashboard.view", "queue.view", "orders.view", "orders.capture", "orders.edit", "orders.import", "orders.export", "exceptions.view", "audit.view", "audit.export"],

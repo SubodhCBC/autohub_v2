@@ -31,7 +31,7 @@ import { StatCard } from "./StatCard";
 import { CardTitle } from "./CardTitle";
 import { DatasetSwitch } from "@/components/layout/DatasetSwitch";
 import { useNow } from "@/hooks/useWorkspace";
-import { adminKpis, collections, hasVehicleImages, paymentPosition, vehicleName, weeklyThroughput } from "@/domain/selectors";
+import { adminKpis, collections, exceptionsBadgeCount, hasVehicleImages, paymentPosition, vehicleName, weeklyThroughput } from "@/domain/selectors";
 import { date, greeting, money, moneyCompact } from "@/lib/format";
 import type { SessionUser } from "@/types/auth";
 import type { Database } from "@/types/domain";
@@ -260,7 +260,7 @@ export function AdminDashboard({ user, db }: { user: SessionUser; db: Database }
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Active orders" value={k.active.value} icon={<ClipboardList />} tone="neutral" href="/orders" />
         <StatCard label="Awaiting Payment" value={moneyCompact(k.awaiting.value)} icon={<CircleDollarSign />} tone="amber" href="/invoices" />
-        <StatCard label="Open exceptions" value={k.exceptions.value} icon={<TriangleAlert />} tone="red" href="/exceptions" />
+        <StatCard label="Open exceptions" value={exceptionsBadgeCount(db, user.role)} icon={<TriangleAlert />} tone="red" href="/exceptions" />
         <StatCard label="Released · 30 days" value={k.released.value} icon={<Truck />} tone="sage" href="/orders?stage=released" />
       </div>
 

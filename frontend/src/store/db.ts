@@ -24,7 +24,8 @@ import { createOrder, editOrder, type NewOrderInput } from "@/domain/orders";
 import type { CustomerAccountCreated } from "@/domain/customers";
 import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
-import { attachBulkImages, clearImportBatch, commitStagedImport, discardRow, importCsv, importRows, reprocessRow, type BulkImageAttachItem, type StagedImportInput } from "@/domain/imports";
+import { attachBulkImages, clearImportBatch, commitStagedImport, discardRow, importCsv, importRows, reprocessRow, type BulkImageAttachItem, type PendingImageQueueItem, type StagedImportInput } from "@/domain/imports";
+import { deleteBillingEntry, deleteException, deleteImportRow, deleteOrder, deleteOrderEvidence, deleteOrderImages, deletePayment, deletePendingImageGroup, deleteUser } from "@/domain/admin";
 import type { Database, OrderStage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
@@ -463,14 +464,57 @@ export function clearImportHistory(actor: Actor, batchId?: string) {
   apply((db) => clearImportBatch(db, actor, batchId));
 }
 
-export function runAttachBulkImages(actor: Actor, matches: BulkImageAttachItem[]) {
-  let out: { updatedOrders: number; totalPhotos: number } | null = null;
+export function runAttachBulkImages(actor: Actor, matches: BulkImageAttachItem[], pendingItems: PendingImageQueueItem[] = []) {
+  let out: { updatedOrders: number; totalPhotos: number; queuedGroups: number; queuedPhotos: number } | null = null;
   apply((db) => {
-    const res = attachBulkImages(db, actor, matches);
-    out ??= { updatedOrders: res.updatedOrders, totalPhotos: res.totalPhotos };
+    const res = attachBulkImages(db, actor, matches, pendingItems);
+    out ??= { updatedOrders: res.updatedOrders, totalPhotos: res.totalPhotos, queuedGroups: res.queuedGroups, queuedPhotos: res.queuedPhotos };
     return res.db;
   });
   return out!;
+}
+
+export function removePendingImageGroup(actor: Actor, vin: string) {
+  apply((db) => deletePendingImageGroup(db, actor, vin));
+}
+
+/** Admin delete writers — every deletion checks its Permission and logs to the audit trail. */
+export function removeOrder(actor: Actor, orderId: string) {
+  apply((db) => deleteOrder(db, actor, orderId));
+}
+
+export function removeOrderImages(actor: Actor, orderId: string, imageId?: string) {
+  apply((db) => deleteOrderImages(db, actor, orderId, imageId));
+}
+
+export function removeOrderEvidence(actor: Actor, orderId: string, evidenceId: string) {
+  apply((db) => deleteOrderEvidence(db, actor, orderId, evidenceId));
+}
+
+export function removeBillingEntry(actor: Actor, orderId: string) {
+  let out: { kind: "invoice" | "po"; ref: string } | null = null;
+  apply((db) => {
+    const res = deleteBillingEntry(db, actor, orderId);
+    out ??= { kind: res.kind, ref: res.ref };
+    return res.db;
+  });
+  return out!;
+}
+
+export function removePayment(actor: Actor, orderId: string, paymentIndex: number) {
+  apply((db) => deletePayment(db, actor, orderId, paymentIndex));
+}
+
+export function removeException(actor: Actor, exceptionId: string) {
+  apply((db) => deleteException(db, actor, exceptionId));
+}
+
+export function removeImportRow(actor: Actor, rowId: string) {
+  apply((db) => deleteImportRow(db, actor, rowId));
+}
+
+export function removeUser(actor: Actor, userId: string) {
+  apply((db) => deleteUser(db, actor, userId));
 }
 
 /** Daily reconciliation: match clean records, route differences to finance. */

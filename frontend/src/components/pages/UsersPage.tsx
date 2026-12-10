@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { cardSurface } from "@/lib/surfaces";
 import { maybeCountUp } from "@/components/motion/CountUp";
-import { can, type Permission } from "@/domain/permissions";
+import { can, PermissionError, type Permission } from "@/domain/permissions";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   BadgeCheck,
@@ -11,6 +11,7 @@ import {
   CarFront,
   KeyRound,
   Shield,
+  Trash2,
   Users,
   Check,
   Copy,
@@ -36,12 +37,13 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button, Field, Input } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { toast } from "@/components/ui/Toast";
 import { RoleBadge, UserStatusBadge } from "@/components/domain/badges";
 import { NoAccess } from "./NoAccess";
-import { ACTIONS } from "@/domain/workflow";
+import { ACTIONS, WorkflowError } from "@/domain/workflow";
 import { nextEmployeeId } from "@/domain/selectors";
-import { update } from "@/store/db";
+import { removeUser, update } from "@/store/db";
 import { dateTime, relative } from "@/lib/format";
 import Link from "@/components/layout/PortalLink";
 import { useSearchParams } from "next/navigation";
@@ -61,7 +63,7 @@ const INVITABLE: Role[] = ["employee", "finance", "checker", "customer"];
 const isBuyer = (role: Role) => role === "customer";
 
 const ROLE_CARDS: Record<string, { icon: ReactNode; blurb: string }> = {
-  admin: { icon: <Shield />, blurb: "Oversees the workspace — users, rules and every order, view only" },
+  admin: { icon: <Shield />, blurb: "Oversees the workspace — users, rules, orders and deletions" },
   employee: { icon: <Briefcase />, blurb: "Captures orders and works the queue" },
   finance: { icon: <Wallet />, blurb: "Invoices, payments and payment clearing" },
   checker: { icon: <BadgeCheck />, blurb: "Risk checks before the PO and release clearance" },
@@ -272,11 +274,15 @@ function UserIdentity({ u, me }: { u: StaffUser; me?: SessionUser }) {
 const AREA_ROWS: [string, Permission][] = [
   ["Work queue", "queue.view"],
   ["Capture orders", "orders.capture"],
+  ["Delete orders & media", "orders.delete"],
   ["View approvals", "approvals.view"],
   ["Decide approvals", "approvals.decide"],
   ["Invoices & payments", "finance.view"],
+  ["Delete invoices & payments", "finance.delete"],
+  ["Delete exceptions", "exceptions.delete"],
   ["Audit trail", "audit.view"],
   ["Users & roles", "users.manage"],
+  ["Delete users", "users.delete"],
 ];
 
 export function UsersPage() {
@@ -300,9 +306,13 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
   const [editing, setEditing] = useState<StaffUser | null>(null);
   /** The user whose details are open (click a row). */
   const [viewing, setViewing] = useState<StaffUser | null>(null);
+  const [deleting, setDeleting] = useState<StaffUser | null>(null);
   const [edit, setEdit] = useState<UserForm>(EMPTY_INVITE);
 
   const actor = { id: me.id, role: me.role };
+  const canDeleteUsers = can(me.role, "users.delete");
+  const activeAdmins = db.users.filter((u) => u.role === "admin" && u.status === "active").length;
+  const canDeleteTarget = (u: StaffUser) => canDeleteUsers && u.id !== me.id && !(u.role === "admin" && u.status === "active" && activeAdmins <= 1);
   const lastActive = (id: string) => db.audit.find((e) => e.actorId === id)?.at;
 
   const staff = db.users;
@@ -598,9 +608,23 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                             </Button>
                           </div>
                         ) : u.status === "suspended" ? (
-                          <Button size="sm" variant="secondary" onClick={() => setStatus(u, "active")}>
-                            Reactivate
-                          </Button>
+                          <div className="flex justify-end gap-1.5">
+                            <Button size="sm" variant="secondary" onClick={() => setStatus(u, "active")}>
+                              Reactivate
+                            </Button>
+                            {canDeleteTarget(u) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                leftIcon={<Trash2 />}
+                                aria-label={`Delete ${u.name}`}
+                                onClick={() => setDeleting(u)}
+                                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                              >
+                                Delete
+                              </Button>
+                            )}
+                          </div>
                         ) : (
                           <div className="flex justify-end gap-1.5">
                             {isBuyer(u.role) && (
@@ -614,6 +638,18 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
                             <Button size="sm" variant="secondary" className="text-red-600 hover:text-red-700" onClick={() => setStatus(u, "suspended")}>
                               Suspend
                             </Button>
+                            {canDeleteTarget(u) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                leftIcon={<Trash2 />}
+                                aria-label={`Delete ${u.name}`}
+                                onClick={() => setDeleting(u)}
+                                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                              >
+                                Delete
+                              </Button>
+                            )}
                           </div>
                         )}
                       </TD>
@@ -637,7 +673,39 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
           setViewing(null);
           openEdit(u);
         }}
+        canDelete={viewing ? canDeleteTarget(viewing) : false}
+        onDelete={(u) => {
+          setViewing(null);
+          setDeleting(u);
+        }}
       />
+
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onYes={() => {
+            try {
+              removeUser(actor, deleting.id);
+              toast.success("User deleted", `${deleting.name} · ${deleting.email}`);
+              setDeleting(null);
+            } catch (e) {
+              toast.error("Couldn't delete user", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+            }
+          }}
+          icon={<Trash2 />}
+          tone="danger"
+          title={`Delete user ${deleting.name}?`}
+          body="This permanently removes their portal account and sign-in access. Existing orders and audit entries remain recorded."
+          facts={[
+            { label: "Name", value: deleting.name },
+            { label: "Email", value: deleting.email },
+            { label: "Role", value: ROLE_LABELS[deleting.role] },
+            { label: "ID", value: deleting.employeeId, mono: true },
+          ]}
+          yesLabel="Delete user"
+        />
+      )}
 
       <Modal
         open={inviting}
@@ -784,7 +852,7 @@ function UsersView({ db, me }: { db: Database; me: SessionUser }) {
  * Users & roles › a user's details: who they are, how to reach them, their account (status, MFA,
  * invited by and when, last active), what they've done in the workflow and their latest activity.
  */
-function UserDetails({ db, user: u, me, onClose, onEdit }: { db: Database; user: StaffUser | null; me: SessionUser; onClose: () => void; onEdit: (u: StaffUser) => void }) {
+function UserDetails({ db, user: u, me, onClose, onEdit, canDelete, onDelete }: { db: Database; user: StaffUser | null; me: SessionUser; onClose: () => void; onEdit: (u: StaffUser) => void; canDelete?: boolean; onDelete?: (u: StaffUser) => void }) {
   if (!u) return <Modal open={false} onClose={onClose} title="">{null}</Modal>;
   const events = db.audit.filter((e) => e.actorId === u.id);
   const last = u.lastActiveAt ?? events[0]?.at;
@@ -833,6 +901,16 @@ function UserDetails({ db, user: u, me, onClose, onEdit }: { db: Database; user:
       icon={<User />}
       footer={
         <>
+          {canDelete && onDelete && (
+            <Button
+              variant="secondary"
+              leftIcon={<Trash2 />}
+              onClick={() => onDelete(u)}
+              className="mr-auto text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            >
+              Delete user
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
@@ -1000,7 +1078,9 @@ function RolesTab({ db }: { db: Database }) {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[13px] text-ink-400">None — view only</p>
+                    <p className="text-[13px] text-ink-400">
+                      {r === "admin" ? "Oversight, rules & deletions — no workflow steps" : "None — view only"}
+                    </p>
                   )}
                 </div>
                 <div>

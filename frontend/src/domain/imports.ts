@@ -13,6 +13,7 @@
 import type { Role } from "@/types/auth";
 import type { Customer, Database, ImportBatch, ImportRow, PendingVehicleImages, VehicleImage } from "@/types/domain";
 import { createOrder, findDuplicate, isValidChassis, type NewOrderInput } from "./orders";
+import { ensureCustomerAccount, type CustomerAccountCreated } from "./customers";
 import { assertCan } from "./permissions";
 import { plural } from "@/lib/format";
 import { audit, catalogueCharges, claimPendingImages, runAction, statusOf, WorkflowError, type Actor } from "./workflow";
@@ -570,6 +571,7 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
   const createdIds: string[] = [];
   const updatedIds: string[] = [];
   const failed: ImportRow[] = [];
+  const accounts: CustomerAccountCreated[] = [];
 
   for (const item of staged.ready) {
     const updateExisting = staged.updateExisting || !!item.existingOrderId;
@@ -600,6 +602,13 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
         target.highRiskNote = input.highRiskNote;
       }
       audit(draft, actor, "Order updated via bulk import", `${existingOrderId} (${target.vehicle.vin}) updated from ${fileName}`, existingOrderId);
+      // The buyer on an updated order may be new to us — a changed email is a different person
+      // to the Customer portal, which scopes orders by email. Open their way in as well.
+      const updatedAccount = ensureCustomerAccount(draft, actor, target.customer, existingOrderId);
+      if (updatedAccount) {
+        accounts.push(updatedAccount);
+        audit(draft, actor, "Customer portal access sent", `Temporary password emailed to ${updatedAccount.email} · ${updatedAccount.reference}`, existingOrderId);
+      }
       draft = routeImportedOrderToStage(draft, existingOrderId, targetStage, actor);
       updatedIds.push(existingOrderId);
       continue;
@@ -607,6 +616,7 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
 
     if (item.images?.length) input.vehicle = { ...input.vehicle, images: item.images };
     const res = createOrder(draft, actor, input);
+    if (res.account) accounts.push(res.account);
     draft = routeImportedOrderToStage(res.db, res.id, targetStage, actor);
     createdIds.push(res.id);
   }
@@ -636,7 +646,7 @@ export function commitStagedImport(db: Database, actor: Actor, fileName: string,
     "Bulk import",
     `${fileName} · ${plural(batch.total, "row")} · ${plural(createdIds.length, "order")} created${updatedIds.length ? ` · ${plural(updatedIds.length, "order")} updated` : ""} · ${batch.failed} sent to exceptions`,
   );
-  return { db: draft, batch, createdIds, updatedIds, failed };
+  return { db: draft, batch, createdIds, updatedIds, failed, accounts };
 }
 
 /** Run pre-parsed spreadsheet rows (.xlsx, .csv, .tsv): create orders from valid rows, keep invalid rows as import exceptions. */

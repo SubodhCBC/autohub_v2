@@ -130,7 +130,7 @@ export type ReadyRow = { row: ParsedImportRow; queue: ReturnType<typeof resolveR
 /** A row held back until something is put right or it is skipped. */
 export type BlockedRow = { row: ParsedImportRow; fixed: boolean };
 /** What the last upload did, shown in place of sending anyone to another page. */
-export type LastRun = { fileName: string; created: number; blocked: number; skipped: number; skippedRows?: number; value: number; to: string };
+export type LastRun = { fileName: string; created: number; blocked: number; skipped: number; value: number; to: string; accounts: number };
 
 /**
  * Upload Vehicle Bulk Data File.
@@ -295,6 +295,7 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
         created: res.batch.created,
         blocked: res.batch.failed,
         skipped: skippedCount,
+        accounts: res.accounts.length,
         value,
         to: res.batch.created > 0 ? (allDefaultPo ? "Price & PO" : roles.join(" · ")) : "Exceptions",
       });
@@ -1039,6 +1040,11 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                   {lastRun.created > 0 && lastRun.blocked > 0 ? ` · ${plural(lastRun.blocked, "blocked row")} to Exceptions` : ""}
                   {lastRun.skipped > 0 ? ` · ${plural(lastRun.skipped, "row")} skipped` : ""}
                 </p>
+                {lastRun.accounts > 0 && (
+                  <p className="mt-0.5 text-[12px] text-ink-500">
+                    {plural(lastRun.accounts, "buyer")} got portal access — their temporary password was emailed to them.
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">

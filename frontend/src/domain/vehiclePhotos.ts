@@ -136,7 +136,7 @@ export function attachZipPhotos(
     if (fresh.length) {
       target.vehicle = { ...target.vehicle, images: [...existing, ...fresh] };
       target.updatedAt = now;
-      audit(draft, actor, "Vehicle photos attached", `${plural(fresh.length, "photo")} added to ${chassis} from ${zip.name}`, target.id);
+      audit(draft, actor, "Vehicle images attached", `${plural(fresh.length, "photo")} added to ${chassis} from ${zip.name}`, target.id);
     }
     return {
       db: draft,
@@ -204,7 +204,7 @@ export function attachWaitingPhotos(db: Database, actor: Actor, orderId: string)
 
   order.vehicle = { ...order.vehicle, images: [...(order.vehicle.images ?? []), ...fresh] };
   order.updatedAt = new Date().toISOString();
-  audit(draft, actor, "Vehicle photos attached", `${plural(fresh.length, "waiting photo")} attached to ${order.vehicle.vin}`, order.id);
+  audit(draft, actor, "Vehicle images attached", `${plural(fresh.length, "waiting photo")} attached to ${order.vehicle.vin}`, order.id);
   return { db: draft, attached: fresh.length };
 }
 

@@ -159,7 +159,7 @@ function InvoiceForm({
             <span className="font-semibold text-ink-900 tabular-nums">{moneyExact(breakdown.total)}</span> · billed to {o.record?.["DOCUMENT CONSIGNEE NAME"] || o.customer.name} · emailed to {o.customer.email} · due{" "}
             {date(invoiceDueAt(new Date().toISOString(), dueDays))}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
             <Button variant="ghost" onClick={onCancel}>
               Cancel
             </Button>

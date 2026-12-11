@@ -234,7 +234,7 @@ function ProfileDetails({ me, record, actor }: { me: SessionUser; record?: Staff
             </>
           )}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-end">
           <Button
             variant="ghost"
             disabled={!dirty}

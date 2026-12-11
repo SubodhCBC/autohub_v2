@@ -343,7 +343,7 @@ export function ResolveExceptionPage() {
                     </div>
                   </Field>
                 </div>
-                <footer className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3.5">
+                <footer className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 sm:flex-row sm:justify-end">
                   <Button variant="secondary" onClick={() => router.push("/exceptions")}>
                     Cancel
                   </Button>

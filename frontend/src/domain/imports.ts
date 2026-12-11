@@ -96,6 +96,19 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const badDate = (v: string) => !!v && v !== "0" && Number.isNaN(Date.parse(normDate(v)));
 
+/**
+ * One thing wrong with one row.
+ *
+ * `message` names the row's own problem ("Duplicate chassis — already on AH-25050");
+ * `kind` and `summary` are the same for every row with that problem, so the Issues
+ * summary can count them together instead of listing one chip per order.
+ */
+export type RowIssue = { field?: string; label: string; message: string; kind: string; summary: string };
+
+const FIELD_LABEL = new Map(ORDER_FIELDS.map((f) => [f.key, f.label] as const));
+/** Field key → the label staff see on the order form. */
+export const labelOf = (field: string) => FIELD_LABEL.get(field) ?? field;
+
 const NUMBER_FIELDS = ORDER_FIELDS.filter((f) => f.type === "number" && f.key !== "year");
 const DATE_FIELDS = ORDER_FIELDS.filter((f) => f.type === "date");
 
@@ -193,10 +206,11 @@ export function buildOrderInput(db: Database, data: Record<string, string>, acto
   };
 }
 
-/** Header row + one example row, for the downloadable template. */
-export function csvTemplate() {
-  const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return [CSV_COLUMNS.map((c) => q(columnOf(c))).join(","), CSV_COLUMNS.map((c) => q(c.example)).join(",")].join("\n") + "\n";
+/** Turn a grid into delimited text: "," for .csv, a tab for .tsv. */
+export function toDelimited(grid: string[][], sep: "," | "\t") {
+  const needsQuote = sep === "\t" ? /["\n\t]/ : /[",\n]/;
+  const q = (v: string) => (needsQuote.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return grid.map((row) => row.map(q).join(sep)).join("\n") + "\n";
 }
 
 /** Excel in some regions saves with ";" — detect the separator from the header line. */
@@ -210,12 +224,53 @@ function detectDelimiter(text: string) {
 }
 
 const HEADER_ALIASES: Record<string, string> = {
+  // Where the row should land
   queue: "queue_stage",
   stage: "queue_stage",
   workflow_stage: "queue_stage",
   target_stage: "queue_stage",
   target_queue: "queue_stage",
   highrisk: "high_risk",
+  // Chassis — the column spelled the most ways
+  vin_no: "vin",
+  vin_number: "vin",
+  chassis: "vin",
+  chassis_number: "vin",
+  frame_no: "vin",
+  frame_number: "vin",
+  // References
+  lot_no: "source_ref",
+  lot_number: "source_ref",
+  stock_no: "source_ref",
+  reference: "source_ref",
+  ref: "source_ref",
+  // People
+  buyer: "customer_name",
+  customer: "customer_name",
+  consignee: "consignee_name",
+  // Vehicle
+  model_name: "model",
+  car_model: "model",
+  color: "colour",
+  car_colour: "colour",
+  odometer: "odometer_km",
+  mileage_km: "odometer_km",
+  engine_capacity: "engine_cc",
+  engine_size_cc: "engine_cc",
+  // Money
+  fob: "price",
+  fob_price: "price",
+  purchase_price: "price",
+  buy_price: "price",
+  // Freight
+  vessel_name: "vessel",
+  voyage: "voyage_no",
+  port_of_loading: "origin_port",
+  loading_port: "origin_port",
+  departure_port: "origin_port",
+  port_of_discharge: "destination_port",
+  discharge_port: "destination_port",
+  arrival_port: "destination_port",
 };
 
 /** Header cell → field key. Accepts the key ("customer_name"), the record column ("BUYER NAME"), form label, or alias. */
@@ -260,30 +315,32 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-/** Validate one CSV row with the shared rules; bad or duplicate chassis fails unless `updateExisting` is on. */
+/** Check one row with the shared rules; bad or duplicate chassis fails unless `updateExisting` is on. */
 export function validateRow(
   db: Database,
   data: Record<string, string>,
   seenVins: Set<string>,
   actor: Actor,
   opts?: { updateExisting?: boolean },
-): { input?: NewOrderInput; existingOrderId?: string; errors: string[] } {
-  const errors = Object.values(fieldErrors(db, data));
+): { input?: NewOrderInput; existingOrderId?: string; errors: string[]; issues: RowIssue[] } {
+  const issues: RowIssue[] = Object.entries(fieldErrors(db, data)).map(([field, message]) => ({ field, label: labelOf(field), message, kind: field, summary: message }));
+  const chassisIssue = (kind: string, message: string, summary = message) => issues.push({ field: "vin", label: labelOf("vin"), message, kind, summary });
   const vin = (data.vin ?? "").trim().toUpperCase();
   let existingOrderId: string | undefined;
   if (vin) {
-    if (!isValidChassis(vin)) errors.push("Chassis must be a 17-character VIN");
+    if (!isValidChassis(vin)) chassisIssue("vin_format", "Chassis must be a 17-character VIN");
     const dupe = findDuplicate(db, vin);
     if (dupe) {
       if (opts?.updateExisting) existingOrderId = dupe.id;
-      else errors.push(`Duplicate chassis — already on ${dupe.id}`);
+      else chassisIssue("vin_on_order", `Duplicate chassis — already on ${dupe.id}`, "Chassis is already on an order");
     } else if (seenVins.has(vin)) {
-      errors.push("Duplicate chassis — appears earlier in this file");
+      chassisIssue("vin_in_file", "Duplicate chassis — appears earlier in this file", "Chassis appears twice in this file");
     }
   }
-  if (errors.length) return { errors };
+  const errors = issues.map((i) => i.message);
+  if (errors.length) return { errors, issues };
   seenVins.add(vin);
-  return { errors, existingOrderId, input: buildOrderInput(db, data, actor, "import") };
+  return { errors, issues, existingOrderId, input: buildOrderInput(db, data, actor, "import") };
 }
 
 function assertIntakeOpen(db: Database) {
@@ -297,25 +354,74 @@ export type ParsedImportRow = {
   valid: boolean;
   existingOrderId?: string;
   errors: string[];
+  issues: RowIssue[];
 };
 
-/** Parse & validate spreadsheet rows without mutating the database, for staged cross-match review. */
-export function parseImportRows(db: Database, actor: Actor, rawRows: string[][], opts?: { updateExisting?: boolean }): ParsedImportRow[] {
+/** What the heading row told us: the columns we read, the ones we skipped, the ones still needed. */
+export type SheetColumns = { recognised: string[]; ignored: string[]; missing: string[] };
+
+export type ImportSheet = { rows: ParsedImportRow[]; columns: SheetColumns };
+
+export type ParseSheetOptions = {
+  updateExisting?: boolean;
+  /** Fills blanks in every row — used by the port of loading picker on the file card. */
+  defaults?: Record<string, string>;
+  /** Edits made on the review screen, keyed by row number. This upload only. */
+  overrides?: Record<number, Record<string, string>>;
+};
+
+/** Read the heading row: field keys, plus the read / skipped / still-needed column split. */
+export function readSheetColumns(db: Database, headerCells: string[]): SheetColumns & { header: string[] } {
+  const header = headerCells.map(headerKey);
+  const fields = new Set(ORDER_FIELDS.map((f) => f.key));
+  const recognised: string[] = [];
+  const ignored: string[] = [];
+  headerCells.forEach((cell, i) => {
+    const key = header[i];
+    if (fields.has(key)) {
+      if (!recognised.includes(key)) recognised.push(key);
+    } else if (cell.trim()) ignored.push(cell.trim());
+  });
+  const missing = ORDER_FIELDS.filter((f) => isRequired(db, f) && !recognised.includes(f.key)).map(columnOf);
+  return { header, recognised, ignored, missing };
+}
+
+/**
+ * Read and check a whole file without touching the workspace.
+ *
+ * A file is only turned away when there is nothing to work with — fewer than two columns we
+ * recognise and a required one absent. Short of that the rows are always kept and blocked, so
+ * the upload gets put right on screen instead of back in the spreadsheet.
+ */
+export function parseImportSheet(db: Database, actor: Actor, rawRows: string[][], opts?: ParseSheetOptions): ImportSheet {
   assertCan(actor.role, "orders.import");
   assertIntakeOpen(db);
   const rows = rawRows.filter((r) => r.some((v) => v.trim() !== ""));
-  if (rows.length < 2) throw new WorkflowError("The file has no data rows.");
-  const header = rows[0].map(headerKey);
-  const missing = ORDER_FIELDS.filter((c) => isRequired(db, c) && !header.includes(c.key)).map(columnOf);
-  if (missing.length) throw new WorkflowError(`Missing columns: ${missing.join(", ")}. Add them to the file and upload it again.`);
+  if (rows.length < 2) throw new WorkflowError("Row 1 is the column headings and there is nothing under it. Add at least one vehicle and upload the file again.");
 
+  const { header, recognised, ignored, missing } = readSheetColumns(db, rows[0]);
+  if (recognised.length < 2 && missing.length) {
+    throw new WorkflowError(`Missing columns: ${missing.join(", ")}. Add them to the file and upload it again.`);
+  }
+
+  const defaults = Object.entries(opts?.defaults ?? {}).filter(([, v]) => !!v);
   const seen = new Set<string>();
-  return rows.slice(1).map((cells, i) => {
-    const data = Object.fromEntries(header.map((h, j) => [h, (cells[j] ?? "").trim()]));
+  const parsed = rows.slice(1).map((cells, i) => {
+    const rowNo = i + 2;
+    const data: Record<string, string> = Object.fromEntries(header.map((h, j) => [h, (cells[j] ?? "").trim()]));
+    for (const [k, v] of defaults) if (!data[k]) data[k] = v;
+    Object.assign(data, opts?.overrides?.[rowNo] ?? {});
     const vin = (data.vin ?? "").trim().toUpperCase();
-    const { input, existingOrderId, errors } = validateRow(db, data, seen, actor, opts);
-    return { rowNo: i + 2, data, vin, valid: !!input, existingOrderId, errors };
+    const { input, existingOrderId, errors, issues } = validateRow(db, data, seen, actor, opts);
+    return { rowNo, data, vin, valid: !!input, existingOrderId, errors, issues };
   });
+
+  return { rows: parsed, columns: { recognised, ignored, missing } };
+}
+
+/** Just the rows, for callers that have already dealt with the heading row. */
+export function parseImportRows(db: Database, actor: Actor, rawRows: string[][], opts?: ParseSheetOptions): ParsedImportRow[] {
+  return parseImportSheet(db, actor, rawRows, opts).rows;
 }
 
 export type StagedImportInput = {

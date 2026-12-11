@@ -1,44 +1,65 @@
+/* eslint-disable @next/next/no-img-element -- vehicle photos are data URLs read out of a zip */
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "next/navigation";
 import { readSheet } from "read-excel-file/browser";
-import { AlertTriangle, ArrowRight, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileSpreadsheet, FileUp, FileX2, History, Images, Lock, RotateCcw, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Ban, BookOpenCheck, CheckCircle2, CircleCheck, ClipboardCheck, Download, FileSpreadsheet, FileUp, FileX2, History, ImageOff, Images, Info, LayoutList, Lock, PencilLine, SkipForward, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
-import { cardPadding, cardSurface } from "@/lib/surfaces";
+import { cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { FilePickButton } from "@/components/domain/FilePickButton";
-import { columnOf, CSV_COLUMNS, csvTemplate, parseCsv, parseImportRows, resolveRowTargetQueue, type ParsedImportRow } from "@/domain/imports";
+import {
+  ORDER_FIELDS,
+  parseCsv,
+  parseImportSheet,
+  resolveRowTargetQueue,
+  toDelimited,
+  valueNzdOf,
+  type ParsedImportRow,
+  type SheetColumns,
+} from "@/domain/imports";
 import { WorkflowError } from "@/domain/workflow";
-import { StatusBadge } from "@/components/domain/badges";
 import { PermissionError } from "@/domain/permissions";
 import { clearImportHistory, runStagedImport } from "@/store/db";
 import { ROLE_LABELS, type SessionUser } from "@/types/auth";
-import type { Database, ImportBatch, ImportRow, Order } from "@/types/domain";
+import type { Database, ImportBatch } from "@/types/domain";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
-import { FixImportRowModal } from "@/components/domain/ImportRowsPanel";
-import { useWorkspace } from "@/hooks/useWorkspace";
-import { usePortalRouter } from "@/hooks/usePortal";
-import { can } from "@/domain/permissions";
-import { BackLink } from "@/components/layout/BackLink";
+import { BulkRowFixModal, FieldRulesModal } from "@/components/domain/BulkRowFixModal";
+import { SAMPLE_SHEET_NAME, sampleSheetRows, templateSheetRows } from "@/mocks/sampleVehicleSheet";
 import { TableSearch } from "@/components/layout/PageSection";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { NoAccess } from "./NoAccess";
-import { dateTime, plural, relative } from "@/lib/format";
-import { userName, vehicleName } from "@/domain/selectors";
+import { money, plural, relative } from "@/lib/format";
+import { userName } from "@/domain/selectors";
 
-export function downloadTemplate() {
-  const url = URL.createObjectURL(new Blob([csvTemplate()], { type: "text/csv;charset=utf-8" }));
+function saveBlob(fileName: string, body: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([body], { type: `${mime};charset=utf-8` }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = "autohub-order-template.csv";
+  a.download = fileName;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** The column template as a comma-separated file: every column, with ten vehicles filled in. */
+export function downloadTemplate() {
+  saveBlob("autohub-vehicle-template.csv", toDelimited(templateSheetRows(), ","), "text/csv");
+}
+
+/** The same template, tab-separated, for anyone pasting straight out of another system. */
+export function downloadTemplateTsv() {
+  saveBlob("autohub-vehicle-template.tsv", toDelimited(templateSheetRows(), "\t"), "text/tab-separated-values");
+}
+
+/** The same template as a workbook, for Excel users. */
+export async function downloadTemplateXlsx() {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(templateSheetRows()), "Vehicles");
+  XLSX.writeFile(wb, "autohub-vehicle-template.xlsx");
 }
 
 export function downloadCsvFile(fileName: string, rows: string[][]) {
@@ -52,21 +73,30 @@ export function downloadCsvFile(fileName: string, rows: string[][]) {
   URL.revokeObjectURL(url);
 }
 
-function downloadFlaggedDataCsv(sourceName: string, flagged: { row: ParsedImportRow; reasons: string[] }[]) {
+/** Blocked rows, one line per thing to put right, so the list can be worked through off-screen. */
+function downloadBlockedCsv(sourceName: string, blocked: { row: ParsedImportRow }[]) {
   const base = sourceName.replace(/\.[^.]+$/, "");
-  const header = ["ROW", "FLAGGED REASONS", ...CSV_COLUMNS.map(columnOf)];
-  const lines = flagged.map(({ row, reasons }) => [
-    String(row.rowNo),
-    reasons.join(" | "),
-    ...CSV_COLUMNS.map((c) => row.data[c.key] ?? ""),
-  ]);
-  downloadCsvFile(`${base}-flagged-rows.csv`, [header, ...lines]);
+  const header = ["Row", "Ref. no.", "Chassis no.", "Field", "Issue"];
+  const lines = blocked.flatMap(({ row }) =>
+    (row.issues.length ? row.issues : [{ label: "Row", message: "Blocked" }]).map((i) => [
+      String(row.rowNo),
+      row.data.source_ref ?? "",
+      row.data.vin ?? "",
+      i.label,
+      i.message,
+    ]),
+  );
+  downloadCsvFile(`${base}-blocked-rows.csv`, [header, ...lines]);
 }
 
 /** Why a whole file was refused (nothing imported), shown under the drop zone. */
 export type UploadProblem = { fileName: string; message: string; missing: string[] };
 
 const MAX_DATA_BYTES = 2 * 1024 * 1024;
+
+/** What the reader accepts. Anything delimited is read as text; workbooks go through a sheet reader. */
+const DATA_FILE_RE = /\.(xlsx|xls|csv|tsv|txt)$/i;
+const DATA_ACCEPT = ".xlsx,.xls,.csv,.tsv,.txt";
 
 function formatSheetCell(cell: unknown, localDate = false): string {
   if (cell === null || cell === undefined) return "";
@@ -95,128 +125,190 @@ async function parseDataFile(file: File): Promise<string[][]> {
   return parseCsv(await file.text());
 }
 
+/** A row that is good to go, with the queue it will land in. */
+export type ReadyRow = { row: ParsedImportRow; queue: ReturnType<typeof resolveRowTargetQueue>; fixed: boolean };
+/** A row held back until something is put right or it is skipped. */
+export type BlockedRow = { row: ParsedImportRow; fixed: boolean };
+/** What the last upload did, shown in place of sending anyone to another page. */
+export type LastRun = { fileName: string; created: number; blocked: number; skipped: number; skippedRows?: number; value: number; to: string };
+
 /**
- * Standalone vehicle data bulk upload: accepts .xls, .xlsx, .csv, or .tsv files,
- * validates rows against Create order rules, sends Ready rows directly to Price & PO,
- * and separates invalid rows for Exceptions review.
+ * Upload Vehicle Bulk Data File.
+ *
+ * Reads the file, checks every row against the Create order rules, and holds the result on
+ * screen to review. Ready rows go to Price & PO on submit; blocked rows get fixed or skipped
+ * here, or go to Exceptions.
+ *
+ * Fixes, skips and the port of loading fallback all live in this hook and count for this
+ * upload only — the file that was uploaded is never rewritten.
  */
 function useBulkDataUpload(db: Database, user: SessionUser) {
-  const router = usePortalRouter();
   const [busyData, setBusyData] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
   const [rawFile, setRawFile] = useState<{ name: string; rawRows: string[][] } | null>(null);
   const [updateExisting, setUpdateExisting] = useState(false);
+  const [defaultPol, setDefaultPol] = useState("");
+  const [overrides, setOverrides] = useState<Record<number, Record<string, string>>>({});
+  const [fixedRows, setFixedRows] = useState<number[]>([]);
+  const [skippedRows, setSkippedRows] = useState<number[]>([]);
+  const [lastRun, setLastRun] = useState<LastRun | null>(null);
 
-  async function pickDataFile(file: File) {
+  /** Put the screen back to an empty desk, ready for the next file. */
+  function clearDataFile() {
+    setRawFile(null);
+    setOverrides({});
+    setFixedRows([]);
+    setSkippedRows([]);
+    setDefaultPol("");
+    setUpdateExisting(false);
+  }
+
+  function load(name: string, rawRows: string[][]) {
     setProblem(null);
-    if (!/\.(xlsx|xls|csv|tsv)$/i.test(file.name)) {
-      setRawFile(null);
-      setProblem({ fileName: file.name, message: "Only .xls, .xlsx, .csv, or .tsv files can be uploaded.", missing: [] });
-      return;
-    }
-    if (file.size > MAX_DATA_BYTES) {
-      setRawFile(null);
-      setProblem({ fileName: file.name, message: "The data file is larger than 2 MB. Split it into smaller files.", missing: [] });
-      return;
-    }
-    setBusyData(true);
+    setLastRun(null);
+    setOverrides({});
+    setFixedRows([]);
+    setSkippedRows([]);
+    setDefaultPol("");
+    setUpdateExisting(false);
     try {
-      const rawRows = await parseDataFile(file);
-      // Validate structure eagerly so missing-column errors show immediately on upload.
-      parseImportRows(db, { id: user.id, role: user.role }, rawRows, { updateExisting });
-      setRawFile({ name: file.name, rawRows });
+      // Read it once up front, so a file we cannot make sense of is turned away on the spot.
+      parseImportSheet(db, { id: user.id, role: user.role }, rawRows);
+      setRawFile({ name, rawRows });
     } catch (e) {
       setRawFile(null);
       const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "The file couldn't be read.";
       const m = /^Missing columns: (.+?)\./.exec(message);
       setProblem(
         m
-          ? { fileName: file.name, message: "Some required columns aren't in the file, so nothing was staged. Add these columns and upload it again.", missing: m[1].split(", ") }
-          : { fileName: file.name, message, missing: [] },
+          ? {
+              fileName: name,
+              message: "Too little of this file could be recognised to read it, so nothing was staged. Start from the template, or add these columns and upload it again.",
+              missing: m[1].split(", "),
+            }
+          : { fileName: name, message, missing: [] },
       );
+    }
+  }
+
+  async function pickDataFile(file: File) {
+    setProblem(null);
+    if (!DATA_FILE_RE.test(file.name)) {
+      setRawFile(null);
+      setProblem({ fileName: file.name, message: "Upload an .xlsx, .xls, .csv, .tsv or .txt file.", missing: [] });
+      return;
+    }
+    if (file.size > MAX_DATA_BYTES) {
+      setRawFile(null);
+      setProblem({ fileName: file.name, message: "The file is larger than 2 MB. Split it and upload the parts one after another.", missing: [] });
+      return;
+    }
+    setBusyData(true);
+    try {
+      load(file.name, await parseDataFile(file));
+    } catch {
+      setRawFile(null);
+      setProblem({ fileName: file.name, message: "The file couldn't be read.", missing: [] });
     } finally {
       setBusyData(false);
     }
   }
 
-  const dataFile = useMemo(() => {
+  /** Loads a small ready-made file, so the review step can be tried without building one. */
+  function loadSample() {
+    load(SAMPLE_SHEET_NAME, sampleSheetRows());
+  }
+
+  const sheet = useMemo(() => {
     if (!rawFile) return null;
     try {
-      const rows = parseImportRows(db, { id: user.id, role: user.role }, rawFile.rawRows, { updateExisting });
-      return { name: rawFile.name, rows };
+      const parsed = parseImportSheet(db, { id: user.id, role: user.role }, rawFile.rawRows, {
+        updateExisting,
+        defaults: { origin_port: defaultPol },
+        overrides,
+      });
+      return { name: rawFile.name, ...parsed };
     } catch {
       return null;
     }
-  }, [rawFile, db, user.id, user.role, updateExisting]);
+  }, [rawFile, db, user.id, user.role, updateExisting, defaultPol, overrides]);
 
   const existingVinSet = useMemo(() => new Set(db.orders.map((o) => o.vehicle.vin.trim().toUpperCase())), [db.orders]);
   const existingMatchesCount = useMemo(
-    () => (dataFile ? dataFile.rows.filter((r) => r.vin && existingVinSet.has(r.vin)).length : 0),
-    [dataFile, existingVinSet],
+    () => (sheet ? sheet.rows.filter((r) => r.vin && existingVinSet.has(r.vin)).length : 0),
+    [sheet, existingVinSet],
   );
 
+  const skipped = useMemo(() => new Set(skippedRows), [skippedRows]);
+  const fixed = useMemo(() => new Set(fixedRows), [fixedRows]);
+
   const staged = useMemo(() => {
-    if (!dataFile) return null;
-    const ready: { row: ParsedImportRow; queue: ReturnType<typeof resolveRowTargetQueue> }[] = [];
-    const flagged: { row: ParsedImportRow; reasons: string[] }[] = [];
+    if (!sheet) return null;
+    const ready: ReadyRow[] = [];
+    const blocked: BlockedRow[] = [];
+    const left: ParsedImportRow[] = [];
 
-    for (const row of dataFile.rows) {
-      if (row.valid) ready.push({ row, queue: resolveRowTargetQueue(row.data) });
-      else flagged.push({ row, reasons: row.errors });
+    for (const row of sheet.rows) {
+      if (skipped.has(row.rowNo)) {
+        left.push(row);
+        continue;
+      }
+      if (row.valid) ready.push({ row, queue: resolveRowTargetQueue(row.data), fixed: fixed.has(row.rowNo) });
+      else blocked.push({ row, fixed: fixed.has(row.rowNo) });
     }
+    // Rows just put right sit at the top of Ready, so the fix is plain to see.
+    ready.sort((a, b) => Number(b.fixed) - Number(a.fixed) || a.row.rowNo - b.row.rowNo);
 
-    return { ready, flagged };
-  }, [dataFile]);
+    return { ready, blocked, skipped: left, rows: sheet.rows, columns: sheet.columns };
+  }, [sheet, skipped, fixed]);
 
-  async function commit(sendFlaggedToExceptions: boolean) {
-    if (!dataFile || !staged) return false;
+  async function commit(sendBlocked: boolean) {
+    if (!sheet || !staged) return false;
     setCommitting(true);
     try {
-      // Strictly send ONLY validated ready rows; flagged rows NEVER go to workflow queues.
+      // Only checked ready rows are created; blocked rows never enter a work queue.
       const readyPayload = staged.ready.map(({ row }) => ({
         rowNo: row.rowNo,
         data: row.data,
         ...(row.existingOrderId ? { existingOrderId: row.existingOrderId } : {}),
       }));
-      const flaggedPayload = sendFlaggedToExceptions
-        ? staged.flagged.map(({ row, reasons }) => ({
-            rowNo: row.rowNo,
-            data: row.data,
-            errors: reasons,
-          }))
+      const blockedPayload = sendBlocked
+        ? staged.blocked.map(({ row }) => ({ rowNo: row.rowNo, data: row.data, errors: row.errors }))
         : [];
-      const res = runStagedImport({ id: user.id, role: user.role }, dataFile.name, {
-        ready: readyPayload,
-        flagged: flaggedPayload,
-        updateExisting,
-      });
       const allDefaultPo =
         staged.ready.length > 0 &&
         staged.ready.every(({ queue, row }) => !row.existingOrderId && queue.targetStage === "pricing" && queue.ownerRole === "employee");
+      const roles = Array.from(new Set(staged.ready.map(({ queue }) => ROLE_LABELS[queue.ownerRole])));
+      const value = staged.ready.reduce((sum, { row }) => sum + valueNzdOf(row.data.price ?? "", row.data.currency ?? ""), 0);
+      const skippedCount = staged.skipped.length;
+
+      const res = runStagedImport({ id: user.id, role: user.role }, sheet.name, {
+        ready: readyPayload,
+        flagged: blockedPayload,
+        updateExisting,
+      });
+
+      // The upload finishes here — the outcome is shown in place rather than on another page.
+      setLastRun({
+        fileName: sheet.name,
+        created: res.batch.created,
+        blocked: res.batch.failed,
+        skipped: skippedCount,
+        value,
+        to: res.batch.created > 0 ? (allDefaultPo ? "Price & PO" : roles.join(" · ")) : "Exceptions",
+      });
+      const tail = res.batch.failed ? ` · ${plural(res.batch.failed, "blocked row")} to Exceptions` : "";
       if (res.batch.created > 0) {
-        const roleList = Array.from(new Set(staged.ready.map(({ queue }) => ROLE_LABELS[queue.ownerRole]))).join(", ");
-        if (allDefaultPo) {
-          toast.success(
-            "Sent to Price & PO",
-            `${plural(res.batch.created, "order")} ready for pricing${res.batch.failed ? ` · ${plural(res.batch.failed, "row")} sent to exceptions` : ""}`,
-          );
-          router.push("/queue?group=po");
-        } else {
-          toast.success(
-            "Orders synced across queues",
-            `${plural(res.batch.created, "order")} routed (${roleList})${res.batch.failed ? ` · ${plural(res.batch.failed, "row")} sent to exceptions` : ""}`,
-          );
-          router.push(`/orders/import/${res.batch.id}`);
-        }
+        toast.success(allDefaultPo ? "Sent to Price & PO" : "Sent to their queues", `${plural(res.batch.created, "order")}${tail}`);
       } else {
-        toast.success("Sent to Exceptions", `${plural(res.batch.failed, "row")} flagged for review`);
-        router.push(`/orders/import/${res.batch.id}`);
+        toast.success("Sent to Exceptions", `${plural(res.batch.failed, "blocked row")} to work through`);
       }
+      clearDataFile();
       return true;
     } catch (e) {
-      const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Failed to complete bulk upload.";
-      setProblem({ fileName: dataFile.name, message, missing: [] });
+      const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "The upload couldn't be completed.";
+      setProblem({ fileName: sheet.name, message, missing: [] });
       return false;
     } finally {
       setCommitting(false);
@@ -228,16 +320,26 @@ function useBulkDataUpload(db: Database, user: SessionUser) {
     committing,
     problem,
     clearProblem: () => setProblem(null),
-    dataFile,
+    sheet,
     staged,
+    lastRun,
+    dismissLastRun: () => setLastRun(null),
     existingMatchesCount,
     updateExisting,
     setUpdateExisting,
+    defaultPol,
+    setDefaultPol,
     pickDataFile,
-    clearDataFile: () => {
-      setRawFile(null);
-      setUpdateExisting(false);
+    loadSample,
+    clearDataFile,
+    applyFix: (rowNo: number, data: Record<string, string>) => {
+      setOverrides((o) => ({ ...o, [rowNo]: data }));
+      setFixedRows((f) => (f.includes(rowNo) ? f : [...f, rowNo]));
+      setSkippedRows((k) => k.filter((n) => n !== rowNo));
     },
+    skipped,
+    skipRow: (rowNo: number) => setSkippedRows((k) => (k.includes(rowNo) ? k : [...k, rowNo])),
+    restoreRow: (rowNo: number) => setSkippedRows((k) => k.filter((n) => n !== rowNo)),
     commit,
   };
 }
@@ -271,44 +373,6 @@ export function UploadProblemCard({ problem, onClose }: { problem: UploadProblem
           </div>
         </div>
       )}
-    </section>
-  );
-}
-
-/** Earlier uploads, newest first, each opening its result page. */
-export function RecentUploads({ db }: { db: Database }) {
-  const batches = (db.imports ?? []).slice(0, 6);
-  if (!batches.length) return null;
-  const toFix = (id: string) => (db.importRows ?? []).filter((r) => r.batchId === id && r.status === "open").length;
-  return (
-    <section className={cn(cardSurface, "hover:translate-y-0")}>
-      <div className="flex items-center gap-3 border-b border-line bg-slate-50/90 px-5 py-3.5">
-        <History className="size-4 text-ink-400" />
-        <h3 className="text-[14px] font-semibold text-ink-900">Recent uploads</h3>
-      </div>
-      <ul className="divide-y divide-line">
-        {batches.map((b) => {
-          const fix = toFix(b.id);
-          return (
-            <li key={b.id}>
-              <Link href={`/orders/import/${b.id}`} className="group flex items-center gap-3 px-5 py-3 transition-colors hover:bg-slate-50/70">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-ink-500 ring-1 ring-slate-200 ring-inset">
-                  <FileSpreadsheet className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] font-medium text-ink-800 group-hover:text-brand-700">{b.fileName}</span>
-                  <span className="block text-caption">
-                    {userName(db, b.by)} · {relative(b.at)} · {plural(b.total, "row")}
-                  </span>
-                </span>
-                <Badge variant="success">{b.created} created</Badge>
-                {fix > 0 ? <Badge variant="danger">{fix} to fix</Badge> : <Badge variant="neutral">All clear</Badge>}
-                <ArrowRight className="size-4 shrink-0 text-ink-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
     </section>
   );
 }
@@ -459,84 +523,318 @@ export function ParallelDropZone({ open, busy, onPick, onPickMultiple, multiple,
   );
 }
 
-type BulkTab = "ready" | "flagged" | "recent";
+type BulkTab = "ready" | "blocked" | "skipped" | "all" | "recent";
 const COMPACT_TH = "sm:h-9 sm:px-3 sm:py-2 sm:text-[11px] sm:first:pl-4 sm:last:pr-4";
 const COMPACT_TD = "sm:px-3 sm:py-2 sm:first:pl-4 sm:last:pr-4";
 
+/** How many rows each kind of problem is holding up. */
+export type IssueCount = { kind: string; label: string; count: number };
+
 function IssuesBreakdown({
-  reasons,
-  activeReason,
+  issues,
+  activeKind,
   onToggle,
 }: {
-  reasons: [string, number][];
-  activeReason: string | null;
-  onToggle: (reason: string) => void;
+  issues: IssueCount[];
+  activeKind: string | null;
+  onToggle: (kind: string) => void;
 }) {
-  if (!reasons.length) return null;
+  if (!issues.length) return null;
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
       <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Issues:</span>
-      {reasons.slice(0, 8).map(([reason, count]) => {
-        const active = activeReason === reason;
+      {issues.slice(0, 8).map(({ kind, label, count }) => {
+        const active = activeKind === kind;
         return (
           <button
-            key={reason}
+            key={kind}
             type="button"
-            onClick={() => onToggle(reason)}
+            onClick={() => onToggle(kind)}
             className={cn(
               "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ring-1 transition-colors ring-inset",
-              active
-                ? "bg-ink-900 text-white ring-ink-900"
-                : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
+              active ? "bg-ink-900 text-white ring-ink-900" : "bg-red-50 text-red-700 ring-red-200 hover:bg-red-100",
             )}
           >
-            <span className="max-w-[200px] truncate sm:max-w-[240px]">{reason}</span>
+            <span className="max-w-[220px] truncate sm:max-w-[260px]">{label}</span>
             <span className={cn("shrink-0 tabular-nums", active ? "text-slate-300" : "opacity-75")}>{count.toLocaleString()}</span>
           </button>
         );
       })}
-      {reasons.length > 8 && <span className="text-[11.5px] text-ink-400">+{reasons.length - 8} more</span>}
+      {issues.length > 8 && <span className="text-[11.5px] text-ink-400">+{issues.length - 8} more</span>}
     </div>
   );
 }
 
-/** Bulk upload: standalone high-volume workbench for vehicle order spreadsheets (.xls, .xlsx, .csv, .tsv). */
+/** The ports we offer as the fallback, from the port of loading field's own list. */
+const POL_SUGGESTIONS = ORDER_FIELDS.find((f) => f.key === "origin_port")?.suggestions ?? [];
+
+/** Does this row answer the filter box? Chassis, buyer, reference, route — and its issues when asked. */
+function rowMatches(row: ParsedImportRow, term: string, withIssues = false) {
+  const fields = [
+    String(row.rowNo),
+    row.vin,
+    row.data.source_ref,
+    row.data.customer_name,
+    row.data.email,
+    row.data.make,
+    row.data.model,
+    row.data.year,
+    row.data.origin_port,
+    row.data.destination_port,
+    ...(withIssues ? row.issues.map((i) => i.message) : []),
+  ];
+  return fields.some((v) => (v ?? "").toLowerCase().includes(term));
+}
+
+/** The vehicle as the review screen shows it: a photo if we have one, the name, then its references. */
+function VehicleCell({ row, photo }: { row: ParsedImportRow; photo?: string }) {
+  const name = [row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ");
+  const ref = row.data.source_ref?.trim();
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      {photo ? (
+        <img src={photo} alt={name || row.vin} loading="lazy" className="h-8 w-11 shrink-0 rounded-md object-cover ring-1 ring-slate-200" />
+      ) : (
+        <span className="flex h-8 w-11 shrink-0 items-center justify-center rounded-md bg-slate-50 text-ink-300 ring-1 ring-slate-200 ring-inset">
+          <ImageOff className="size-3.5" />
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="truncate text-[12.5px] font-semibold text-ink-900">
+          {name || "No vehicle named"}
+          {row.data.grade ? <span className="ml-1.5 font-normal text-ink-400">{row.data.grade}</span> : null}
+        </p>
+        <p className="truncate font-mono text-[11px] text-ink-400">
+          {ref ? `Ref ${ref}` : "No ref."} · {row.vin || "No chassis no."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** The row number, with a red mark when something is holding the row up. */
+function RowNo({ n, blocked, skipped }: { n: number; blocked?: boolean; skipped?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      {blocked && <span className="size-1.5 shrink-0 rounded-full bg-red-500" aria-hidden />}
+      {skipped && <span className="size-1.5 shrink-0 rounded-full bg-slate-300" aria-hidden />}
+      <span className="font-mono text-ink-500 tabular-nums">{n}</span>
+    </span>
+  );
+}
+
+/** Each thing wrong with a row: the field it is, then what to do about it. */
+function IssueList({ issues }: { issues: ParsedImportRow["issues"] }) {
+  return (
+    <ul className="space-y-1">
+      {issues.slice(0, 5).map((i, idx) => (
+        <li key={idx} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="shrink-0 rounded-md bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-red-100 ring-inset">{i.label}</span>
+          <span className="text-[12px] text-ink-600">{i.message}</span>
+        </li>
+      ))}
+      {issues.length > 5 && <li className="text-[11.5px] text-ink-400">+{issues.length - 5} more</li>}
+    </ul>
+  );
+}
+
+/** Skip, or put the row right without leaving the upload. */
+function RowActions({ onSkip, onFix }: { onSkip: () => void; onFix: () => void }) {
+  return (
+    <div className="inline-flex items-center justify-end gap-1.5">
+      <Button size="sm" variant="secondary" leftIcon={<SkipForward />} onClick={onSkip}>
+        Skip
+      </Button>
+      <Button size="sm" leftIcon={<PencilLine />} onClick={onFix}>
+        Fix row
+      </Button>
+    </div>
+  );
+}
+
+/** One ready row, shared by the Ready tab and All rows so they never drift apart. */
+function ReadyRowCells({
+  row,
+  queue,
+  fixed,
+  photo,
+  onSkip,
+}: {
+  row: ParsedImportRow;
+  queue: ReturnType<typeof resolveRowTargetQueue>;
+  fixed: boolean;
+  photo?: string;
+  onSkip: (rowNo: number) => void;
+}) {
+  const landed = Number(row.data.landed_price ?? "");
+  return (
+    <TR>
+      <TD className={cn(COMPACT_TD, "sm:w-16")}>
+        <RowNo n={row.rowNo} />
+        {(fixed || row.existingOrderId) && (
+          <p className="mt-0.5 flex flex-wrap gap-1">
+            {fixed && <Badge variant="success">Fixed</Badge>}
+            {row.existingOrderId && <Badge variant="info">Update</Badge>}
+          </p>
+        )}
+      </TD>
+      <TD className={COMPACT_TD}>
+        <VehicleCell row={row} photo={photo} />
+      </TD>
+      <TD className={cn(COMPACT_TD, "sm:max-w-[180px] sm:truncate text-ink-700")}>{row.data.customer_name || "\—"}</TD>
+      <TD className={COMPACT_TD}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={queue.tone}>{queue.label}</Badge>
+          <span className="text-[11px] font-medium text-ink-400">{ROLE_LABELS[queue.ownerRole]}</span>
+        </div>
+        <p className="mt-0.5 text-[11px] text-ink-400">
+          {row.data.origin_port || "\—"} \→ {row.data.destination_port || "\—"}
+        </p>
+      </TD>
+      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700 tabular-nums")} align="right">
+        {row.data.price ? `${row.data.currency ?? ""}${Number(row.data.price).toLocaleString("en-NZ")}` : "\—"}
+      </TD>
+      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600 tabular-nums")} align="right">
+        {Number.isFinite(landed) && landed > 0 ? money(landed) : "\—"}
+      </TD>
+      <TD className={cn(COMPACT_TD, "whitespace-nowrap font-semibold text-ink-900 tabular-nums")} align="right">
+        {money(valueNzdOf(row.data.price ?? "", row.data.currency ?? ""))}
+      </TD>
+      <TD className={COMPACT_TD} align="right">
+        <Button size="sm" variant="ghost" leftIcon={<SkipForward />} onClick={() => onSkip(row.rowNo)}>
+          Skip
+        </Button>
+      </TD>
+    </TR>
+  );
+}
+
+/** One headline number on the file review card. */
+function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone: "ready" | "blocked" | "value" }) {
+  const ring = tone === "ready" ? "ring-sage-200 bg-sage-50/50" : tone === "blocked" ? "ring-red-200 bg-red-50/50" : "ring-slate-200 bg-slate-50/70";
+  const ink = tone === "ready" ? "text-sage-700" : tone === "blocked" ? "text-red-600" : "text-ink-900";
+  return (
+    <div className={cn("rounded-xl px-3.5 py-2.5 ring-1 ring-inset", ring)}>
+      <p className="text-[10.5px] font-semibold tracking-[0.05em] text-ink-400 uppercase">{label}</p>
+      <p className={cn("mt-0.5 text-[20px] leading-none font-semibold tracking-[-0.02em] tabular-nums", ink)}>{value}</p>
+      {sub && <p className="mt-1 truncate text-[11.5px] text-ink-500">{sub}</p>}
+    </div>
+  );
+}
+
+/** A file-level note: columns skipped, columns missing, photos waiting. */
+function FileNote({ tone, icon, children }: { tone: "info" | "warn" | "danger"; icon: React.ReactNode; children: React.ReactNode }) {
+  const skin =
+    tone === "danger"
+      ? "border-red-200 bg-red-50/70 text-red-800"
+      : tone === "warn"
+        ? "border-amber-200 bg-amber-50/70 text-amber-900"
+        : "border-slate-200 bg-slate-50/80 text-ink-700";
+  return (
+    <div className={cn("flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12.5px]", skin)}>
+      <span className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span>
+      <p className="min-w-0">{children}</p>
+    </div>
+  );
+}
+
+/** Columns in the file that we don't use, and required columns it doesn't have. */
+function ColumnNotes({ columns }: { columns: SheetColumns }) {
+  if (!columns.ignored.length && !columns.missing.length) return null;
+  return (
+    <div className="mt-2.5 space-y-2">
+      {columns.missing.length > 0 && (
+        <FileNote tone="danger" icon={<Ban />}>
+          Every row is blocked: this file has no{" "}
+          <span className="font-medium">{columns.missing.join(", ")}</span> column. Add it and upload the file again, or fix the rows here one by one.
+        </FileNote>
+      )}
+      {columns.ignored.length > 0 && (
+        <FileNote tone="info" icon={<Info />}>
+          {plural(columns.ignored.length, "column")} we don&apos;t use {columns.ignored.length === 1 ? "was" : "were"} skipped:{" "}
+          <span className="font-mono text-[11.5px]">{columns.ignored.slice(0, 10).join(", ")}</span>
+          {columns.ignored.length > 10 ? ` +${columns.ignored.length - 10} more` : ""}. They never hold an upload up.
+        </FileNote>
+      )}
+    </div>
+  );
+}
+
+/** Upload Vehicle Bulk Data File: read the file, review every row, send the ready ones on. */
 export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
   const {
     busyData,
     committing,
     problem,
     clearProblem,
-    dataFile,
+    sheet,
     staged,
+    lastRun,
+    dismissLastRun,
     existingMatchesCount,
     updateExisting,
     setUpdateExisting,
+    defaultPol,
+    setDefaultPol,
     pickDataFile,
+    loadSample,
     clearDataFile,
+    applyFix,
+    skipped,
+    skipRow,
+    restoreRow,
     commit,
   } = useBulkDataUpload(db, user);
 
-  const [sendFlagged, setSendFlagged] = useState(true);
+  const [sendBlocked, setSendBlocked] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [clearTarget, setClearTarget] = useState<{ batch?: ImportBatch } | null>(null);
   const [tabPick, setTabPick] = useState<BulkTab | null>(null);
   const [search, setSearch] = useState("");
   const [reasonFilter, setReasonFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(10);
+  const [fixing, setFixing] = useState<ParsedImportRow | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   const open = db.settings.integrations.file_import !== "disabled";
   const recentBatches = useMemo(() => db.imports ?? [], [db.imports]);
   const pendingPhotoMap = useMemo(
-    () => new Map((db.pendingImages ?? []).map((p) => [p.vin.trim().toUpperCase(), p.images.length])),
+    () => new Map((db.pendingImages ?? []).map((pi) => [pi.vin.trim().toUpperCase(), pi.images.length])),
     [db.pendingImages],
   );
   const orderById = useMemo(() => new Map(db.orders.map((o) => [o.id, o])), [db.orders]);
+  // The first photo we hold for a chassis \— waiting in Bulk images, or already on its order.
+  const waitingThumbs = useMemo(
+    () => new Map((db.pendingImages ?? []).map((pi) => [pi.vin.trim().toUpperCase(), pi.images[0]?.url])),
+    [db.pendingImages],
+  );
+  const photoFor = (row: ParsedImportRow) =>
+    waitingThumbs.get(row.vin) ?? (row.existingOrderId ? orderById.get(row.existingOrderId)?.vehicle.images?.[0]?.url : undefined);
 
   const readyCount = staged?.ready.length ?? 0;
-  const flaggedCount = staged?.flagged.length ?? 0;
-  const totalRows = dataFile?.rows.length ?? 0;
+  const blockedCount = staged?.blocked.length ?? 0;
+  const skippedCount = staged?.skipped.length ?? 0;
+  const totalRows = staged?.rows.length ?? 0;
+  const updateCount = staged?.ready.filter(({ row }) => !!row.existingOrderId).length ?? 0;
+  const newCount = readyCount - updateCount;
+  const fixedCount = staged?.ready.filter((r) => r.fixed).length ?? 0;
+
+  // Customs value of the ready rows, worked out in NZD the same way the order itself is.
+  const readyValue = useMemo(
+    () => (staged ? staged.ready.reduce((sum, { row }) => sum + valueNzdOf(row.data.price ?? "", row.data.currency ?? ""), 0) : 0),
+    [staged],
+  );
+  // Rows held up only because the chassis is already on an order — one tick sends them as updates.
+  const onExistingOrder = useMemo(
+    () => (staged ? staged.blocked.filter(({ row }) => row.issues.some((i) => i.kind === "vin_on_order")).length : 0),
+    [staged],
+  );
+  const photosWaiting = useMemo(
+    () => (staged ? staged.ready.filter(({ row }) => (pendingPhotoMap.get(row.vin) ?? 0) > 0).length : 0),
+    [staged, pendingPhotoMap],
+  );
+
   const allDefaultPo =
     !!staged?.ready.length &&
     staged.ready.every(({ queue, row }) => !row.existingOrderId && queue.targetStage === "pricing" && queue.ownerRole === "employee");
@@ -545,104 +843,122 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
     return Array.from(new Set(staged.ready.map(({ queue }) => ROLE_LABELS[queue.ownerRole]))).join(" · ");
   }, [staged]);
 
-  // Breakdown of validation reasons sorted by frequency.
+  // What is holding rows up, most common first.
   const breakdown = useMemo(() => {
-    if (!staged) return { reasons: [] as [string, number][] };
-    const counts = new Map<string, number>();
-    for (const item of staged.flagged) {
-      for (const r of item.reasons) counts.set(r, (counts.get(r) ?? 0) + 1);
+    if (!staged) return [] as IssueCount[];
+    const counts = new Map<string, IssueCount>();
+    for (const { row } of staged.blocked) {
+      // One row can only count once towards a kind, however many of its fields are at fault.
+      for (const kind of new Set(row.issues.map((i) => i.kind))) {
+        const issue = row.issues.find((i) => i.kind === kind)!;
+        const seen = counts.get(kind);
+        if (seen) seen.count += 1;
+        else counts.set(kind, { kind, label: issue.summary, count: 1 });
+      }
     }
-    return { reasons: Array.from(counts.entries()).sort((a, b) => b[1] - a[1]) };
+    return Array.from(counts.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   }, [staged]);
 
   const activeTab: BulkTab = useMemo(() => {
     if (tabPick === "recent") return "recent";
     if (!staged) return "recent";
-    if (tabPick === "ready" || tabPick === "flagged") return tabPick;
-    return readyCount > 0 ? "ready" : flaggedCount > 0 ? "flagged" : "ready";
-  }, [tabPick, staged, readyCount, flaggedCount]);
+    if (tabPick) return tabPick;
+    return readyCount > 0 ? "ready" : blockedCount > 0 ? "blocked" : "all";
+  }, [tabPick, staged, readyCount, blockedCount]);
 
   function selectTab(next: BulkTab) {
     setTabPick(next);
     setPage(1);
-    if (next !== "flagged") setReasonFilter(null);
+    if (next !== "blocked") setReasonFilter(null);
   }
 
   function toggleReasonFilter(reason: string) {
     setReasonFilter((cur) => (cur === reason ? null : reason));
-    setTabPick("flagged");
+    setTabPick("blocked");
     setPage(1);
   }
 
   const term = search.trim().toLowerCase();
 
-  const filteredReady = useMemo(() => {
+  const filteredReady = useMemo(() => (!staged ? [] : !term ? staged.ready : staged.ready.filter(({ row }) => rowMatches(row, term))), [staged, term]);
+  const filteredBlocked = useMemo(() => {
     if (!staged) return [];
-    if (!term) return staged.ready;
-    return staged.ready.filter(({ row }) =>
-      [String(row.rowNo), row.vin, row.data.customer_name, row.data.email, row.data.make, row.data.model, row.data.year, row.data.origin_port, row.data.destination_port].some((v) =>
-        (v ?? "").toLowerCase().includes(term),
-      ),
-    );
-  }, [staged, term]);
-
-  const filteredFlagged = useMemo(() => {
-    if (!staged) return [];
-    return staged.flagged.filter(({ row, reasons }) => {
-      if (reasonFilter && !reasons.includes(reasonFilter)) return false;
-      if (!term) return true;
-      return [String(row.rowNo), row.vin, row.data.customer_name, row.data.make, row.data.model, ...reasons].some((v) => (v ?? "").toLowerCase().includes(term));
+    return staged.blocked.filter(({ row }) => {
+      if (reasonFilter && !row.issues.some((i) => i.kind === reasonFilter)) return false;
+      return !term || rowMatches(row, term, true);
     });
   }, [staged, reasonFilter, term]);
-
+  const filteredSkipped = useMemo(() => (!staged ? [] : !term ? staged.skipped : staged.skipped.filter((row) => rowMatches(row, term))), [staged, term]);
+  // Blocked first, then ready, then anything skipped \— the order you would work in.
+  const filteredAll = useMemo(() => {
+    if (!staged) return [];
+    const rows = term ? staged.rows.filter((row) => rowMatches(row, term, true)) : staged.rows;
+    const rank = (row: ParsedImportRow) => (skipped.has(row.rowNo) ? 2 : row.valid ? 1 : 0);
+    return [...rows].sort((a, b) => rank(a) - rank(b) || a.rowNo - b.rowNo);
+  }, [staged, term, skipped]);
   const filteredRecent = useMemo(() => {
     if (!term) return recentBatches;
     return recentBatches.filter((b) => b.fileName.toLowerCase().includes(term) || userName(db, b.by).toLowerCase().includes(term));
   }, [recentBatches, term, db]);
 
+  const fixedSet = useMemo(() => new Set([...(staged?.ready ?? []).filter((r) => r.fixed).map((r) => r.row.rowNo), ...(staged?.blocked ?? []).filter((r) => r.fixed).map((r) => r.row.rowNo)]), [staged]);
+
   const activeTotal =
     activeTab === "ready"
       ? filteredReady.length
-      : activeTab === "flagged"
-        ? filteredFlagged.length
-        : filteredRecent.length;
+      : activeTab === "blocked"
+        ? filteredBlocked.length
+        : activeTab === "skipped"
+          ? filteredSkipped.length
+          : activeTab === "all"
+            ? filteredAll.length
+            : filteredRecent.length;
 
   const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
   const sliceStart = (safePage - 1) * pageSize;
   const sliceEnd = sliceStart + pageSize;
 
-  const canCommit = !!staged && !committing && (readyCount > 0 || (sendFlagged && flaggedCount > 0));
+  const canCommit = !!staged && !committing && (readyCount > 0 || (sendBlocked && blockedCount > 0));
   const commitLabel = committing
     ? "Sending…"
-    : readyCount > 0 && sendFlagged && flaggedCount > 0
+    : readyCount > 0
       ? allDefaultPo
-        ? `Send ${readyCount.toLocaleString()} to Price & PO & Flag ${flaggedCount.toLocaleString()}`
-        : `Submit ${readyCount.toLocaleString()} Ready & Flag ${flaggedCount.toLocaleString()}`
-      : readyCount > 0
-        ? allDefaultPo
-          ? `Send ${readyCount.toLocaleString()} to Price & PO`
-          : `Submit ${readyCount.toLocaleString()} Orders to Queues`
-        : `Send ${flaggedCount.toLocaleString()} to Exceptions`;
+        ? `Send ${readyCount.toLocaleString()} to Price & PO`
+        : `Send ${readyCount.toLocaleString()} to their queues`
+      : `Send ${blockedCount.toLocaleString()} to Exceptions`;
 
   const pct = (n: number) => (totalRows ? `${((n / totalRows) * 100).toFixed(totalRows >= 100 ? 1 : 0)}%` : "0%");
   const readyPct = totalRows ? (readyCount / totalRows) * 100 : 0;
-  const flaggedPct = totalRows ? (flaggedCount / totalRows) * 100 : 0;
+  const blockedPct = totalRows ? (blockedCount / totalRows) * 100 : 0;
+  const skippedPct = totalRows ? (skippedCount / totalRows) * 100 : 0;
 
   return (
     <div className="space-y-3">
-      {/* Compact data upload strip */}
+      {/* The file card: what was uploaded, how it is read, and how to replace or clear it. */}
       <section className={cn(cardSurface, "p-3 hover:translate-y-0")}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
           <p className="text-[12px] text-ink-500">
-            Upload a bulk vehicle spreadsheet (<span className="font-mono text-[11.5px] text-ink-700">.xls</span>, <span className="font-mono text-[11.5px] text-ink-700">.xlsx</span>, <span className="font-mono text-[11.5px] text-ink-700">.csv</span>, or <span className="font-mono text-[11.5px] text-ink-700">.tsv</span>). Valid rows go straight to Price &amp; PO.
+            Row 1 is the column headings. Ready rows go straight to Price &amp; PO.
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setRulesOpen(true)} className={cn(buttonClasses("ghost", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
+              <BookOpenCheck className="size-3.5" /> Column rules
+            </button>
             <Link href="/orders/images" className={cn(buttonClasses("secondary", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
               <Images className="size-3.5" /> Bulk upload images
             </Link>
-            <button type="button" onClick={downloadTemplate} className={cn(buttonClasses("ghost", "sm"), "h-7 shrink-0 px-2.5 text-[12px]")}>
-              <Download className="size-3.5" /> Template .csv
-            </button>
+            <span className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-slate-50 px-1.5 ring-1 ring-slate-200 ring-inset">
+              <span className="pl-1 text-[11px] font-medium text-ink-400">Template · 10 rows</span>
+              <button type="button" onClick={() => void downloadTemplateXlsx()} className="rounded-md px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-ink-700 hover:bg-white hover:text-brand-700">
+                .xlsx
+              </button>
+              <button type="button" onClick={downloadTemplate} className="rounded-md px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-ink-700 hover:bg-white hover:text-brand-700">
+                .csv
+              </button>
+              <button type="button" onClick={downloadTemplateTsv} className="rounded-md px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-ink-700 hover:bg-white hover:text-brand-700">
+                .tsv
+              </button>
+            </span>
           </div>
         </div>
         {!open ? (
@@ -654,45 +970,115 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             </div>
           </div>
         ) : (
-          <ParallelDropZone
-            open={open}
-            busy={busyData}
-            onPick={pickDataFile}
-            accept=".xls,.xlsx,.csv,.tsv"
-            icon={<FileSpreadsheet className="size-4" />}
-            title="Vehicle bulk data"
-            prompt="Drop .xls, .xlsx, .csv, or .tsv here"
-            hint=".xls · .xlsx · .csv · .tsv (≤ 2 MB)"
-            buttonLabel="Choose file"
-            loaded={dataFile ? { name: dataFile.name, meta: `${dataFile.rows.length.toLocaleString()} rows`, onClear: clearDataFile } : null}
-          />
+          <>
+            <ParallelDropZone
+              open={open}
+              busy={busyData}
+              onPick={pickDataFile}
+              accept={DATA_ACCEPT}
+              icon={<FileSpreadsheet className="size-4" />}
+              title="Vehicle bulk data file"
+              prompt="Drop .xlsx, .xls, .csv, .tsv or .txt here"
+              hint=".xlsx · .xls · .csv · .tsv · .txt (≤ 2 MB)"
+              buttonLabel="Choose file"
+              loaded={sheet ? { name: sheet.name, meta: `${sheet.rows.length.toLocaleString()} rows read`, onClear: clearDataFile } : null}
+            />
+            {!sheet && !busyData && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
+                <button type="button" onClick={loadSample} className={cn(buttonClasses("ghost", "sm"), "h-7 px-2.5 text-[12px]")}>
+                  <Sparkles className="size-3.5" /> Try a sample
+                </button>
+                <span className="text-[11.5px] text-ink-400">Eight vehicles, two of them deliberately imperfect, so the review step can be tried first.</span>
+              </div>
+            )}
+            {sheet && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 px-1">
+                <label className="flex items-center gap-2 text-[12px] text-ink-600">
+                  Port of loading for blank rows
+                  <select
+                    value={defaultPol}
+                    onChange={(e) => {
+                      setDefaultPol(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-medium text-ink-800 focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+                  >
+                    <option value="">Leave as the file has it</option>
+                    {POL_SUGGESTIONS.map((port) => (
+                      <option key={port} value={port}>
+                        {port}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="text-[11.5px] text-ink-400">Only fills rows that left it empty. This upload only.</span>
+              </div>
+            )}
+            {sheet && <ColumnNotes columns={sheet.columns} />}
+          </>
         )}
       </section>
 
       {problem && <UploadProblemCard problem={problem} onClose={clearProblem} />}
 
-      {/* High-volume summary & visual distribution bar */}
-      {staged && dataFile && (
+      {/* What the last upload did. Nobody is sent to another page to find out. */}
+      {lastRun && !sheet && (
+        <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+          <div className="flex flex-col gap-3 border-l-[3px] border-sage-500 bg-sage-50/40 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-sage-600 ring-1 ring-sage-200 ring-inset">
+                <CircleCheck className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-semibold text-ink-900">
+                  {lastRun.created > 0 ? `${plural(lastRun.created, "order")} sent to ${lastRun.to}` : `${plural(lastRun.blocked, "blocked row")} sent to Exceptions`}
+                </p>
+                <p className="truncate text-[12px] text-ink-500">
+                  <span className="font-mono">{lastRun.fileName}</span>
+                  {lastRun.created > 0 ? ` · ${money(lastRun.value)} customs value` : ""}
+                  {lastRun.created > 0 && lastRun.blocked > 0 ? ` · ${plural(lastRun.blocked, "blocked row")} to Exceptions` : ""}
+                  {lastRun.skipped > 0 ? ` · ${plural(lastRun.skipped, "row")} skipped` : ""}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {lastRun.created > 0 && (
+                <Link href="/queue?group=po" className={cn(buttonClasses("secondary", "sm"), "h-8")}>
+                  Open Price &amp; PO <ArrowRight className="size-3.5" />
+                </Link>
+              )}
+              <button type="button" onClick={dismissLastRun} className={cn(buttonClasses("ghost", "sm"), "h-8")}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* What the file adds up to, and the one button that sends it on. */}
+      {staged && sheet && (
         <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Tile
+              tone="ready"
+              label="Ready"
+              value={readyCount.toLocaleString()}
+              sub={`${newCount.toLocaleString()} new · ${updateCount.toLocaleString()} update${fixedCount ? ` · ${fixedCount} fixed` : ""}`}
+            />
+            <Tile tone="blocked" label="Blocked" value={blockedCount.toLocaleString()} sub={blockedCount ? "Fix or skip each one" : "Nothing held up"} />
+            <Tile tone="value" label="Customs value · ready" value={money(readyValue)} sub="In NZD · photos attach from Bulk upload images" />
+          </div>
+
+          <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-1.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Rows</span>
                 <span className="text-[17px] font-semibold text-ink-900 tabular-nums sm:text-[18px]">{totalRows.toLocaleString()}</span>
               </div>
               <span className="hidden h-5 w-px bg-line sm:block" />
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full bg-sage-500" />
-                <span className="text-[12px] text-ink-500">Ready</span>
-                <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{readyCount.toLocaleString()}</span>
-                <span className="text-[11px] text-ink-400 tabular-nums">({pct(readyCount)})</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full bg-red-500" />
-                <span className="text-[12px] text-ink-500">Flagged</span>
-                <span className="text-[15px] font-semibold text-red-600 tabular-nums">{flaggedCount.toLocaleString()}</span>
-                <span className="text-[11px] text-ink-400 tabular-nums">({pct(flaggedCount)})</span>
-              </div>
+              <Stat tone="bg-sage-500" ink="text-sage-700" label="Ready" value={readyCount} pct={pct(readyCount)} />
+              <Stat tone="bg-red-500" ink="text-red-600" label="Blocked" value={blockedCount} pct={pct(blockedCount)} />
+              {skippedCount > 0 && <Stat tone="bg-slate-400" ink="text-ink-700" label="Skipped" value={skippedCount} pct={pct(skippedCount)} />}
             </div>
 
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 lg:shrink-0">
@@ -707,18 +1093,18 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                     }}
                     className="size-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
-                  Update matching VINs ({existingMatchesCount})
+                  Update matching chassis ({existingMatchesCount})
                 </label>
               )}
-              {flaggedCount > 0 && (
+              {blockedCount > 0 && (
                 <label className="flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink-700">
                   <input
                     type="checkbox"
-                    checked={sendFlagged}
-                    onChange={(e) => setSendFlagged(e.target.checked)}
+                    checked={sendBlocked}
+                    onChange={(e) => setSendBlocked(e.target.checked)}
                     className="size-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
-                  Send flagged to Exceptions
+                  Send blocked rows to Exceptions
                 </label>
               )}
               <button
@@ -732,39 +1118,40 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             </div>
           </div>
 
-          {/* Segmented proportion bar */}
-          <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Status distribution">
+          <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="How the rows split">
             {readyPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${readyPct}%` }} title={`Ready: ${readyCount}`} />}
-            {flaggedPct > 0 && <div className="bg-red-500 transition-all duration-300" style={{ width: `${flaggedPct}%` }} title={`Flagged rows: ${flaggedCount}`} />}
+            {blockedPct > 0 && <div className="bg-red-500 transition-all duration-300" style={{ width: `${blockedPct}%` }} title={`Blocked: ${blockedCount}`} />}
+            {skippedPct > 0 && <div className="bg-slate-400 transition-all duration-300" style={{ width: `${skippedPct}%` }} title={`Skipped: ${skippedCount}`} />}
           </div>
 
-          <IssuesBreakdown reasons={breakdown.reasons} activeReason={reasonFilter} onToggle={toggleReasonFilter} />
+          <IssuesBreakdown issues={breakdown} activeKind={reasonFilter} onToggle={toggleReasonFilter} />
         </section>
       )}
 
-      {/* Unified Tabbed Workspace */}
+      {/* Ready / Blocked / Skipped / All rows — plus earlier uploads. */}
       {(staged || recentBatches.length > 0) && (
         <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-          {/* Tabs + Search + Export bar */}
           <div className="flex flex-col gap-2.5 border-b border-line bg-slate-50/70 px-3.5 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0" role="tablist">
               {staged && (
                 <>
-                  <TabButton active={activeTab === "ready"} onClick={() => selectTab("ready")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Ready to Upload" count={readyCount} tone="success" />
-                  <TabButton active={activeTab === "flagged"} onClick={() => selectTab("flagged")} icon={<AlertTriangle className="size-3.5 text-red-600" />} label="Flagged Data" count={flaggedCount} tone={flaggedCount ? "danger" : "neutral"} />
+                  <TabButton active={activeTab === "ready"} onClick={() => selectTab("ready")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Ready" count={readyCount} tone="success" />
+                  <TabButton active={activeTab === "blocked"} onClick={() => selectTab("blocked")} icon={<Ban className="size-3.5 text-red-600" />} label="Blocked" count={blockedCount} tone={blockedCount ? "danger" : "neutral"} />
+                  <TabButton active={activeTab === "skipped"} onClick={() => selectTab("skipped")} icon={<SkipForward className="size-3.5 text-ink-500" />} label="Skipped" count={skippedCount} tone="neutral" />
+                  <TabButton active={activeTab === "all"} onClick={() => selectTab("all")} icon={<LayoutList className="size-3.5 text-ink-500" />} label="All rows" count={totalRows} tone="neutral" />
                 </>
               )}
-              <TabButton active={activeTab === "recent"} onClick={() => selectTab("recent")} icon={<History className="size-3.5 text-ink-500" />} label="Recent Uploads" count={recentBatches.length} tone="neutral" />
+              <TabButton active={activeTab === "recent"} onClick={() => selectTab("recent")} icon={<History className="size-3.5 text-ink-500" />} label="Recent uploads" count={recentBatches.length} tone="neutral" />
             </div>
 
             <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
-              {reasonFilter && activeTab === "flagged" && (
+              {reasonFilter && activeTab === "blocked" && (
                 <button
                   type="button"
                   onClick={() => setReasonFilter(null)}
                   className="inline-flex h-8 max-w-full items-center gap-1.5 self-start rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200 sm:self-auto"
                 >
-                  <span className="max-w-[200px] truncate">{reasonFilter}</span>
+                  <span className="max-w-[200px] truncate">{breakdown.find((b) => b.kind === reasonFilter)?.label ?? reasonFilter}</span>
                   <X className="size-3.5 shrink-0" />
                 </button>
               )}
@@ -774,15 +1161,15 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                   setSearch(v);
                   setPage(1);
                 }}
-                placeholder="Filter by chassis, buyer, row…"
+                placeholder="Filter by chassis, buyer, ref, row…"
               />
-              {activeTab === "flagged" && flaggedCount > 0 && dataFile && (
+              {activeTab === "blocked" && blockedCount > 0 && sheet && (
                 <button
                   type="button"
-                  onClick={() => downloadFlaggedDataCsv(dataFile.name, filteredFlagged)}
+                  onClick={() => downloadBlockedCsv(sheet.name, filteredBlocked)}
                   className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
                 >
-                  <Download className="size-3.5" /> Export Flagged ({filteredFlagged.length.toLocaleString()})
+                  <Download className="size-3.5" /> Export blocked ({filteredBlocked.length.toLocaleString()})
                 </button>
               )}
               {activeTab === "recent" && recentBatches.length > 0 && (
@@ -797,61 +1184,209 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             </div>
           </div>
 
-          {/* Active tab table */}
+          {/* Ready — everything these rows will become, and a way to drop one. */}
           {activeTab === "ready" && staged && (
             filteredReady.length === 0 ? (
               <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-                {readyCount === 0 ? "No vehicles are ready to upload yet — check the Flagged Data tab." : "No matching ready rows for this search."}
+                {readyCount === 0 ? "Nothing is ready yet — work through the Blocked tab." : "No ready rows match this search."}
+              </p>
+            ) : (
+              <>
+                {photosWaiting > 0 && (
+                  <div className="border-b border-sage-100 bg-sage-50/60 px-4 py-2 text-[12px] text-sage-800">
+                    {plural(photosWaiting, "ready row")} already {photosWaiting === 1 ? "has" : "have"} photos waiting in Bulk images — they attach when the orders are created.
+                  </div>
+                )}
+                <Table>
+                  <THead>
+                    <tr>
+                      <TH className={cn(COMPACT_TH, "sm:w-16")}>Row</TH>
+                      <TH className={COMPACT_TH}>Vehicle</TH>
+                      <TH className={COMPACT_TH}>Buyer</TH>
+                      <TH className={COMPACT_TH}>Goes to</TH>
+                      <TH className={COMPACT_TH} align="right">Price</TH>
+                      <TH className={COMPACT_TH} align="right">Landed</TH>
+                      <TH className={COMPACT_TH} align="right">Customs value</TH>
+                      <TH className={COMPACT_TH} align="right">Action</TH>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {filteredReady.slice(sliceStart, sliceEnd).map(({ row, queue, fixed }) => (
+                      <ReadyRowCells key={row.rowNo} row={row} queue={queue} fixed={fixed} photo={photoFor(row)} onSkip={skipRow} />
+                    ))}
+                  </TBody>
+                </Table>
+              </>
+            )
+          )}
+
+          {/* Blocked — what is wrong, and the two ways out of it. */}
+          {activeTab === "blocked" && staged && (
+            filteredBlocked.length === 0 ? (
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+                {blockedCount === 0 ? "Nothing is held up — every row passed the checks." : "No blocked rows match your filter."}
+              </p>
+            ) : (
+              <>
+                <div className="flex items-start gap-2.5 border-b border-red-100 bg-red-50/60 px-4 py-2.5">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" />
+                  <p className="text-[12.5px] text-red-800">
+                    These rows have something missing or not valid. <span className="font-semibold">Fix row</span> puts it right here,{" "}
+                    <span className="font-semibold">Skip</span> leaves it out of this upload, or correct the file and choose{" "}
+                    <span className="font-semibold">Replace</span>.
+                  </p>
+                </div>
+                {onExistingOrder > 0 && !updateExisting && (
+                  <div className="flex flex-col gap-2 border-b border-amber-100 bg-amber-50/70 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-[12.5px] text-amber-900">
+                      <span className="font-semibold">{plural(onExistingOrder, "row")}</span> carry a chassis that is already on an order. They can go through as updates
+                      instead.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUpdateExisting(true);
+                        setPage(1);
+                      }}
+                      className={cn(buttonClasses("secondary", "sm"), "h-8 shrink-0 justify-center")}
+                    >
+                      Update the matching orders
+                    </button>
+                  </div>
+                )}
+                <Table>
+                  <THead>
+                    <tr>
+                      <TH className={cn(COMPACT_TH, "sm:w-16")}>Row</TH>
+                      <TH className={COMPACT_TH}>Vehicle</TH>
+                      <TH className={COMPACT_TH}>Issue in the file</TH>
+                      <TH className={COMPACT_TH} align="right">Action</TH>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {filteredBlocked.slice(sliceStart, sliceEnd).map(({ row, fixed }) => (
+                      <TR key={row.rowNo}>
+                        <TD className={cn(COMPACT_TD, "sm:w-16")}>
+                          <RowNo n={row.rowNo} blocked />
+                          {fixed && (
+                            <p className="mt-0.5">
+                              <Badge variant="warning">Edited</Badge>
+                            </p>
+                          )}
+                        </TD>
+                        <TD className={COMPACT_TD}>
+                          <VehicleCell row={row} photo={photoFor(row)} />
+                        </TD>
+                        <TD className={COMPACT_TD}>
+                          <IssueList issues={row.issues} />
+                        </TD>
+                        <TD className={COMPACT_TD} align="right">
+                          <RowActions onSkip={() => skipRow(row.rowNo)} onFix={() => setFixing(row)} />
+                        </TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+              </>
+            )
+          )}
+
+          {/* Skipped — left out of this upload, and easy to put back. */}
+          {activeTab === "skipped" && staged && (
+            filteredSkipped.length === 0 ? (
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">
+                {skippedCount === 0 ? "Nothing has been skipped. Skipping leaves a row out of this upload without changing the file." : "No skipped rows match this search."}
               </p>
             ) : (
               <Table>
                 <THead>
                   <tr>
-                    <TH className={COMPACT_TH}>Row</TH>
-                    <TH className={COMPACT_TH}>Customer</TH>
+                    <TH className={cn(COMPACT_TH, "sm:w-16")}>Row</TH>
                     <TH className={COMPACT_TH}>Vehicle</TH>
-                    <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                    <TH className={COMPACT_TH}>Route</TH>
-                    <TH className={COMPACT_TH}>Images</TH>
-                    <TH className={COMPACT_TH}>Queue</TH>
+                    <TH className={COMPACT_TH}>Buyer</TH>
+                    <TH className={COMPACT_TH}>Was</TH>
+                    <TH className={COMPACT_TH} align="right">Action</TH>
                   </tr>
                 </THead>
                 <TBody>
-                  {filteredReady.slice(sliceStart, sliceEnd).map(({ row, queue }) => {
-                    const queuedPhotos = pendingPhotoMap.get(row.vin) ?? 0;
-                    const existingPhotos = row.existingOrderId ? (orderById.get(row.existingOrderId)?.vehicle.images?.length ?? 0) : 0;
+                  {filteredSkipped.slice(sliceStart, sliceEnd).map((row) => (
+                    <TR key={row.rowNo}>
+                      <TD className={cn(COMPACT_TD, "sm:w-16")}>
+                        <RowNo n={row.rowNo} skipped />
+                      </TD>
+                      <TD className={COMPACT_TD}>
+                        <VehicleCell row={row} photo={photoFor(row)} />
+                      </TD>
+                      <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{row.data.customer_name || "—"}</TD>
+                      <TD className={COMPACT_TD}>{row.valid ? <Badge variant="success">Ready</Badge> : <Badge variant="danger">Blocked</Badge>}</TD>
+                      <TD className={COMPACT_TD} align="right">
+                        <Button size="sm" variant="secondary" leftIcon={<Undo2 />} onClick={() => restoreRow(row.rowNo)}>
+                          Put back
+                        </Button>
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            )
+          )}
+
+          {/* All rows — the whole file in one place, what needs doing first. */}
+          {activeTab === "all" && staged && (
+            filteredAll.length === 0 ? (
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">No rows match this search.</p>
+            ) : (
+              <Table>
+                <THead>
+                  <tr>
+                    <TH className={cn(COMPACT_TH, "sm:w-16")}>Row</TH>
+                    <TH className={COMPACT_TH}>Vehicle</TH>
+                    <TH className={COMPACT_TH}>Buyer</TH>
+                    <TH className={COMPACT_TH}>Goes to / issue</TH>
+                    <TH className={COMPACT_TH} align="right">Price</TH>
+                    <TH className={COMPACT_TH} align="right">Landed</TH>
+                    <TH className={COMPACT_TH} align="right">Customs value</TH>
+                    <TH className={COMPACT_TH} align="right">Action</TH>
+                  </tr>
+                </THead>
+                <TBody>
+                  {filteredAll.slice(sliceStart, sliceEnd).map((row) => {
+                    const isSkipped = skipped.has(row.rowNo);
+                    if (!isSkipped && row.valid) {
+                      return (
+                        <ReadyRowCells
+                          key={row.rowNo}
+                          row={row}
+                          queue={resolveRowTargetQueue(row.data)}
+                          fixed={fixedSet.has(row.rowNo)}
+                          photo={photoFor(row)}
+                          onSkip={skipRow}
+                        />
+                      );
+                    }
                     return (
-                      <TR key={row.rowNo}>
-                        <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>
-                          <span>Row #{row.rowNo}</span>
-                          {row.existingOrderId && (
-                            <p className="mt-0.5 font-sans">
-                              <Badge variant="info">Update {row.existingOrderId}</Badge>
-                            </p>
-                          )}
-                        </TD>
-                        <TD className={cn(COMPACT_TD, "sm:max-w-[220px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
-                        <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
-                          {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
-                        </TD>
-                        <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{row.vin}</TD>
-                        <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
-                          {row.data.origin_port || "—"} → {row.data.destination_port || "—"}
+                      <TR key={row.rowNo} className={cn(isSkipped && "opacity-60")}>
+                        <TD className={cn(COMPACT_TD, "sm:w-16")}>
+                          <RowNo n={row.rowNo} blocked={!isSkipped} skipped={isSkipped} />
                         </TD>
                         <TD className={COMPACT_TD}>
-                          {queuedPhotos > 0 ? (
-                            <Badge variant="success">{queuedPhotos} auto-match</Badge>
-                          ) : existingPhotos > 0 ? (
-                            <Badge variant="neutral">{existingPhotos} existing</Badge>
+                          <VehicleCell row={row} photo={photoFor(row)} />
+                        </TD>
+                        <TD className={cn(COMPACT_TD, "sm:max-w-[180px] sm:truncate text-ink-700")}>{row.data.customer_name || "—"}</TD>
+                        <TD className={COMPACT_TD}>
+                          {isSkipped ? <Badge variant="neutral">Skipped</Badge> : <IssueList issues={row.issues} />}
+                        </TD>
+                        <TD className={cn(COMPACT_TD, "text-ink-300")} align="right">—</TD>
+                        <TD className={cn(COMPACT_TD, "text-ink-300")} align="right">—</TD>
+                        <TD className={cn(COMPACT_TD, "text-ink-300")} align="right">—</TD>
+                        <TD className={COMPACT_TD} align="right">
+                          {isSkipped ? (
+                            <Button size="sm" variant="secondary" leftIcon={<Undo2 />} onClick={() => restoreRow(row.rowNo)}>
+                              Put back
+                            </Button>
                           ) : (
-                            <span className="text-[11.5px] text-ink-400">From Bulk images</span>
+                            <RowActions onSkip={() => skipRow(row.rowNo)} onFix={() => setFixing(row)} />
                           )}
-                        </TD>
-                        <TD className={COMPACT_TD}>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant={queue.tone}>{queue.label}</Badge>
-                            <span className="text-[11px] font-medium text-ink-400">{ROLE_LABELS[queue.ownerRole]}</span>
-                          </div>
                         </TD>
                       </TR>
                     );
@@ -861,50 +1396,10 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             )
           )}
 
-          {activeTab === "flagged" && staged && (
-            filteredFlagged.length === 0 ? (
-              <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-                {flaggedCount === 0 ? "All rows passed validation cleanly." : "No flagged rows match your filter."}
-              </p>
-            ) : (
-              <Table>
-                <THead>
-                  <tr>
-                    <TH className={COMPACT_TH}>Row</TH>
-                    <TH className={COMPACT_TH}>Customer</TH>
-                    <TH className={COMPACT_TH}>Vehicle</TH>
-                    <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                    <TH className={COMPACT_TH}>Flagged Reason</TH>
-                  </tr>
-                </THead>
-                <TBody>
-                  {filteredFlagged.slice(sliceStart, sliceEnd).map(({ row, reasons }) => (
-                    <TR key={row.rowNo}>
-                      <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{row.rowNo}</TD>
-                      <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate font-medium text-ink-800")}>{row.data.customer_name || "—"}</TD>
-                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
-                        {[row.data.year, row.data.make, row.data.model].filter(Boolean).join(" ") || "—"}
-                      </TD>
-                      <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{row.vin || "Missing VIN"}</TD>
-                      <TD className={COMPACT_TD}>
-                        <div className="flex flex-wrap gap-1">
-                          {reasons.map((reason, idx) => (
-                            <Badge key={idx} variant="danger">
-                              {reason}
-                            </Badge>
-                          ))}
-                        </div>
-                      </TD>
-                    </TR>
-                  ))}
-                </TBody>
-              </Table>
-            )
-          )}
-
+          {/* Recent uploads */}
           {activeTab === "recent" && (
             filteredRecent.length === 0 ? (
-              <p className="px-6 py-8 text-center text-[13px] text-ink-400">No bulk uploads yet.</p>
+              <p className="px-6 py-8 text-center text-[13px] text-ink-400">No files uploaded yet.</p>
             ) : (
               <Table>
                 <THead>
@@ -934,9 +1429,6 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                         </TD>
                         <TD className={COMPACT_TD} align="right">
                           <div className="inline-flex items-center justify-end gap-3">
-                            <Link href={`/orders/import/${b.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                              Open <ArrowRight className="size-3.5" />
-                            </Link>
                             <button
                               type="button"
                               onClick={() => setClearTarget({ batch: b })}
@@ -966,7 +1458,7 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
                 setPageSize(size);
                 setPage(1);
               }}
-              pageSizeOptions={[25, 50, 100]}
+              pageSizeOptions={[10, 25, 50, 100]}
               itemLabel={activeTab === "recent" ? "uploads" : "rows"}
               className="px-4 py-2.5 sm:px-4"
             />
@@ -974,12 +1466,15 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
         </section>
       )}
 
-      {staged && dataFile && (
+      <BulkRowFixModal db={db} row={fixing} onApply={applyFix} onSkip={skipRow} onClose={() => setFixing(null)} />
+      <FieldRulesModal db={db} open={rulesOpen} onClose={() => setRulesOpen(false)} />
+
+      {staged && sheet && (
         <ConfirmDialog
           open={confirmOpen}
           onClose={() => !committing && setConfirmOpen(false)}
           onYes={() => {
-            void commit(sendFlagged).then((ok) => {
+            void commit(sendBlocked).then((ok) => {
               if (ok) setConfirmOpen(false);
             });
           }}
@@ -990,30 +1485,27 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
             readyCount > 0
               ? allDefaultPo
                 ? `Send ${plural(readyCount, "ready order")} to Price & PO?`
-                : `Submit ${plural(readyCount, "ready order")} to destination queues?`
-              : `Send ${plural(flaggedCount, "flagged row")} to Exceptions?`
+                : `Send ${plural(readyCount, "ready order")} to their queues?`
+              : `Send ${plural(blockedCount, "blocked row")} to Exceptions?`
           }
           body={
             readyCount > 0
-              ? `Ready orders will be created${updateExisting ? " or updated" : ""} and placed directly into each target role queue (${targetRolesLabel}), with any saved Auto-Match photos attached.${
-                  sendFlagged && flaggedCount > 0 ? ` ${plural(flaggedCount, "flagged row")} will go to Exceptions only.` : ""
-                }`
-              : "No ready orders will be created. Flagged rows never enter workflow queues and will open in Exceptions to be fixed."
+              ? `Ready rows become orders${updateExisting ? " or update the ones already on the chassis" : ""} and land in ${targetRolesLabel}, with any photos waiting in Bulk images attached.${
+                  sendBlocked && blockedCount > 0 ? ` ${plural(blockedCount, "blocked row")} goes to Exceptions only.` : ""
+                }${skippedCount > 0 ? ` ${plural(skippedCount, "skipped row")} is left out altogether.` : ""}`
+              : "No orders are created. Blocked rows never enter a work queue — they open in Exceptions to be put right."
           }
           to={readyCount > 0 ? (allDefaultPo ? "Price & PO" : targetRolesLabel) : "Exceptions"}
           facts={[
-            { label: "Data file", value: dataFile.name, mono: true },
-            { label: allDefaultPo ? "Ready to Price & PO" : "Target role queues", value: `${plural(readyCount, "order")} · ${targetRolesLabel}` },
-            ...(flaggedCount > 0
-              ? [
-                  {
-                    label: "Flagged rows",
-                    value: sendFlagged ? `${flaggedCount.toLocaleString()} → Exceptions only` : `${flaggedCount.toLocaleString()} skipped`,
-                  },
-                ]
+            { label: "File", value: sheet.name, mono: true },
+            { label: allDefaultPo ? "Ready to Price & PO" : "Goes to", value: `${plural(readyCount, "order")} · ${targetRolesLabel}` },
+            { label: "Customs value", value: money(readyValue) },
+            ...(blockedCount > 0
+              ? [{ label: "Blocked rows", value: sendBlocked ? `${blockedCount.toLocaleString()} → Exceptions only` : `${blockedCount.toLocaleString()} left out` }]
               : []),
+            ...(skippedCount > 0 ? [{ label: "Skipped rows", value: `${skippedCount.toLocaleString()} left out` }] : []),
           ]}
-          yesLabel={readyCount > 0 ? (allDefaultPo ? "Send to Price & PO" : "Submit to queues") : "Send to Exceptions"}
+          yesLabel={readyCount > 0 ? (allDefaultPo ? "Send to Price & PO" : "Send to queues") : "Send to Exceptions"}
         />
       )}
 
@@ -1024,35 +1516,44 @@ export function BulkUpload({ db, user }: { db: Database; user: SessionUser }) {
           onYes={() => {
             const target = clearTarget.batch;
             clearImportHistory({ id: user.id, role: user.role }, target?.id);
-            toast.success("Recent uploads cleared", target ? `${target.fileName} removed.` : "All recent upload history cleared.");
+            toast.success("Recent uploads cleared", target ? `${target.fileName} removed.` : "All upload history cleared.");
             setClearTarget(null);
             setPage(1);
           }}
           icon={<Trash2 />}
           tone="danger"
-          title={clearTarget.batch ? "Remove this upload from Recent Uploads?" : "Clear all Recent Uploads?"}
-          body="Orders already created from these files remain untouched in Price & PO. Only the upload history record and any remaining unfixed rows from this batch will be removed."
+          title={clearTarget.batch ? "Remove this upload from the list?" : "Clear every upload from the list?"}
+          body="Orders already created from these files stay exactly where they are. Only the upload record and any rows still waiting to be fixed are removed."
           facts={
             clearTarget.batch
               ? [
                   { label: "File", value: clearTarget.batch.fileName, mono: true },
                   { label: "Created orders kept", value: plural(clearTarget.batch.created, "order") },
                   {
-                    label: "Open rows to fix",
+                    label: "Rows still to fix",
                     value: plural((db.importRows ?? []).filter((r) => r.batchId === clearTarget.batch!.id && r.status === "open").length, "row"),
                   },
                 ]
               : [
                   { label: "Uploads to clear", value: plural(recentBatches.length, "upload") },
-                  {
-                    label: "Open rows to fix",
-                    value: plural((db.importRows ?? []).filter((r) => r.status === "open").length, "row"),
-                  },
+                  { label: "Rows still to fix", value: plural((db.importRows ?? []).filter((r) => r.status === "open").length, "row") },
                 ]
           }
           yesLabel={clearTarget.batch ? "Remove upload" : "Clear all"}
         />
       )}
+    </div>
+  );
+}
+
+/** One coloured count in the summary strip. */
+function Stat({ tone, ink, label, value, pct }: { tone: string; ink: string; label: string; value: number; pct: string }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className={cn("size-2 shrink-0 rounded-full", tone)} />
+      <span className="text-[12px] text-ink-500">{label}</span>
+      <span className={cn("text-[15px] font-semibold tabular-nums", ink)}>{value.toLocaleString()}</span>
+      <span className="text-[11px] text-ink-400 tabular-nums">({pct})</span>
     </div>
   );
 }
@@ -1072,6 +1573,14 @@ export function TabButton({
   count: number;
   tone: "success" | "danger" | "warning" | "neutral";
 }) {
+  const chip =
+    tone === "success"
+      ? "bg-sage-50 text-sage-700 ring-sage-200"
+      : tone === "danger"
+        ? "bg-red-50 text-red-700 ring-red-200"
+        : tone === "warning"
+          ? "bg-amber-50 text-amber-800 ring-amber-200"
+          : "bg-slate-100 text-ink-600 ring-slate-200";
   return (
     <button
       type="button"
@@ -1079,435 +1588,22 @@ export function TabButton({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap transition-colors",
-        active ? "bg-white text-ink-900 shadow-xs ring-1 ring-slate-200" : "text-ink-500 hover:bg-white/60 hover:text-ink-800",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap transition-all duration-200",
+        active
+          ? "bg-ink-900 text-white shadow-[0_8px_18px_-10px_rgb(17_19_24/0.75)] [&_svg]:!text-white"
+          : "bg-white text-ink-600 ring-1 ring-slate-200 ring-inset hover:text-ink-900 hover:ring-slate-300",
       )}
     >
       {icon}
       <span>{label}</span>
-      <Badge variant={tone} className="h-5 px-1.5 text-[10.5px]">
+      <span
+        className={cn(
+          "inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-[10.5px] font-semibold tabular-nums ring-1 ring-inset",
+          active ? "bg-white/15 text-white ring-white/20" : chip,
+        )}
+      >
         {count.toLocaleString()}
-      </Badge>
+      </span>
     </button>
-  );
-}
-
-/* --------------------------------------------------------------- Results */
-
-type ResultTab = "created" | "fix" | "discarded";
-
-function downloadImportRowsCsv(sourceName: string, rows: ImportRow[]) {
-  const base = sourceName.replace(/\.[^.]+$/, "");
-  const header = ["ROW", "PROBLEMS", ...CSV_COLUMNS.map(columnOf)];
-  const lines = rows.map((r) => [
-    String(r.rowNo),
-    r.errors.join(" | "),
-    ...CSV_COLUMNS.map((c) => r.data[c.key] ?? ""),
-  ]);
-  downloadCsvFile(`${base}-rows-to-fix.csv`, [header, ...lines]);
-}
-
-/**
- * /orders/import/<id> — one upload's result in the same compact high-volume
- * layout as Bulk upload: summary visualization, issue breakdown, and a tabbed
- * workspace for created orders and rows to fix.
- */
-export function ImportResultPage() {
-  const { id } = useParams<{ id: string }>();
-  const { db, user } = useWorkspace();
-  if (!db || !user) return null;
-  if (!can(user.role, "orders.import")) return <NoAccess />;
-  const batch = db.imports?.find((b) => b.id === id);
-  if (!batch) {
-    return (
-      <section className={cn(cardSurface, cardPadding, "hover:translate-y-0")}>
-        <EmptyState
-          icon={<FileSpreadsheet />}
-          title="Upload not found"
-          description="We couldn't find this upload. It may belong to the other dataset."
-          action={
-            <Link href="/orders/import" className="text-sm font-medium text-brand-600 hover:text-brand-700">
-              Back to bulk upload
-            </Link>
-          }
-        />
-      </section>
-    );
-  }
-  return <UploadResultView db={db} user={user} batch={batch} />;
-}
-
-function UploadResultView({ db, user, batch }: { db: Database; user: SessionUser; batch: ImportBatch }) {
-  const [tabPick, setTabPick] = useState<ResultTab | null>(null);
-  const [search, setSearch] = useState("");
-  const [reasonFilter, setReasonFilter] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [fixing, setFixing] = useState<ImportRow | null>(null);
-
-  const rows = useMemo(() => (db.importRows ?? []).filter((r) => r.batchId === batch.id), [db.importRows, batch.id]);
-  const reprocessed = useMemo(() => rows.filter((r) => r.status === "processed" && r.orderId).map((r) => r.orderId!), [rows]);
-  const orders = useMemo(() => {
-    const ids = [...(batch.orderIds ?? []), ...reprocessed];
-    return ids.map((oid) => db.orders.find((o) => o.id === oid)).filter((o): o is Order => !!o);
-  }, [batch.orderIds, reprocessed, db.orders]);
-
-  const open = useMemo(() => rows.filter((r) => r.status === "open"), [rows]);
-  const discardedRows = useMemo(() => rows.filter((r) => r.status === "discarded"), [rows]);
-
-  const createdCount = orders.length;
-  const toFixCount = open.length;
-  const discardedCount = discardedRows.length;
-  const totalCount = Math.max(batch.total, createdCount + toFixCount + discardedCount);
-
-  const canFix = can(user.role, "orders.import");
-  const blockedCount = useMemo(
-    () => orders.filter((o) => db.exceptions.some((e) => e.orderId === o.id && e.status === "open" && e.blocking)).length,
-    [orders, db.exceptions],
-  );
-
-  const issueBreakdown = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const r of open) {
-      for (const err of r.errors) counts.set(err, (counts.get(err) ?? 0) + 1);
-    }
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-  }, [open]);
-
-  const activeTab: ResultTab = useMemo(() => {
-    if (tabPick === "discarded" && discardedCount > 0) return "discarded";
-    if (tabPick === "created" || tabPick === "fix") return tabPick;
-    return createdCount > 0 ? "created" : toFixCount > 0 ? "fix" : "created";
-  }, [tabPick, createdCount, toFixCount, discardedCount]);
-
-  function selectTab(next: ResultTab) {
-    setTabPick(next);
-    setPage(1);
-    if (next !== "fix") setReasonFilter(null);
-  }
-
-  function toggleReasonFilter(reason: string) {
-    setReasonFilter((cur) => (cur === reason ? null : reason));
-    setTabPick("fix");
-    setPage(1);
-  }
-
-  const term = search.trim().toLowerCase();
-
-  const filteredOrders = useMemo(() => {
-    if (!term) return orders;
-    return orders.filter((o) =>
-      [o.id, o.sourceRef ?? "", o.customer.name, o.vehicle.vin, vehicleName(o), o.voyage.vessel, o.voyage.originPort, o.voyage.destinationPort].some((v) =>
-        v.toLowerCase().includes(term),
-      ),
-    );
-  }, [orders, term]);
-
-  const filteredOpen = useMemo(() => {
-    return open.filter((r) => {
-      if (reasonFilter && !r.errors.includes(reasonFilter)) return false;
-      if (!term) return true;
-      return [String(r.rowNo), r.data.customer_name, r.data.vin, r.data.make, r.data.model, r.data.year, ...r.errors].some((v) =>
-        (v ?? "").toLowerCase().includes(term),
-      );
-    });
-  }, [open, reasonFilter, term]);
-
-  const filteredDiscarded = useMemo(() => {
-    if (!term) return discardedRows;
-    return discardedRows.filter((r) =>
-      [String(r.rowNo), r.data.customer_name, r.data.vin, r.data.make, r.data.model].some((v) => (v ?? "").toLowerCase().includes(term)),
-    );
-  }, [discardedRows, term]);
-
-  const activeTotal = activeTab === "created" ? filteredOrders.length : activeTab === "fix" ? filteredOpen.length : filteredDiscarded.length;
-  const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
-  const sliceStart = (safePage - 1) * pageSize;
-  const sliceEnd = sliceStart + pageSize;
-
-  const pct = (n: number) => (totalCount ? `${((n / totalCount) * 100).toFixed(totalCount >= 100 ? 1 : 0)}%` : "0%");
-  const createdPct = totalCount ? (createdCount / totalCount) * 100 : 0;
-  const fixPct = totalCount ? (toFixCount / totalCount) * 100 : 0;
-  const discardedPct = totalCount ? (discardedCount / totalCount) * 100 : 0;
-
-  return (
-    <div className="space-y-3">
-      {/* Compact inline header bar matching /orders/import */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <BackLink href="/orders/import" className="mb-0 h-8 pr-3 pl-2.5 text-[12.5px]">
-            Bulk upload
-          </BackLink>
-          <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Upload result</h2>
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto *:flex-1 *:justify-center sm:*:flex-initial">
-          {createdCount > 0 && (
-            <Link href="/queue?group=po" className={buttonClasses("secondary", "sm")}>
-              Price &amp; PO queue <ArrowRight />
-            </Link>
-          )}
-          <Link href="/orders/import" className={buttonClasses("primary", "sm")}>
-            <FileUp /> Upload another file
-          </Link>
-        </div>
-      </div>
-
-      {/* Compact summary & visual distribution card */}
-      <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-brand-600 ring-1 ring-slate-200">
-              <FileSpreadsheet className="size-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate font-mono text-[13px] font-semibold text-ink-900">{batch.fileName}</p>
-              <p className="text-[11.5px] text-ink-500">
-                Uploaded by {userName(db, batch.by)} · {dateTime(batch.at)}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-1.5">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Rows</span>
-              <span className="text-[17px] font-semibold text-ink-900 tabular-nums sm:text-[18px]">{totalCount.toLocaleString()}</span>
-            </div>
-            <span className="hidden h-5 w-px bg-line sm:block" />
-            <div className="flex items-center gap-1.5">
-              <span className="size-2 shrink-0 rounded-full bg-sage-500" />
-              <span className="text-[12px] text-ink-500">Created</span>
-              <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{createdCount.toLocaleString()}</span>
-              <span className="text-[11px] text-ink-400 tabular-nums">({pct(createdCount)})</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="size-2 shrink-0 rounded-full bg-red-500" />
-              <span className="text-[12px] text-ink-500">To fix</span>
-              <span className="text-[15px] font-semibold text-red-600 tabular-nums">{toFixCount.toLocaleString()}</span>
-              <span className="text-[11px] text-ink-400 tabular-nums">({pct(toFixCount)})</span>
-            </div>
-            {discardedCount > 0 && (
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full bg-slate-400" />
-                <span className="text-[12px] text-ink-500">Discarded</span>
-                <span className="text-[15px] font-semibold text-ink-700 tabular-nums">{discardedCount.toLocaleString()}</span>
-              </div>
-            )}
-            <div className="col-span-2 sm:col-span-1">
-              {toFixCount > 0 ? (
-                <Badge variant="danger">{plural(toFixCount, "row")} to fix</Badge>
-              ) : (
-                <Badge variant="success" icon={<CircleCheck />}>
-                  All handled
-                </Badge>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Segmented proportion bar */}
-        <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Import outcome distribution">
-          {createdPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${createdPct}%` }} title={`Created: ${createdCount}`} />}
-          {fixPct > 0 && <div className="bg-red-500 transition-all duration-300" style={{ width: `${fixPct}%` }} title={`To fix: ${toFixCount}`} />}
-          {discardedPct > 0 && <div className="bg-slate-400 transition-all duration-300" style={{ width: `${discardedPct}%` }} title={`Discarded: ${discardedCount}`} />}
-        </div>
-
-        <IssuesBreakdown reasons={issueBreakdown} activeReason={reasonFilter} onToggle={toggleReasonFilter} />
-      </section>
-
-      {/* Unified Tabbed Workspace */}
-      <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-        <div className="flex flex-col gap-2.5 border-b border-line bg-slate-50/70 px-3.5 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0" role="tablist">
-            <TabButton active={activeTab === "created"} onClick={() => selectTab("created")} icon={<CheckCircle2 className="size-3.5 text-sage-600" />} label="Created orders" count={createdCount} tone="success" />
-            <TabButton active={activeTab === "fix"} onClick={() => selectTab("fix")} icon={<AlertTriangle className="size-3.5 text-red-600" />} label="Rows to fix" count={toFixCount} tone={toFixCount ? "danger" : "neutral"} />
-            {discardedCount > 0 && (
-              <TabButton active={activeTab === "discarded"} onClick={() => selectTab("discarded")} icon={<Trash2 className="size-3.5 text-ink-500" />} label="Discarded" count={discardedCount} tone="neutral" />
-            )}
-          </div>
-
-          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
-            {reasonFilter && activeTab === "fix" && (
-              <button
-                type="button"
-                onClick={() => setReasonFilter(null)}
-                className="inline-flex h-8 max-w-full items-center gap-1.5 self-start rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-ink-700 hover:bg-slate-200 sm:self-auto"
-              >
-                <span className="max-w-[200px] truncate">{reasonFilter}</span>
-                <X className="size-3.5 shrink-0" />
-              </button>
-            )}
-            <TableSearch
-              value={search}
-              onChange={(v) => {
-                setSearch(v);
-                setPage(1);
-              }}
-              placeholder="Filter by order, chassis, buyer…"
-            />
-            {activeTab === "fix" && toFixCount > 0 && (
-              <button
-                type="button"
-                onClick={() => downloadImportRowsCsv(batch.fileName, filteredOpen)}
-                className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
-              >
-                <Download className="size-3.5" /> Export to Fix ({filteredOpen.length.toLocaleString()})
-              </button>
-            )}
-          </div>
-        </div>
-
-        {activeTab === "created" && (
-          filteredOrders.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {createdCount === 0 ? "No orders created from this file yet — check the Rows to fix tab." : "No matching orders for this search."}
-            </p>
-          ) : (
-            <>
-              {blockedCount > 0 && (
-                <div className="border-b border-amber-100 bg-amber-50/60 px-4 py-2 text-[12px] text-amber-800">
-                  {plural(blockedCount, "order")} blocked by an open exception — clear it to proceed in Price &amp; PO.
-                </div>
-              )}
-              <Table>
-                <THead>
-                  <tr>
-                    <TH className={COMPACT_TH}>Order</TH>
-                    <TH className={COMPACT_TH}>Customer</TH>
-                    <TH className={COMPACT_TH}>Vehicle</TH>
-                    <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                    <TH className={COMPACT_TH}>Freight</TH>
-                    <TH className={COMPACT_TH}>Status</TH>
-                    <TH className={COMPACT_TH} align="right" />
-                  </tr>
-                </THead>
-                <TBody>
-                  {filteredOrders.slice(sliceStart, sliceEnd).map((o) => (
-                    <TR key={o.id}>
-                      <TD className={cn(COMPACT_TD, "font-medium whitespace-nowrap text-ink-800")}>{o.id}</TD>
-                      <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{o.customer.name}</TD>
-                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>{vehicleName(o)}</TD>
-                      <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{o.vehicle.vin}</TD>
-                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-600")}>
-                        {o.voyage.originPort} → {o.voyage.destinationPort}
-                      </TD>
-                      <TD className={COMPACT_TD}>
-                        <StatusBadge order={o} />
-                      </TD>
-                      <TD className={COMPACT_TD} align="right">
-                        <Link href={`/queue/${o.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                          Open <ArrowRight className="size-3.5" />
-                        </Link>
-                      </TD>
-                    </TR>
-                  ))}
-                </TBody>
-              </Table>
-            </>
-          )
-        )}
-
-        {activeTab === "fix" && (
-          filteredOpen.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {toFixCount === 0 ? "Every row with a problem is fixed or discarded." : "No rows to fix match your filter."}
-            </p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Row</TH>
-                  <TH className={COMPACT_TH}>Customer</TH>
-                  <TH className={COMPACT_TH}>Vehicle</TH>
-                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                  <TH className={COMPACT_TH}>Problems</TH>
-                  <TH className={COMPACT_TH} align="right" />
-                </tr>
-              </THead>
-              <TBody>
-                {filteredOpen.slice(sliceStart, sliceEnd).map((r) => (
-                  <TR key={r.id}>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{r.rowNo}</TD>
-                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate font-medium text-ink-800")}>{r.data.customer_name || "—"}</TD>
-                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
-                      {[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}
-                    </TD>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-600")}>{r.data.vin || "Missing VIN"}</TD>
-                    <TD className={COMPACT_TD}>
-                      <div className="flex flex-wrap gap-1">
-                        {r.errors.map((err, idx) => (
-                          <Badge key={idx} variant="danger">
-                            {err}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TD>
-                    <TD className={COMPACT_TD} align="right">
-                      {canFix ? (
-                        <Button size="sm" variant="secondary" leftIcon={<RotateCcw />} onClick={() => setFixing(r)}>
-                          Fix
-                        </Button>
-                      ) : (
-                        <span className="text-caption">Employee to fix</span>
-                      )}
-                    </TD>
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {activeTab === "discarded" && (
-          filteredDiscarded.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">No discarded rows match your search.</p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Row</TH>
-                  <TH className={COMPACT_TH}>Customer</TH>
-                  <TH className={COMPACT_TH}>Vehicle</TH>
-                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                  <TH className={COMPACT_TH}>Status</TH>
-                </tr>
-              </THead>
-              <TBody>
-                {filteredDiscarded.slice(sliceStart, sliceEnd).map((r) => (
-                  <TR key={r.id}>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500 tabular-nums")}>Row #{r.rowNo}</TD>
-                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{r.data.customer_name || "—"}</TD>
-                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>
-                      {[r.data.year, r.data.make, r.data.model].filter(Boolean).join(" ") || "—"}
-                    </TD>
-                    <TD className={cn(COMPACT_TD, "font-mono text-ink-500")}>{r.data.vin || "—"}</TD>
-                    <TD className={COMPACT_TD}>
-                      <Badge variant="neutral">Discarded</Badge>
-                    </TD>
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {activeTotal > 0 && (
-          <Pagination
-            page={safePage}
-            pageSize={pageSize}
-            total={activeTotal}
-            onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-            pageSizeOptions={[25, 50, 100]}
-            itemLabel={activeTab === "created" ? "orders" : "rows"}
-            className="px-4 py-2.5 sm:px-4"
-          />
-        )}
-      </section>
-
-      <FixImportRowModal db={db} user={user} fixing={fixing} onClose={() => setFixing(null)} stay />
-    </div>
   );
 }

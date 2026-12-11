@@ -392,6 +392,8 @@ export type Database = {
   importRows?: ImportRow[];
   /** Vehicle photos uploaded before their matching order arrives (auto-attached on create/import). */
   pendingImages?: PendingVehicleImages[];
+  /** Bulk upload images runs, newest first. The last 500 are kept. */
+  imageUploads?: ImageUploadBatch[];
   /**
    * The other dataset, parked while this one is in use (see store/db loadDataset),
    * so switching between "with data" and "without data" never loses work.
@@ -406,6 +408,41 @@ export type PendingVehicleImages = {
   archiveName?: string;
   uploadedAt: ISODate;
   uploadedBy: ID;
+};
+
+/** One photo out of a zip, in the upload log. The picture itself lives on the order or in the queue. */
+export type UploadedPhoto = {
+  /** SHA-256 of the compressed bytes — the same picture always gets the same id. */
+  hash: string;
+  fileName: string;
+  /** Whether that exact picture was already at its destination when the zip was read. */
+  existed: boolean;
+};
+
+/** What became of one zip in a bulk image upload. */
+export type UploadedZip = {
+  name: string;
+  chassis: string;
+  result: "attached" | "waiting" | "empty" | "failed";
+  /** Photos found inside. */
+  photos: number;
+  /** Photos that were not already there. */
+  added: number;
+  /** Files inside that were not photos. */
+  ignored: number;
+  orderId?: ID;
+  /** Only set when the zip could not be read. */
+  reason?: string;
+  images: UploadedPhoto[];
+};
+
+/** One run of Bulk upload images — kept so every photo can be traced back to who sent it. */
+export type ImageUploadBatch = {
+  id: ID;
+  startedAt: ISODate;
+  completedAt: ISODate;
+  by: ID;
+  zips: UploadedZip[];
 };
 
 export type ImportBatch = { id: ID; fileName: string; at: ISODate; by: ID; total: number; created: number; failed: number; orderIds?: ID[] };

@@ -1,109 +1,107 @@
-/* eslint-disable @next/next/no-img-element -- local zip blob previews rely on object URLs */
+/* eslint-disable @next/next/no-img-element -- vehicle photos are stored as data URLs */
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Clock, Download, FileArchive, FileSpreadsheet, FolderSync, ImageOff, Images, Trash2 } from "lucide-react";
+import { CheckCircle2, Eye, FileArchive, FileSpreadsheet, FolderSync, ImageOff, Images, ListChecks, Loader2, Trash2, TriangleAlert } from "lucide-react";
 import Link from "@/components/layout/PortalLink";
 import { cn } from "@/lib/cn";
 import { cardSurface } from "@/lib/surfaces";
 import { Badge } from "@/components/ui/Badge";
-import { Button, buttonClasses } from "@/components/ui/FormControls";
+import { buttonClasses } from "@/components/ui/FormControls";
 import { toast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
-import { StatusBadge } from "@/components/domain/badges";
+import { PhotoLightbox, type LightboxPhoto } from "@/components/domain/PhotoLightbox";
 import { BackLink } from "@/components/layout/BackLink";
 import { TableSearch } from "@/components/layout/PageSection";
 import { Pagination } from "@/components/ui/Pagination";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { can, PermissionError } from "@/domain/permissions";
-import { hasVehicleImages, userName, vehicleName } from "@/domain/selectors";
-import { statusOf, WorkflowError } from "@/domain/workflow";
-import { removeOrder, removePendingImageGroup, runAttachBulkImages } from "@/store/db";
-import { extractZipImages, matchZipImagesToVins, syncPublicVehicleZips, toVehicleImages, type ZipImageEntry, type ZipUnmatchedGroup } from "@/lib/zipImages";
-import { plural, relative } from "@/lib/format";
-import type { Order } from "@/types/domain";
+import { userName } from "@/domain/selectors";
+import { WorkflowError } from "@/domain/workflow";
+import { chassisFromZipName, failedZipEntry, photoLogRows, photoReason, photoTitle, photoUrl } from "@/domain/vehiclePhotos";
+import { clearImageUploads, recordImageUploadBatch, runAttachZipPhotos } from "@/store/db";
+import { extractZipImages, syncPublicVehicleZips, toVehicleImages, type ZipReadResult } from "@/lib/zipImages";
+import { dateTime, plural } from "@/lib/format";
+import type { UploadedZip, VehicleImage } from "@/types/domain";
 import { NoAccess } from "./NoAccess";
-import { downloadCsvFile, ParallelDropZone, TabButton, UploadProblemCard, type UploadProblem } from "./ImportOrdersPage";
+import { ParallelDropZone, UploadProblemCard, type UploadProblem } from "./ImportOrdersPage";
 
-type PreviewZipImage = ZipImageEntry & { previewUrl: string };
-type ArchiveSource = "uploaded" | "vehicle_zip";
-type StagedArchive = { name: string; source: ArchiveSource; images: PreviewZipImage[] };
-type ImagesTab = "matched" | "unmatched" | "queued" | "missing";
-
+/** One zip per vehicle, named by its chassis — up to five at a time. */
+const MAX_ZIPS = 5;
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
-const COMPACT_TH = "sm:h-9 sm:px-3 sm:py-2 sm:text-[11px] sm:first:pl-4 sm:last:pr-4";
-const COMPACT_TD = "sm:px-3 sm:py-2 sm:first:pl-4 sm:last:pr-4";
+/** The progress card clears itself this long after the last zip finishes. */
+const HIDE_AFTER_MS = 6000;
 
-function withPreviews(images: ZipImageEntry[]): PreviewZipImage[] {
-  return images.map((img) => ({
-    ...img,
-    previewUrl: URL.createObjectURL(new Blob([new Uint8Array(img.bytes)], { type: img.mime })),
-  }));
-}
+type ZipState = "waiting" | "opening" | "reading" | "done" | "empty" | "failed";
+type ZipProgress = { name: string; chassis: string; state: ZipState; found: number; processed: number; added: number; note?: string };
+/** A zip to work through, however it got here: dropped in, or found in the library. */
+type ZipJob = { name: string; read: () => Promise<ZipReadResult> };
 
-function revokeArchive(archive: StagedArchive) {
-  for (const img of archive.images) URL.revokeObjectURL(img.previewUrl);
-}
+/** Search ignores punctuation, and every word typed has to be in the row somewhere. */
+const searchWords = (raw: string) =>
+  raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter(Boolean);
 
-function downloadMissingImagesCsv(orders: Order[]) {
-  const header = ["ORDER ID", "REFERENCE", "CUSTOMER", "EMAIL", "CHASSIS / VIN", "VEHICLE", "STAGE", "CREATED"];
-  const lines = orders.map((o) => [
-    o.id,
-    o.sourceRef ?? "",
-    o.customer.name,
-    o.customer.email,
-    o.vehicle.vin,
-    vehicleName(o),
-    o.stage,
-    o.createdAt.slice(0, 10),
-  ]);
-  downloadCsvFile("orders-missing-images.csv", [header, ...lines]);
-}
+const matchesWords = (haystack: string, words: string[]) => {
+  if (!words.length) return true;
+  const flat = haystack.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  return words.every((w) => flat.includes(w));
+};
 
-function downloadUnmatchedZipCsv(groups: ZipUnmatchedGroup[]) {
-  const header = ["CHASSIS / FOLDER KEY", "IMAGE COUNT", "ARCHIVES", "FILE PATHS"];
-  const lines = groups.map((g) => {
-    const archives = Array.from(new Set(g.images.map((i) => i.archiveName).filter(Boolean))).join(" | ");
-    const paths = g.images.map((i) => i.path).join(" | ");
-    return [g.key, String(g.images.length), archives, paths];
-  });
-  downloadCsvFile("unmatched-zip-images.csv", [header, ...lines]);
-}
+/** "a.zip, b.zip, c.zip and 4 more" — enough to see what went wrong without a wall of names. */
+const listNames = (names: string[]) => {
+  const head = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${head} and ${names.length - 3} more` : head;
+};
+
+const zipPercent = (z: ZipProgress) => {
+  if (z.state === "done" || z.state === "empty" || z.state === "failed") return 100;
+  if (z.state === "waiting") return 0;
+  if (!z.found) return 8;
+  return Math.max(8, Math.round((z.processed / z.found) * 100));
+};
+
+const ZIP_LABEL: Record<ZipState, string> = {
+  waiting: "Waiting",
+  opening: "Opening…",
+  reading: "Reading",
+  done: "Done",
+  empty: "No photos",
+  failed: "Couldn't open",
+};
 
 /**
- * Standalone Bulk Upload Images workbench (`/[portal]/orders/images`).
- * Matches uploaded `.zip` vehicle photo archives or synced `public/vehicle_zip`
- * against existing orders by Chassis Number, appends matched photos to
- * existing galleries, and tracks all orders still missing vehicle photos.
+ * Bulk upload images (`/[portal]/orders/images`).
+ *
+ * Drop up to five zips, each named after the chassis it belongs to. They are opened one at a
+ * time: the photos inside are shrunk, stored under a hash of their own contents so the same
+ * picture is never saved twice, and attached to the order carrying that chassis — or held
+ * until one arrives. Every photo that goes through lands in the upload logs underneath.
  */
 export function BulkImagesPage() {
   const { db, user } = useWorkspace();
-  const [archives, setArchives] = useState<StagedArchive[]>([]);
-  const archivesRef = useRef<StagedArchive[]>([]);
 
-  const [busyZip, setBusyZip] = useState(false);
-  const [syncingLibrary, setSyncingLibrary] = useState(false);
-  const [committing, setCommitting] = useState(false);
-  const [libraryTotalCount, setLibraryTotalCount] = useState(0);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<ZipProgress[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [libraryCount, setLibraryCount] = useState(0);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [deletingOrder, setDeletingOrder] = useState<Order | null>(null);
-  const [deletingQueuedVin, setDeletingQueuedVin] = useState<string | null>(null);
-  const [tabPick, setTabPick] = useState<ImagesTab | null>(null);
+  const [clearingLog, setClearingLog] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-
-  useEffect(() => {
-    archivesRef.current = archives;
-  }, [archives]);
+  const [pageSize, setPageSize] = useState(10);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void syncPublicVehicleZips()
       .then((res) => {
-        if (!cancelled) setLibraryTotalCount(res.totalCount);
+        if (!cancelled) setLibraryCount(res.totalCount);
       })
       .catch(() => {});
     return () => {
@@ -111,838 +109,425 @@ export function BulkImagesPage() {
     };
   }, []);
 
-  useEffect(() => {
-    return () => {
-      for (const a of archivesRef.current) revokeArchive(a);
-    };
-  }, []);
+  useEffect(() => () => void (hideTimer.current && clearTimeout(hideTimer.current)), []);
 
-  const orders = useMemo(() => [...(db?.orders ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [db?.orders]);
+  // Every photo ever uploaded, with its standing worked out from the workspace as it is now.
+  const logRows = useMemo(() => {
+    if (!db) return [];
+    return photoLogRows(db).map((r) => {
+      const reason = photoReason(db, r.chassis, r.existed);
+      return { ...r, reason: reason.text, orderId: reason.orderId, url: photoUrl(db, r.chassis, r.hash), uploader: userName(db, r.by) };
+    });
+  }, [db]);
 
-  const missingOrders = useMemo(() => orders.filter((o) => !hasVehicleImages(o)), [orders]);
+  const words = useMemo(() => searchWords(search), [search]);
+  const filteredLog = useMemo(
+    () => logRows.filter((r) => matchesWords([photoTitle(r.fileName), r.chassis, r.zipName, r.uploader, dateTime(r.at), r.reason].join(" "), words)),
+    [logRows, words],
+  );
 
-  const ordersByVin = useMemo(() => {
-    const map = new Map<string, Order[]>();
-    for (const o of orders) {
-      const vin = o.vehicle.vin.trim().toUpperCase();
-      if (!vin) continue;
-      const list = map.get(vin) ?? [];
-      list.push(o);
-      map.set(vin, list);
-    }
-    return map;
-  }, [orders]);
+  const lightboxPhotos: LightboxPhoto[] = useMemo(
+    () =>
+      filteredLog
+        .filter((r) => !!r.url)
+        .map((r) => ({ id: `${r.batchId}-${r.hash}`, url: r.url!, title: photoTitle(r.fileName), caption: `${r.chassis} · ${r.reason}` })),
+    [filteredLog],
+  );
 
-  const knownVins = useMemo(() => new Set(ordersByVin.keys()), [ordersByVin]);
-  const allPreviewImages = useMemo(() => archives.flatMap((a) => a.images), [archives]);
-  const archiveSourceMap = useMemo(() => new Map(archives.map((a) => [a.name, a.source])), [archives]);
+  const actor = user ? { id: user.id, role: user.role } : null;
 
-  const matchResult = useMemo(() => {
-    if (!allPreviewImages.length) return null;
-    return matchZipImagesToVins(allPreviewImages, knownVins);
-  }, [allPreviewImages, knownVins]);
+  function update(i: number, patch: Partial<ZipProgress>) {
+    setProgress((prev) => prev.map((z, idx) => (idx === i ? { ...z, ...patch } : z)));
+  }
 
-  const matchedRows = useMemo(() => {
-    if (!matchResult) return [];
-    const out: {
-      order: Order;
-      vin: string;
-      images: PreviewZipImage[];
-      existingCount: number;
-      sources: ArchiveSource[];
-    }[] = [];
+  async function runBatch(jobs: ZipJob[]) {
+    if (!actor || running || !jobs.length) return;
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    setProblem(null);
+    setRunning(true);
+    setProgress(jobs.map((j) => ({ name: j.name, chassis: chassisFromZipName(j.name), state: "waiting", found: 0, processed: 0, added: 0 })));
 
-    for (const [vin, matchedImgs] of matchResult.matchedByVin.entries()) {
-      const targetOrders = ordersByVin.get(vin) ?? [];
-      const imgs = matchedImgs as PreviewZipImage[];
-      const sources = Array.from(new Set(imgs.map((i) => archiveSourceMap.get(i.archiveName) ?? "uploaded")));
-      for (const order of targetOrders) {
-        out.push({
-          order,
-          vin,
-          images: imgs,
-          existingCount: order.vehicle.images?.length ?? 0,
-          sources,
+    const startedAt = new Date().toISOString();
+    const zips: UploadedZip[] = [];
+    let added = 0;
+    let empty = 0;
+
+    // One zip at a time, in the order they were given, so progress means something.
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i];
+      const chassis = chassisFromZipName(job.name);
+      update(i, { state: "opening" });
+      try {
+        const { images: entries, ignored } = await job.read();
+        update(i, { state: "reading", found: entries.length });
+
+        if (!entries.length) {
+          zips.push({ name: job.name, chassis, result: "empty", photos: 0, added: 0, ignored, images: [] });
+          empty += 1;
+          update(i, { state: "empty", note: ignored ? `${plural(ignored, "file")} inside, none a photo` : "Nothing inside" });
+          continue;
+        }
+
+        // Shrink and hash one at a time so the count on screen keeps up.
+        const photos: VehicleImage[] = [];
+        for (const entry of entries) {
+          const [image] = await toVehicleImages([entry]);
+          photos.push(image);
+          update(i, { processed: photos.length });
+        }
+
+        const result = runAttachZipPhotos(actor, { name: job.name, chassis, images: photos, ignored });
+        zips.push(result);
+        added += result.added;
+        update(i, {
+          state: "done",
+          added: result.added,
+          note: result.orderId ? `${plural(result.added, "photo")} to ${result.orderId}` : `${plural(result.added, "photo")} saved until its order arrives`,
         });
+      } catch {
+        const entry = failedZipEntry(job.name, "We couldn't open it. Password-protected zips and compression other than Store or Deflate aren't supported.");
+        zips.push(entry);
+        update(i, { state: "failed", note: entry.reason });
       }
     }
-    return out;
-  }, [matchResult, ordersByVin, archiveSourceMap]);
 
-  const matchedOrderIds = useMemo(() => new Set(matchedRows.map((m) => m.order.id)), [matchedRows]);
-  const matchedCountByOrderId = useMemo(() => new Map(matchedRows.map((m) => [m.order.id, m.images.length])), [matchedRows]);
-
-  const matchedImagesCount = useMemo(() => matchedRows.reduce((sum, m) => sum + m.images.length, 0), [matchedRows]);
-  const unmatchedGroups = useMemo(() => matchResult?.unmatchedGroups ?? [], [matchResult]);
-  const unmatchedImagesCount = useMemo(() => unmatchedGroups.reduce((sum, g) => sum + g.images.length, 0), [unmatchedGroups]);
-  const savedPending = useMemo(() => db?.pendingImages ?? [], [db?.pendingImages]);
-
-  async function pickZipFiles(files: File[]) {
-    setProblem(null);
-    const valid: File[] = [];
-    for (const file of files) {
-      if (!/\.zip$/i.test(file.name)) {
-        setProblem({ fileName: file.name, message: "Only .zip archives are supported for bulk vehicle images.", missing: [] });
-        return;
-      }
-      if (file.size > MAX_ZIP_BYTES) {
-        setProblem({ fileName: file.name, message: "Each images .zip archive must be 50 MB or smaller.", missing: [] });
-        return;
-      }
-      valid.push(file);
-    }
-    if (!valid.length) return;
-
-    setBusyZip(true);
     try {
-      const extracted = await Promise.all(
-        valid.map(async (file) => {
-          const images = await extractZipImages(file);
-          return { name: file.name, source: "uploaded" as const, images: withPreviews(images) };
-        }),
-      );
-      const empty = extracted.find((z) => z.images.length === 0);
-      if (empty) {
-        for (const z of extracted) revokeArchive(z);
-        setProblem({ fileName: empty.name, message: "No supported image files (.jpg, .png, .webp, etc.) were found inside this .zip archive.", missing: [] });
-        return;
-      }
-      setArchives((prev) => {
-        const byName = new Map(prev.map((z) => [z.name, z]));
-        for (const next of extracted) {
-          const existing = byName.get(next.name);
-          if (existing) revokeArchive(existing);
-          byName.set(next.name, next);
-        }
-        return Array.from(byName.values());
-      });
-      setTabPick("matched");
-      setPage(1);
+      recordImageUploadBatch(actor, { startedAt, zips });
     } catch {
-      setProblem({ fileName: valid[0].name, message: "One of the .zip archives couldn't be read. Ensure all files are valid, unencrypted .zip archives.", missing: [] });
-    } finally {
-      setBusyZip(false);
+      // The photos are already saved; a log failure must not lose them.
     }
+
+    setRunning(false);
+    setPage(1);
+    toast.success("Upload complete", `${plural(added, "photo")}${empty ? ` · ${plural(empty, "zip")} with no photos` : ""}`);
+    hideTimer.current = setTimeout(() => setProgress([]), HIDE_AFTER_MS);
   }
 
-  async function syncFromVehicleZip() {
+  function pickZipFiles(files: File[]) {
+    if (running) {
+      toast.info("One batch at a time", "Wait for the zips already going through to finish.");
+      return;
+    }
     setProblem(null);
-    setSyncingLibrary(true);
+    const label = `${plural(files.length, "file")} selected`;
+
+    const notZip = files.filter((f) => !/\.zip$/i.test(f.name));
+    if (notZip.length) {
+      setProblem({ fileName: label, message: `Only .zip files can be uploaded, so none of this selection was read. Leave out: ${listNames(notZip.map((f) => f.name))}.`, missing: [] });
+      return;
+    }
+    if (files.length > MAX_ZIPS) {
+      setProblem({ fileName: label, message: `Up to ${MAX_ZIPS} zips at a time, so none of this selection was read. Selected: ${listNames(files.map((f) => f.name))}.`, missing: [] });
+      return;
+    }
+    const tooBig = files.filter((f) => f.size > MAX_ZIP_BYTES);
+    if (tooBig.length) {
+      setProblem({ fileName: label, message: `Each zip must be 50 MB or smaller, so none of this selection was read. Too large: ${listNames(tooBig.map((f) => f.name))}.`, missing: [] });
+      return;
+    }
+
+    void runBatch(files.map((f) => ({ name: f.name, read: () => extractZipImages(f) })));
+  }
+
+  async function syncFromLibrary() {
+    if (running) {
+      toast.info("One batch at a time", "Wait for the zips already going through to finish.");
+      return;
+    }
+    setProblem(null);
+    setSyncing(true);
     try {
-      const res = await syncPublicVehicleZips(knownVins.size > 0 ? knownVins : undefined);
-      setLibraryTotalCount(res.totalCount);
-      if (res.totalCount === 0) {
-        toast.info("No archives found", "public/vehicle_zip currently has no .zip files.");
-        return;
-      }
+      const vins = new Set((db?.orders ?? []).map((o) => o.vehicle.vin.trim().toUpperCase()).filter(Boolean));
+      const res = await syncPublicVehicleZips(vins.size > 0 ? vins : undefined);
+      setLibraryCount(res.totalCount);
       if (res.archives.length === 0) {
-        toast.info("No matching archives", `Checked ${plural(res.totalCount, ".zip archive")} in public/vehicle_zip against workspace orders.`);
+        toast.info("Nothing to bring in", res.totalCount === 0 ? "The vehicle_zip folder is empty." : `Checked ${plural(res.totalCount, "zip")} against this workspace.`);
         return;
       }
-      const nextArchives: StagedArchive[] = res.archives.map((a) => ({
-        name: a.name,
-        source: "vehicle_zip",
-        images: withPreviews(a.images),
-      }));
-      setArchives((prev) => {
-        const byName = new Map(prev.map((z) => [z.name, z]));
-        for (const next of nextArchives) {
-          const existing = byName.get(next.name);
-          if (existing) revokeArchive(existing);
-          byName.set(next.name, next);
-        }
-        return Array.from(byName.values());
-      });
-      setTabPick("matched");
-      setPage(1);
-      toast.success("Synced vehicle_zip", `${plural(nextArchives.length, "matching archive")} loaded.`);
+      void runBatch(res.archives.map((a) => ({ name: a.name, read: async () => ({ images: a.images, ignored: 0 }) })));
     } catch {
-      setProblem({ fileName: "public/vehicle_zip", message: "Unable to read archives from public/vehicle_zip.", missing: [] });
+      setProblem({ fileName: "vehicle_zip", message: "We couldn't read the vehicle_zip folder.", missing: [] });
     } finally {
-      setSyncingLibrary(false);
+      setSyncing(false);
     }
   }
-
-  function removeArchive(name: string) {
-    setArchives((prev) => {
-      const target = prev.find((z) => z.name === name);
-      if (target) revokeArchive(target);
-      return prev.filter((z) => z.name !== name);
-    });
-    setPage(1);
-  }
-
-  function clearArchives() {
-    setArchives((prev) => {
-      for (const a of prev) revokeArchive(a);
-      return [];
-    });
-    setTabPick(null);
-    setPage(1);
-  }
-
-  function selectTab(next: ImagesTab) {
-    setTabPick(next);
-    setPage(1);
-  }
-
-  async function commitAttach() {
-    if (!user || (!matchedRows.length && !unmatchedGroups.length)) return false;
-    setCommitting(true);
-    try {
-      const payload = await Promise.all(
-        matchedRows.map(async (m) => ({
-          orderId: m.order.id,
-          images: await toVehicleImages(m.images),
-          sourceLabel: Array.from(new Set(m.images.map((i) => i.archiveName).filter(Boolean))).join(", "),
-        })),
-      );
-      const pendingPayload = await Promise.all(
-        unmatchedGroups.map(async (g) => ({
-          vin: g.inferredVin ?? g.key,
-          images: await toVehicleImages(g.images),
-          archiveName: Array.from(new Set(g.images.map((i) => i.archiveName).filter(Boolean))).join(", "),
-        })),
-      );
-      const res = runAttachBulkImages({ id: user.id, role: user.role }, payload, pendingPayload);
-      const parts: string[] = [];
-      if (res.totalPhotos > 0) parts.push(`${plural(res.totalPhotos, "photo")} attached to ${plural(res.updatedOrders, "order")}`);
-      if (res.queuedPhotos > 0) parts.push(`${plural(res.queuedPhotos, "photo")} saved to Auto-Match Queue (${plural(res.queuedGroups, "VIN")})`);
-      toast.success(
-        res.updatedOrders > 0 ? "Vehicle images submitted" : "Saved to Auto-Match Queue",
-        parts.join(" · ") || "Images processed.",
-      );
-      clearArchives();
-      if (res.queuedGroups > 0 && res.updatedOrders === 0) setTabPick("queued");
-      setConfirmOpen(false);
-      return true;
-    } catch (e) {
-      const message = e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Failed to save vehicle images.";
-      setProblem({ fileName: "Bulk vehicle images", message, missing: [] });
-      return false;
-    } finally {
-      setCommitting(false);
-    }
-  }
-
-  const hasArchives = archives.length > 0;
-  const activeTab: ImagesTab = useMemo(() => {
-    if (tabPick === "queued" && savedPending.length > 0) return "queued";
-    if (!hasArchives) {
-      if (tabPick === "missing") return "missing";
-      return savedPending.length > 0 && missingOrders.length === 0 ? "queued" : "missing";
-    }
-    if (tabPick === "matched" || tabPick === "unmatched" || tabPick === "missing" || tabPick === "queued") return tabPick;
-    return matchedRows.length > 0 ? "matched" : unmatchedGroups.length > 0 ? "unmatched" : "missing";
-  }, [tabPick, hasArchives, matchedRows.length, unmatchedGroups.length, savedPending.length, missingOrders.length]);
-
-  const term = search.trim().toLowerCase();
-
-  const filteredMatched = useMemo(() => {
-    if (!term) return matchedRows;
-    return matchedRows.filter((m) =>
-      [m.order.id, m.order.sourceRef ?? "", m.order.customer.name, m.vin, vehicleName(m.order)].some((v) => v.toLowerCase().includes(term)),
-    );
-  }, [matchedRows, term]);
-
-  const filteredUnmatched = useMemo(() => {
-    if (!term) return unmatchedGroups;
-    return unmatchedGroups.filter(
-      (g) => g.key.toLowerCase().includes(term) || g.images.some((i) => i.fileName.toLowerCase().includes(term) || i.archiveName.toLowerCase().includes(term)),
-    );
-  }, [unmatchedGroups, term]);
-
-  const filteredMissing = useMemo(() => {
-    if (!term) return missingOrders;
-    return missingOrders.filter((o) =>
-      [o.id, o.sourceRef ?? "", o.customer.name, o.vehicle.vin, vehicleName(o), o.stage].some((v) => v.toLowerCase().includes(term)),
-    );
-  }, [missingOrders, term]);
-
-  const filteredQueued = useMemo(() => {
-    if (!term) return savedPending;
-    return savedPending.filter(
-      (p) => p.vin.toLowerCase().includes(term) || (p.archiveName ?? "").toLowerCase().includes(term),
-    );
-  }, [savedPending, term]);
 
   if (!db || !user) return null;
   if (user.role === "customer" || !can(user.role, "orders.view")) return <NoAccess />;
+
   const canUpload = can(user.role, "orders.import");
-  const canDeleteOrder = can(user.role, "orders.delete");
-  const canDeleteQueued = canDeleteOrder || canUpload;
-
-  const activeTotal =
-    activeTab === "matched"
-      ? filteredMatched.length
-      : activeTab === "unmatched"
-        ? filteredUnmatched.length
-        : activeTab === "queued"
-          ? filteredQueued.length
-          : filteredMissing.length;
-
-  const totalStagedPhotos = matchedImagesCount + unmatchedImagesCount;
-  const submitLabel = committing
-    ? "Submitting…"
-    : matchedRows.length > 0 && unmatchedGroups.length === 0
-      ? `Attach ${matchedImagesCount.toLocaleString()} Photos to ${plural(matchedRows.length, "Order")}`
-      : matchedRows.length > 0 && unmatchedGroups.length > 0
-        ? `Attach ${matchedImagesCount.toLocaleString()} & Save ${unmatchedImagesCount.toLocaleString()} for Auto-Match`
-        : `Submit ${unmatchedImagesCount.toLocaleString()} Photos for Auto-Match (${plural(unmatchedGroups.length, "VIN")})`;
-
-  const safePage = Math.min(page, Math.max(1, Math.ceil(activeTotal / pageSize)));
+  const hasLog = logRows.length > 0;
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filteredLog.length / pageSize)));
   const sliceStart = (safePage - 1) * pageSize;
   const sliceEnd = sliceStart + pageSize;
-
-  const totalOrders = orders.length;
-  const coveredCount = Math.max(0, totalOrders - missingOrders.length);
-  const newlyMatchedMissingCount = missingOrders.filter((o) => matchedOrderIds.has(o.id)).length;
-  const remainingMissingCount = Math.max(0, missingOrders.length - newlyMatchedMissingCount);
-
-  const pct = (n: number) => (totalOrders ? `${((n / totalOrders) * 100).toFixed(totalOrders >= 100 ? 1 : 0)}%` : "0%");
-  const coveredPct = totalOrders ? (coveredCount / totalOrders) * 100 : 0;
-  const newlyMatchedPct = totalOrders ? (newlyMatchedMissingCount / totalOrders) * 100 : 0;
-  const remainingMissingPct = totalOrders ? (remainingMissingCount / totalOrders) * 100 : 0;
+  const overall = progress.length ? Math.round(progress.reduce((sum, z) => sum + zipPercent(z), 0) / progress.length) : 0;
 
   return (
     <div className="space-y-3">
-      {/* Compact inline header bar */}
+      {/* Header */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <BackLink href="/orders" className="mb-0 h-8 pr-3 pl-2.5 text-[12.5px]">
             Orders
           </BackLink>
-          <h2 className="text-[21px] leading-tight font-semibold tracking-[-0.02em] text-ink-900">Bulk upload images</h2>
+          <h2 className="min-w-0 text-[18px] leading-tight font-semibold tracking-[-0.02em] text-ink-900 sm:text-[21px]">Bulk upload images</h2>
         </div>
         {canUpload && (
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto *:flex-1 *:justify-center sm:*:flex-initial">
             <Link href="/orders/import" className={buttonClasses("secondary", "sm")}>
-              <FileSpreadsheet className="size-3.5" /> Bulk upload orders
+              <FileSpreadsheet className="size-3.5" /> Upload vehicle bulk data file
             </Link>
           </div>
         )}
       </div>
 
-      {/* Standalone .zip upload & vehicle_zip sync strip */}
+      {/* Drop zone */}
       {canUpload && (
         <section className={cn(cardSurface, "p-3 hover:translate-y-0")}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
             <p className="text-[12px] text-ink-500">
-              Drop one or more <span className="font-mono text-[11.5px] text-ink-700">.zip</span> vehicle photo archives to auto-match against orders by Chassis / VIN. Existing photos are preserved and new ones appended.
+              One zip per vehicle, named after its chassis no. Photos attach to its order, or wait for one.
             </p>
             <button
               type="button"
-              disabled={syncingLibrary}
-              onClick={() => void syncFromVehicleZip()}
-              className={cn(buttonClasses("secondary", "sm"), "h-7 shrink-0 px-2.5 text-[12px]", syncingLibrary && "opacity-60")}
+              disabled={syncing || running}
+              onClick={() => void syncFromLibrary()}
+              title="Bring in the zips sitting in the vehicle_zip folder"
+              className={cn(buttonClasses("secondary", "sm"), "h-7 shrink-0 px-2.5 text-[12px]", (syncing || running) && "opacity-60")}
             >
-              <FolderSync className={cn("size-3.5", syncingLibrary && "animate-spin")} />
-              {syncingLibrary ? "Syncing…" : `Sync vehicle_zip (${libraryTotalCount})`}
+              <FolderSync className={cn("size-3.5", syncing && "animate-spin")} />
+              {syncing ? "Checking…" : `From vehicle_zip (${libraryCount})`}
             </button>
           </div>
 
           <ParallelDropZone
             open
-            busy={busyZip}
-            onPick={(f) => void pickZipFiles([f])}
+            busy={running}
+            onPick={(f) => pickZipFiles([f])}
             onPickMultiple={pickZipFiles}
             multiple
             accept=".zip"
             icon={<FileArchive className="size-4" />}
-            title="Vehicle images (.zip)"
-            prompt="Drop one or more .zip archives named by VIN or with VIN subfolders"
-            hint="Multi-.zip · auto-matches Chassis / VIN (≤ 50 MB)"
-            buttonLabel="Choose .zip(s)"
-            replaceLabel="Add .zip"
-            loaded={
-              hasArchives
-                ? {
-                    name: plural(archives.length, ".zip archive"),
-                    meta: `${allPreviewImages.length.toLocaleString()} images · ${matchedRows.length.toLocaleString()} order match${matchedRows.length === 1 ? "" : "es"}`,
-                    onClear: clearArchives,
-                    items: archives.map((z) => ({
-                      name: z.name,
-                      count: z.images.length,
-                      onRemove: () => removeArchive(z.name),
-                    })),
-                  }
-                : null
-            }
+            title="Vehicle photos (.zip)"
+            prompt={running ? "A batch is already going through" : `Drop up to ${MAX_ZIPS} zips here — e.g. ZE1-091805.zip`}
+            hint={`.zip only · up to ${MAX_ZIPS} at a time (≤ 50 MB each)`}
+            buttonLabel="Choose zips"
+            loaded={null}
           />
         </section>
       )}
 
       {problem && <UploadProblemCard problem={problem} onClose={() => setProblem(null)} />}
 
-      {/* Staged .zip match summary strip — shown after .zip upload or vehicle_zip sync */}
-      {hasArchives && (
+      {/* How the batch is getting on. Clears itself six seconds after the last zip. */}
+      {progress.length > 0 && (
         <section className={cn(cardSurface, "px-3.5 py-3 sm:px-4 hover:translate-y-0")}>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-1.5">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">Images</span>
-                <span className="text-[17px] font-semibold text-ink-900 tabular-nums sm:text-[18px]">{allPreviewImages.length.toLocaleString()}</span>
-              </div>
-              <span className="hidden h-5 w-px bg-line sm:block" />
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full bg-sage-500" />
-                <span className="text-[12px] text-ink-500">Matched orders</span>
-                <span className="text-[15px] font-semibold text-sage-700 tabular-nums">{matchedRows.length.toLocaleString()}</span>
-                <span className="text-[11px] text-ink-400 tabular-nums">({matchedImagesCount.toLocaleString()} photos)</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full bg-red-500" />
-                <span className="text-[12px] text-ink-500">Unmatched ZIP</span>
-                <span className="text-[15px] font-semibold text-red-600 tabular-nums">{unmatchedGroups.length.toLocaleString()}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full bg-amber-400" />
-                <span className="text-[12px] text-ink-500">Still missing</span>
-                <span className="text-[15px] font-semibold text-amber-700 tabular-nums">{remainingMissingCount.toLocaleString()}</span>
-                <span className="text-[11px] text-ink-400 tabular-nums">({pct(remainingMissingCount)})</span>
-              </div>
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {running ? <Loader2 className="size-4 animate-spin text-brand-600" /> : <CheckCircle2 className="size-4 text-sage-600" />}
+              <p className="text-[13.5px] font-semibold text-ink-900">{running ? `Working through ${plural(progress.length, "zip")}` : "Upload complete"}</p>
+            </div>
+            <span className="text-[13px] font-semibold text-ink-700 tabular-nums">{overall}%</span>
+          </div>
+          <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className={cn("h-full transition-all duration-300", running ? "bg-brand-500" : "bg-sage-500")} style={{ width: `${overall}%` }} />
+          </div>
+          <ul className="space-y-2">
+            {progress.map((z) => (
+              <li key={z.name}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span className="min-w-0 truncate font-mono text-[11.5px] font-medium text-ink-800 sm:text-[12px]">{z.name}</span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-[11.5px] tabular-nums",
+                      z.state === "failed" ? "text-red-600" : z.state === "empty" ? "text-amber-700" : z.state === "done" ? "text-sage-700" : "text-ink-500",
+                    )}
+                  >
+                    {z.state === "reading" && z.found ? `${z.processed} of ${z.found} photos` : ZIP_LABEL[z.state]}
+                  </span>
+                </div>
+                <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={cn(
+                      "h-full transition-all duration-300",
+                      z.state === "failed" ? "bg-red-500" : z.state === "empty" ? "bg-amber-400" : z.state === "done" ? "bg-sage-500" : "bg-brand-500",
+                    )}
+                    style={{ width: `${zipPercent(z)}%` }}
+                  />
+                </div>
+                {z.note && <p className={cn("mt-0.5 text-[11.5px]", z.state === "failed" ? "text-red-600" : "text-ink-400")}>{z.note}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Upload logs — one row per photo, newest first. Nothing uploaded yet means no card. */}
+      {hasLog && (
+        <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
+          <div className="flex flex-col gap-2.5 border-b border-line bg-slate-50/70 px-3.5 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-ink-500 ring-1 ring-slate-200 ring-inset">
+                <ListChecks className="size-3.5" />
+              </span>
+              <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-ink-900">Upload logs</h3>
+              <Badge variant="neutral">{logRows.length.toLocaleString()}</Badge>
             </div>
 
-            {canUpload && (matchedRows.length > 0 || unmatchedGroups.length > 0) && (
-              <div className="flex w-full shrink-0 sm:w-auto">
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
+              <TableSearch
+                value={search}
+                onChange={(v) => {
+                  setSearch(v);
+                  setPage(1);
+                }}
+                placeholder="Search photo, chassis, who, when, reason…"
+              />
+              {canUpload && (
                 <button
                   type="button"
-                  disabled={committing}
-                  onClick={() => setConfirmOpen(true)}
-                  className={cn(buttonClasses("primary", "sm"), "h-9 w-full justify-center px-3.5 sm:h-8 sm:w-auto", committing && "pointer-events-none opacity-60")}
+                  onClick={() => setClearingLog(true)}
+                  className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center text-red-600 hover:border-red-200 hover:bg-red-50/70 hover:text-red-700 sm:w-auto")}
                 >
-                  <Images className="size-3.5" />
-                  <span>{submitLabel}</span>
+                  <Trash2 className="size-3.5" /> Clear logs
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          {totalOrders > 0 && (
-            <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Order image coverage">
-              {coveredPct > 0 && <div className="bg-sage-500 transition-all duration-300" style={{ width: `${coveredPct}%` }} title={`With images: ${coveredCount}`} />}
-              {newlyMatchedPct > 0 && <div className="bg-sky-500 transition-all duration-300" style={{ width: `${newlyMatchedPct}%` }} title={`Newly matched in .zip: ${newlyMatchedMissingCount}`} />}
-              {remainingMissingPct > 0 && <div className="bg-amber-400 transition-all duration-300" style={{ width: `${remainingMissingPct}%` }} title={`Still missing images: ${remainingMissingCount}`} />}
-            </div>
+          {filteredLog.length === 0 ? (
+            <p className="px-6 py-8 text-center text-[13px] text-ink-400">No photos match this search.</p>
+          ) : (
+            <Table>
+              <THead>
+                <tr>
+                  <TH className="hidden sm:table-cell sm:h-9 sm:w-14 sm:px-3 sm:py-2 sm:text-[11px] sm:first:pl-5">Sr. no.</TH>
+                  <TH className="sm:h-9 sm:px-3 sm:py-2 sm:text-[11px]">Image name</TH>
+                  <TH className="sm:h-9 sm:px-3 sm:py-2 sm:text-[11px]">Uploaded by</TH>
+                  <TH className="sm:h-9 sm:px-3 sm:py-2 sm:text-[11px]">Uploaded at</TH>
+                  <TH className="sm:h-9 sm:px-3 sm:py-2 sm:text-[11px]">Reason</TH>
+                  <TH className="sm:h-9 sm:w-28 sm:px-3 sm:py-2 sm:text-[11px] sm:last:pr-5" align="right">
+                    View image
+                  </TH>
+                </tr>
+              </THead>
+              <TBody>
+                {filteredLog.slice(sliceStart, sliceEnd).map((r, i) => {
+                  const srNo = sliceStart + i + 1;
+                  const viewIndex = lightboxPhotos.findIndex((p) => p.id === `${r.batchId}-${r.hash}`);
+                  const title = photoTitle(r.fileName);
+                  return (
+                    <TR key={`${r.batchId}-${r.hash}-${srNo}`}>
+                      <TD className="hidden text-[12.5px] font-medium text-ink-400 tabular-nums sm:table-cell sm:w-14 sm:px-3 sm:py-2.5 sm:first:pl-5">{srNo}</TD>
+
+                      <TD className="sm:px-3 sm:py-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {r.url ? (
+                            <button
+                              type="button"
+                              onClick={() => viewIndex >= 0 && setViewing(viewIndex)}
+                              aria-label={`Open ${title}`}
+                              className="group relative h-8 w-11 shrink-0 overflow-hidden rounded-md bg-slate-100 ring-1 ring-slate-200 transition-all hover:ring-2 hover:ring-brand-500/40 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
+                            >
+                              <img src={r.url} alt={title} loading="lazy" className="size-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                            </button>
+                          ) : (
+                            <span className="flex h-8 w-11 shrink-0 items-center justify-center rounded-md bg-slate-50 text-ink-300 ring-1 ring-slate-200 ring-inset">
+                              <ImageOff className="size-3.5" />
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-semibold text-ink-900">{title}</p>
+                            <p className="truncate font-mono text-[11.5px] text-ink-400">{r.chassis}</p>
+                          </div>
+                        </div>
+                      </TD>
+
+                      <TD className="whitespace-nowrap text-[12.5px] text-ink-700 sm:px-3 sm:py-2.5">{r.uploader}</TD>
+                      <TD className="whitespace-nowrap text-[12.5px] text-ink-500 sm:px-3 sm:py-2.5">{dateTime(r.at)}</TD>
+
+                      <TD className="sm:px-3 sm:py-2.5">
+                        {r.orderId ? (
+                          <Link href={`/orders/${r.orderId}`} className="text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
+                            {r.reason}
+                          </Link>
+                        ) : (
+                          <span className="text-[12.5px] text-ink-700">{r.reason}</span>
+                        )}
+                        <p className="truncate font-mono text-[11px] break-all text-ink-400 max-sm:whitespace-normal">{r.zipName}</p>
+                      </TD>
+
+                      <TD className="sm:w-28 sm:px-3 sm:py-2.5 sm:last:pr-5" align="right">
+                        {viewIndex >= 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setViewing(viewIndex)}
+                            className={cn(buttonClasses("secondary", "sm"), "h-8 px-3 text-[12.5px]")}
+                            aria-label={`View ${title}`}
+                          >
+                            <Eye className="size-3.5" /> View
+                          </button>
+                        ) : (
+                          <span className="text-[11.5px] text-ink-400">Not kept</span>
+                        )}
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </Table>
+          )}
+
+          {filteredLog.length > 0 && (
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              total={filteredLog.length}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+              pageSizeOptions={[10, 25, 50, 100]}
+              itemLabel="photos"
+              className="px-4 py-2.5 sm:px-5"
+            />
           )}
         </section>
       )}
 
-      {/* Unified Tabbed Workspace */}
-      <section className={cn(cardSurface, "overflow-hidden hover:translate-y-0")}>
-        <div className="flex flex-col gap-2.5 border-b border-line bg-slate-50/70 px-3.5 py-2.5 sm:px-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0" role="tablist">
-            {hasArchives && (
-              <>
-                <TabButton
-                  active={activeTab === "matched"}
-                  onClick={() => selectTab("matched")}
-                  icon={<CheckCircle2 className="size-3.5 text-sage-600" />}
-                  label="Matched to Orders"
-                  count={matchedRows.length}
-                  tone={matchedRows.length ? "success" : "neutral"}
-                />
-                <TabButton
-                  active={activeTab === "unmatched"}
-                  onClick={() => selectTab("unmatched")}
-                  icon={<AlertTriangle className="size-3.5 text-red-600" />}
-                  label="Unmatched ZIPs"
-                  count={unmatchedGroups.length}
-                  tone={unmatchedGroups.length ? "danger" : "neutral"}
-                />
-              </>
-            )}
-            <TabButton
-              active={activeTab === "missing"}
-              onClick={() => selectTab("missing")}
-              icon={<ImageOff className="size-3.5 text-amber-600" />}
-              label="Missing Images"
-              count={missingOrders.length}
-              tone={missingOrders.length ? "warning" : "success"}
-            />
-            {savedPending.length > 0 && (
-              <TabButton
-                active={activeTab === "queued"}
-                onClick={() => selectTab("queued")}
-                icon={<Clock className="size-3.5 text-sky-600" />}
-                label="Saved Auto-Match"
-                count={savedPending.length}
-                tone="warning"
-              />
-            )}
-          </div>
+      <PhotoLightbox photos={lightboxPhotos} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
 
-          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
-            <TableSearch
-              value={search}
-              onChange={(v) => {
-                setSearch(v);
-                setPage(1);
-              }}
-              placeholder="Filter by order, chassis, buyer…"
-            />
-            {activeTab === "missing" && filteredMissing.length > 0 && (
-              <button
-                type="button"
-                onClick={() => downloadMissingImagesCsv(filteredMissing)}
-                className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
-              >
-                <Download className="size-3.5" /> Export Missing ({filteredMissing.length.toLocaleString()})
-              </button>
-            )}
-            {activeTab === "unmatched" && filteredUnmatched.length > 0 && (
-              <button
-                type="button"
-                onClick={() => downloadUnmatchedZipCsv(filteredUnmatched)}
-                className={cn(buttonClasses("secondary", "sm"), "h-9 w-full shrink-0 justify-center sm:w-auto")}
-              >
-                <Download className="size-3.5" /> Export Unmatched ({filteredUnmatched.length.toLocaleString()})
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Matched to Orders tab */}
-        {activeTab === "matched" && hasArchives && (
-          filteredMatched.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {matchedRows.length === 0
-                ? "None of the uploaded .zip image keys matched an order chassis number yet — check Unmatched ZIPs or Missing Images."
-                : "No matched orders match your search."}
-            </p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Order</TH>
-                  <TH className={COMPACT_TH}>Customer</TH>
-                  <TH className={COMPACT_TH}>Vehicle</TH>
-                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                  <TH className={COMPACT_TH}>Photos to Append</TH>
-                  <TH className={COMPACT_TH} align="right" />
-                </tr>
-              </THead>
-              <TBody>
-                {filteredMatched.slice(sliceStart, sliceEnd).map((m) => (
-                  <TR key={m.order.id}>
-                    <TD className={cn(COMPACT_TD, "font-semibold whitespace-nowrap text-ink-800")}>{m.order.id}</TD>
-                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{m.order.customer.name}</TD>
-                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>{vehicleName(m.order)}</TD>
-                    <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{m.order.vehicle.vin}</TD>
-                    <TD className={COMPACT_TD}>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex -space-x-1">
-                          {m.images.slice(0, 3).map((img, i) => (
-                            <img
-                              key={`${img.path}-${i}`}
-                              src={img.previewUrl}
-                              alt={img.fileName}
-                              className="h-6 w-8 rounded border border-white object-cover ring-1 ring-slate-200"
-                            />
-                          ))}
-                        </div>
-                        <Badge variant="success">
-                          {m.existingCount > 0 ? `${m.existingCount} existing + ${m.images.length} new` : `+${plural(m.images.length, "photo")}`}
-                        </Badge>
-                        {m.sources.includes("vehicle_zip") && <Badge variant="info">vehicle_zip</Badge>}
-                      </div>
-                    </TD>
-                    <TD className={COMPACT_TD} align="right">
-                      <Link href={`/orders/${m.order.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                        Open <ArrowRight className="size-3.5" />
-                      </Link>
-                    </TD>
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {/* Unmatched ZIPs tab */}
-        {activeTab === "unmatched" && hasArchives && (
-          filteredUnmatched.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {unmatchedGroups.length === 0 ? "Every image group in your .zip archives matched an existing order." : "No unmatched ZIP groups match your search."}
-            </p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Chassis / Folder Key</TH>
-                  <TH className={COMPACT_TH}>Images</TH>
-                  <TH className={COMPACT_TH}>Archive</TH>
-                  <TH className={COMPACT_TH}>Sample Files</TH>
-                  <TH className={COMPACT_TH}>Status</TH>
-                </tr>
-              </THead>
-              <TBody>
-                {filteredUnmatched.slice(sliceStart, sliceEnd).map((group) => {
-                  const archiveNames = Array.from(new Set(group.images.map((i) => i.archiveName).filter(Boolean)));
-                  return (
-                    <TR key={group.key}>
-                      <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{group.key}</TD>
-                      <TD className={cn(COMPACT_TD, "tabular-nums")}>{plural(group.images.length, "file")}</TD>
-                      <TD className={cn(COMPACT_TD, "sm:max-w-[180px] sm:truncate font-mono text-[11.5px] text-ink-600")}>{archiveNames.join(", ") || "—"}</TD>
-                      <TD className={cn(COMPACT_TD, "sm:max-w-[260px] sm:truncate font-mono text-[11.5px] text-ink-500")}>
-                        {group.images.slice(0, 3).map((i) => i.fileName).join(", ")}
-                        {group.images.length > 3 ? ` +${group.images.length - 3} more` : ""}
-                      </TD>
-                      <TD className={COMPACT_TD}>
-                        <Badge variant="danger">No matching order VIN</Badge>
-                      </TD>
-                    </TR>
-                  );
-                })}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {/* Saved Auto-Match queue tab */}
-        {activeTab === "queued" && (
-          filteredQueued.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {savedPending.length === 0
-                ? "No queued vehicle images waiting for orders."
-                : "No queued VINs match your search."}
-            </p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Chassis / VIN Key</TH>
-                  <TH className={COMPACT_TH}>Photos</TH>
-                  <TH className={COMPACT_TH}>Archive</TH>
-                  <TH className={COMPACT_TH}>Saved by</TH>
-                  <TH className={COMPACT_TH}>Status</TH>
-                  {canDeleteQueued && <TH className={COMPACT_TH} align="right" />}
-                </tr>
-              </THead>
-              <TBody>
-                {filteredQueued.slice(sliceStart, sliceEnd).map((item) => (
-                  <TR key={item.vin}>
-                    <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{item.vin}</TD>
-                    <TD className={COMPACT_TD}>
-                      <div className="flex items-center gap-2">
-                        <div className="flex -space-x-1">
-                          {item.images.slice(0, 3).map((img) => (
-                            <img
-                              key={img.id}
-                              src={img.url}
-                              alt={img.fileName ?? item.vin}
-                              className="h-6 w-8 rounded border border-white object-cover ring-1 ring-slate-200"
-                            />
-                          ))}
-                        </div>
-                        <Badge variant="info">{plural(item.images.length, "photo")}</Badge>
-                      </div>
-                    </TD>
-                    <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate font-mono text-[11.5px] text-ink-600")}>{item.archiveName || "—"}</TD>
-                    <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-500")}>
-                      {userName(db, item.uploadedBy)} · {relative(item.uploadedAt)}
-                    </TD>
-                    <TD className={COMPACT_TD}>
-                      <Badge variant="warning">Auto-attaches when order created</Badge>
-                    </TD>
-                    {canDeleteQueued && (
-                      <TD className={COMPACT_TD} align="right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          leftIcon={<Trash2 />}
-                          aria-label={`Remove queued images for ${item.vin}`}
-                          onClick={() => setDeletingQueuedVin(item.vin)}
-                          className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                        >
-                          Remove
-                        </Button>
-                      </TD>
-                    )}
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {/* Missing Images tracker tab */}
-        {activeTab === "missing" && (
-          filteredMissing.length === 0 ? (
-            <p className="px-6 py-8 text-center text-[13px] text-ink-400">
-              {missingOrders.length === 0
-                ? "All orders currently have vehicle images attached."
-                : "No missing-image orders match your search."}
-            </p>
-          ) : (
-            <Table>
-              <THead>
-                <tr>
-                  <TH className={COMPACT_TH}>Order</TH>
-                  <TH className={COMPACT_TH}>Customer</TH>
-                  <TH className={COMPACT_TH}>Vehicle</TH>
-                  <TH className={COMPACT_TH}>Chassis / VIN</TH>
-                  <TH className={COMPACT_TH}>Stage</TH>
-                  <TH className={COMPACT_TH}>Image Status</TH>
-                  <TH className={COMPACT_TH} align="right" />
-                </tr>
-              </THead>
-              <TBody>
-                {filteredMissing.slice(sliceStart, sliceEnd).map((o) => {
-                  const stagedCount = matchedCountByOrderId.get(o.id) ?? 0;
-                  return (
-                    <TR key={o.id}>
-                      <TD className={cn(COMPACT_TD, "font-semibold whitespace-nowrap text-ink-800")}>{o.id}</TD>
-                      <TD className={cn(COMPACT_TD, "sm:max-w-[200px] sm:truncate text-ink-700")}>{o.customer.name}</TD>
-                      <TD className={cn(COMPACT_TD, "whitespace-nowrap text-ink-700")}>{vehicleName(o)}</TD>
-                      <TD className={cn(COMPACT_TD, "font-mono font-medium text-ink-800")}>{o.vehicle.vin || "—"}</TD>
-                      <TD className={COMPACT_TD}>
-                        <StatusBadge order={o} />
-                      </TD>
-                      <TD className={COMPACT_TD}>
-                        {stagedCount > 0 ? (
-                          <Badge variant="info" icon={<Images />}>
-                            Staged (+{plural(stagedCount, "photo")})
-                          </Badge>
-                        ) : (
-                          <Badge variant="warning" icon={<ImageOff />}>
-                            Missing images
-                          </Badge>
-                        )}
-                      </TD>
-                      <TD className={COMPACT_TD} align="right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Link href={`/orders/${o.id}`} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-600 hover:text-brand-700">
-                            Open <ArrowRight className="size-3.5" />
-                          </Link>
-                          {canDeleteOrder && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              leftIcon={<Trash2 />}
-                              aria-label={`Delete order ${o.id}`}
-                              onClick={() => setDeletingOrder(o)}
-                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                            >
-                              Delete
-                            </Button>
-                          )}
-                        </div>
-                      </TD>
-                    </TR>
-                  );
-                })}
-              </TBody>
-            </Table>
-          )
-        )}
-
-        {activeTotal > 0 && (
-          <Pagination
-            page={safePage}
-            pageSize={pageSize}
-            total={activeTotal}
-            onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-            pageSizeOptions={[25, 50, 100]}
-            itemLabel={activeTab === "unmatched" ? "groups" : activeTab === "queued" ? "VINs" : "orders"}
-            className="px-4 py-2.5 sm:px-4"
-          />
-        )}
-      </section>
-
-      <ConfirmDialog
-        open={confirmOpen}
-        onClose={() => !committing && setConfirmOpen(false)}
-        onYes={() => {
-          void commitAttach();
-        }}
-        loading={committing}
-        icon={<ClipboardCheck />}
-        tone="brand"
-        title={
-          matchedRows.length > 0 && unmatchedGroups.length === 0
-            ? `Attach ${plural(matchedImagesCount, "photo")} to ${plural(matchedRows.length, "order")}?`
-            : matchedRows.length > 0
-              ? `Submit ${plural(totalStagedPhotos, "photo")} (${matchedRows.length} matched · ${unmatchedGroups.length} queued)?`
-              : `Save ${plural(unmatchedImagesCount, "photo")} to Auto-Match Queue?`
-        }
-        body={
-          matchedRows.length > 0 && unmatchedGroups.length === 0
-            ? "Matched vehicle photos will be added to each order's Vehicle gallery in Order Details. Any existing photos on those orders are preserved and newly matched photos are appended."
-            : unmatchedGroups.length > 0 && matchedRows.length === 0
-              ? "No uploaded .zip chassis matches an existing order yet. Saving these images stores them by Chassis / VIN so they automatically attach as soon as matching orders are uploaded via Bulk upload or Create order."
-              : "Matched photos will attach immediately to existing orders, and remaining .zip chassis photos will be saved to the Auto-Match Queue for incoming orders."
-        }
-        to={matchedRows.length > 0 ? "Order Details & Auto-Match" : "Auto-Match Queue"}
-        facts={[
-          ...(matchedRows.length > 0
-            ? [
-                { label: "Orders matched now", value: plural(matchedRows.length, "order") },
-                { label: "Photos to attach", value: plural(matchedImagesCount, "image") },
-              ]
-            : []),
-          ...(unmatchedGroups.length > 0
-            ? [
-                { label: "Queued for future orders", value: plural(unmatchedGroups.length, "VIN") },
-                { label: "Photos to save", value: plural(unmatchedImagesCount, "image") },
-              ]
-            : []),
-          { label: "Archives loaded", value: plural(archives.length, ".zip archive") },
-        ]}
-        yesLabel={matchedRows.length > 0 ? "Submit images" : "Save for auto-match"}
-      />
-
-      {deletingQueuedVin && (
+      {clearingLog && (
         <ConfirmDialog
           open
-          onClose={() => setDeletingQueuedVin(null)}
+          onClose={() => setClearingLog(false)}
           onYes={() => {
             try {
-              removePendingImageGroup({ id: user.id, role: user.role }, deletingQueuedVin);
-              toast.success("Queued images removed", deletingQueuedVin);
-              setDeletingQueuedVin(null);
+              clearImageUploads({ id: user.id, role: user.role });
+              toast.success("Upload logs cleared", "The photos themselves are untouched.");
+              setClearingLog(false);
+              setPage(1);
             } catch (e) {
-              toast.error("Couldn't remove images", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
+              toast.error("Couldn't clear the logs", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
             }
           }}
-          icon={<Trash2 />}
+          icon={<TriangleAlert />}
           tone="danger"
-          title={`Remove queued images for ${deletingQueuedVin}?`}
-          body="These saved photos will be cleared and will no longer auto-attach when an order with this VIN arrives."
-          facts={[{ label: "Chassis / VIN", value: deletingQueuedVin, mono: true }]}
-          yesLabel="Remove images"
+          title="Clear the upload logs?"
+          body="This removes the record of who uploaded what and when. Photos already on orders, and photos waiting for an order, stay exactly where they are."
+          facts={[
+            { label: "Photos listed", value: plural(logRows.length, "photo") },
+            { label: "Photos removed", value: "None" },
+          ]}
+          yesLabel="Clear logs"
         />
       )}
 
-      {deletingOrder && (
-        <ConfirmDialog
-          open
-          onClose={() => setDeletingOrder(null)}
-          onYes={() => {
-            try {
-              removeOrder({ id: user.id, role: user.role }, deletingOrder.id);
-              toast.success("Order deleted", `${deletingOrder.id} · ${vehicleName(deletingOrder)}`);
-              setDeletingOrder(null);
-            } catch (e) {
-              toast.error("Couldn't delete order", e instanceof WorkflowError || e instanceof PermissionError ? e.message : "Please try again.");
-            }
-          }}
-          icon={<Trash2 />}
-          tone="danger"
-          title={`Delete order ${deletingOrder.id}?`}
-          body="This permanently removes the order and its linked exceptions, approvals, billing records and notifications."
-          facts={[
-            { label: "Order", value: deletingOrder.id, mono: true },
-            { label: "Customer", value: deletingOrder.customer.name },
-            { label: "Vehicle", value: `${vehicleName(deletingOrder)} · ${deletingOrder.vehicle.vin}` },
-            { label: "Stage", value: statusOf(deletingOrder).label },
-          ]}
-          yesLabel="Delete order"
-        />
+      {!canUpload && (
+        <p className="flex items-center gap-2 px-1 text-[12px] text-ink-400">
+          <Images className="size-3.5" /> Uploading photos is an employee job — you can see what has gone through.
+        </p>
       )}
     </div>
   );

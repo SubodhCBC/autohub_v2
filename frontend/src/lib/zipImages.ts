@@ -2,19 +2,21 @@ import { unzip } from "fflate";
 import type { VehicleImage } from "@/types/domain";
 import type { VehicleZipEntry } from "@/app/api/vehicle-zip/route";
 
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif|bmp|avif|heic)$/i;
-const JUNK_PATH = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)(\/|$)/i;
+/** The photo formats we read. Anything else inside a zip is counted as ignored. */
+const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+/** Housekeeping entries an operating system leaves in a zip — passed over without comment. */
+const JUNK_PATH = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)/i;
 
 const MIME_BY_EXT: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
-  gif: "image/gif",
-  bmp: "image/bmp",
-  avif: "image/avif",
-  heic: "image/heic",
 };
+
+/** Photos are resized so the longest side is at most this, and never enlarged. */
+const MAX_SIDE = 800;
+const JPEG_QUALITY = 0.72;
 
 export type ZipImageEntry = {
   path: string;
@@ -61,8 +63,11 @@ function tokenize(raw: string) {
     .filter(Boolean);
 }
 
-/** Extract all valid image files from raw .zip bytes. */
-export async function extractZipImagesFromBytes(buf: Uint8Array, archiveName: string): Promise<ZipImageEntry[]> {
+/** What one zip held: the photos we can use, and how many other files were passed over. */
+export type ZipReadResult = { images: ZipImageEntry[]; ignored: number };
+
+/** Read every photo out of raw .zip bytes, from any folder inside it. */
+export async function extractZipImagesFromBytes(buf: Uint8Array, archiveName: string): Promise<ZipReadResult> {
   const entries = await new Promise<Record<string, Uint8Array>>((resolve, reject) => {
     unzip(buf, (err, data) => {
       if (err) reject(err);
@@ -71,13 +76,18 @@ export async function extractZipImagesFromBytes(buf: Uint8Array, archiveName: st
   });
 
   const out: ZipImageEntry[] = [];
+  let ignored = 0;
   for (const [rawPath, bytes] of Object.entries(entries)) {
     const path = rawPath.replace(/\\/g, "/");
-    if (path.endsWith("/") || bytes.length === 0) continue;
+    if (path.endsWith("/")) continue;
     if (JUNK_PATH.test(path)) continue;
     const parts = path.split("/").filter(Boolean);
     const fileName = parts.at(-1) ?? "";
-    if (!fileName || fileName.startsWith("._") || !IMAGE_EXT.test(fileName)) continue;
+    if (!fileName || fileName.startsWith("._")) continue;
+    if (!IMAGE_EXT.test(fileName) || bytes.length === 0) {
+      ignored += 1;
+      continue;
+    }
 
     const folderKeys = parts.slice(0, -1).map(normKey);
     const folderKey = folderKeys.at(-1) ?? null;
@@ -100,11 +110,11 @@ export async function extractZipImagesFromBytes(buf: Uint8Array, archiveName: st
   }
 
   out.sort((a, b) => a.path.localeCompare(b.path));
-  return out;
+  return { images: out, ignored };
 }
 
-/** Extract all valid image files from a browser File .zip archive. */
-export async function extractZipImages(file: File): Promise<ZipImageEntry[]> {
+/** Read every photo out of a .zip chosen in the browser. */
+export async function extractZipImages(file: File): Promise<ZipReadResult> {
   return extractZipImagesFromBytes(new Uint8Array(await file.arrayBuffer()), file.name);
 }
 
@@ -175,7 +185,7 @@ export async function syncPublicVehicleZips(knownVins?: Set<string>): Promise<{
         try {
           const zipRes = await fetch(`${f.url}?v=${f.modifiedMs}`, { cache: "no-store" });
           if (!zipRes.ok) return null;
-          const images = await extractZipImagesFromBytes(new Uint8Array(await zipRes.arrayBuffer()), f.name);
+          const { images } = await extractZipImagesFromBytes(new Uint8Array(await zipRes.arrayBuffer()), f.name);
           return images.length ? { name: f.name, images } : null;
         } catch {
           return null;
@@ -285,40 +295,60 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-async function entryToDataUrl(entry: ZipImageEntry): Promise<string> {
-  const copy = new Uint8Array(entry.bytes.byteLength);
-  copy.set(entry.bytes);
-  const blob = new Blob([copy], { type: entry.mime });
-  if (entry.bytes.byteLength > 40_000 && typeof createImageBitmap === "function" && typeof document !== "undefined") {
-    try {
-      const bmp = await createImageBitmap(blob);
-      const maxDim = 640;
-      const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bmp.width * scale));
-      canvas.height = Math.max(1, Math.round(bmp.height * scale));
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-        bmp.close();
-        return canvas.toDataURL("image/jpeg", 0.62);
-      }
-      bmp.close();
-    } catch {
-      // Fallback to raw data URL if browser cannot decode this image format (e.g. HEIC)
-    }
+/** A stable id for a picture: SHA-256 of its compressed bytes, so the same photo always matches itself. */
+async function hashBytes(bytes: Uint8Array): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle) {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const digest = await subtle.digest("SHA-256", copy);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
   }
-  return blobToDataUrl(blob);
+  // Without Web Crypto (an insecure context), fall back to a plain rolling hash. Still
+  // stable per picture, which is all duplicate detection needs.
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < bytes.length; i++) {
+    a = Math.imul(a ^ bytes[i], 16777619) >>> 0;
+    b = Math.imul(b + bytes[i] + i, 2246822519) >>> 0;
+  }
+  return (a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0")).repeat(4).slice(0, 64);
 }
 
-/** Convert matched zip image entries into VehicleImage records ready for Order storage. */
+/** Resize so the longest side is at most 800 px (never larger than it came) and re-encode as JPEG. */
+async function toCompressedJpeg(blob: Blob): Promise<Blob | null> {
+  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
+  try {
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bmp.close();
+      return null;
+    }
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
+  } catch {
+    // The browser could not decode this one — keep the original bytes.
+    return null;
+  }
+}
+
+/** Turn photos out of a zip into vehicle images: compressed, and keyed by content hash. */
 export async function toVehicleImages(entries: ZipImageEntry[]): Promise<VehicleImage[]> {
   return Promise.all(
-    entries.map(async (entry) => ({
-      id: `img_${crypto.randomUUID().slice(0, 8)}`,
-      url: await entryToDataUrl(entry),
-      label: entry.label,
-      fileName: entry.fileName,
-    })),
+    entries.map(async (entry) => {
+      const copy = new Uint8Array(entry.bytes.byteLength);
+      copy.set(entry.bytes);
+      const source = new Blob([copy], { type: entry.mime });
+      const out = (await toCompressedJpeg(source)) ?? source;
+      const bytes = new Uint8Array(await out.arrayBuffer());
+      const [url, hash] = await Promise.all([blobToDataUrl(out), hashBytes(bytes)]);
+      return { id: hash, url, label: entry.label, fileName: entry.fileName };
+    }),
   );
 }

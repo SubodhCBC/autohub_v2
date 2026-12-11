@@ -12,6 +12,10 @@ import { Button, buttonClasses } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/domain/ConfirmDialogs";
 import { vehicleName } from "@/domain/selectors";
+import { waitingFor } from "@/domain/vehiclePhotos";
+import { runAttachWaitingPhotos } from "@/store/db";
+import { useWorkspace } from "@/hooks/useWorkspace";
+import { toast } from "@/components/ui/Toast";
 import { plural } from "@/lib/format";
 import type { Order } from "@/types/domain";
 
@@ -42,6 +46,7 @@ export function VehicleImagesGallery({
   const images = o.vehicle.images ?? [];
   const total = images.length;
   const reduceMotion = useReducedMotion();
+  const { db, user } = useWorkspace();
 
   const [slide, setSlide] = useState<{ idx: number; dir: 1 | -1 } | null>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -104,6 +109,22 @@ export function VehicleImagesGallery({
     activeThumbRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", inline: "center", block: "nearest" });
   }, [previewIdx, reduceMotion]);
 
+  // Photos sent in before this order existed should have attached themselves. If any are still
+  // sitting against this chassis, say so plainly instead of leaving the panel looking empty.
+  const staff = !!user && user.role !== "customer";
+  const waiting = staff && db ? (waitingFor(db, o.vehicle.vin)?.images.length ?? 0) : 0;
+
+  function attachWaiting() {
+    if (!user) return;
+    try {
+      const n = runAttachWaitingPhotos({ id: user.id, role: user.role }, o.id);
+      if (n > 0) toast.success(`${n} photo${n === 1 ? "" : "s"} attached`, `${o.vehicle.vin} · ${o.id}`);
+      else toast.info("Nothing to attach", "Those photos are already on this order.");
+    } catch (e) {
+      toast.error("Couldn't attach the photos", e instanceof Error ? e.message : "Please try again.");
+    }
+  }
+
   const content =
     total > 0 ? (
       <div className="space-y-2.5">
@@ -165,15 +186,32 @@ export function VehicleImagesGallery({
         <span className="mb-2 flex size-10 items-center justify-center rounded-xl bg-white text-ink-400 ring-1 ring-slate-200/80 ring-inset">
           <ImageOff className="size-5" />
         </span>
-        <p className="text-[13px] font-semibold text-ink-800">No vehicle images matched yet</p>
-        <p className="mt-1 max-w-md text-[12px] text-ink-500">
-          Bulk-uploaded <span className="font-mono text-ink-700">.zip</span> photos for chassis{" "}
-          <span className="font-mono font-medium text-ink-800">{o.vehicle.vin || "—"}</span> will appear here once matched.
-        </p>
-        {canUpload && (
-          <Link href="/orders/images" className={cn(buttonClasses("secondary", "sm"), "mt-3")}>
-            <Images className="size-3.5" /> Bulk upload images
-          </Link>
+        {waiting > 0 ? (
+          <>
+            <p className="text-[13px] font-semibold text-ink-800">{plural(waiting, "photo")} waiting for this chassis</p>
+            <p className="mt-1 max-w-md text-[12px] text-ink-500">
+              They came in before this order did and haven&apos;t been picked up. Attach them to{" "}
+              <span className="font-mono font-medium text-ink-800">{o.vehicle.vin}</span> now.
+            </p>
+            {canUpload && (
+              <Button size="sm" className="mt-3" leftIcon={<Images />} onClick={attachWaiting}>
+                Attach {plural(waiting, "photo")}
+              </Button>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="text-[13px] font-semibold text-ink-800">No photos uploaded for this chassis yet</p>
+            <p className="mt-1 max-w-md text-[12px] text-ink-500">
+              Nothing has come in for <span className="font-mono font-medium text-ink-800">{o.vehicle.vin || "—"}</span>. Upload a{" "}
+              <span className="font-mono text-ink-700">.zip</span> named after it and the photos attach themselves.
+            </p>
+            {canUpload && (
+              <Link href="/orders/images" className={cn(buttonClasses("secondary", "sm"), "mt-3")}>
+                <Images className="size-3.5" /> Bulk upload images
+              </Link>
+            )}
+          </>
         )}
       </div>
     );

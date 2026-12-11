@@ -17,6 +17,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { createEmptySeed, createSeed, DB_VERSION, DEMO_CUSTOMER } from "@/mocks/seed";
+import { attachWaitingPhotos, attachZipPhotos, clearImageUploadLog, saveImageUploadBatch } from "@/domain/vehiclePhotos";
 import { backfill } from "@/mocks/backfill";
 import { restateExceptions, stampExceptions } from "@/domain/exceptionContext";
 import { ACTIONS, applyChanges, audit, routeAfterPayment, runAction, WorkflowError, type ActionId, type Actor } from "@/domain/workflow";
@@ -26,7 +27,7 @@ import { runReconciliation } from "@/domain/reconciliation";
 import { nextEmployeeId } from "@/domain/selectors";
 import { attachBulkImages, clearImportBatch, commitStagedImport, discardRow, importCsv, importRows, reprocessRow, type BulkImageAttachItem, type PendingImageQueueItem, type StagedImportInput } from "@/domain/imports";
 import { deleteBillingEntry, deleteException, deleteImportRow, deleteOrder, deleteOrderEvidence, deleteOrderImages, deletePayment, deletePendingImageGroup, deleteUser } from "@/domain/admin";
-import type { Database, OrderStage } from "@/types/domain";
+import type { Database, OrderStage, UploadedZip, VehicleImage } from "@/types/domain";
 import { assertCan, type Permission } from "@/domain/permissions";
 
 const KEY = "autohub.db";
@@ -476,6 +477,35 @@ export function runAttachBulkImages(actor: Actor, matches: BulkImageAttachItem[]
 
 export function removePendingImageGroup(actor: Actor, vin: string) {
   apply((db) => deletePendingImageGroup(db, actor, vin));
+}
+
+/** Bulk upload images — one zip at a time, then the run is written to the upload log. */
+export function runAttachZipPhotos(actor: Actor, zip: { name: string; chassis: string; images: VehicleImage[]; ignored: number }) {
+  let entry: UploadedZip | null = null;
+  apply((db) => {
+    const res = attachZipPhotos(db, actor, zip);
+    entry ??= res.entry;
+    return res.db;
+  });
+  return entry!;
+}
+
+export function recordImageUploadBatch(actor: Actor, run: { startedAt: string; zips: UploadedZip[] }) {
+  apply((db) => saveImageUploadBatch(db, actor, run));
+}
+
+export function runAttachWaitingPhotos(actor: Actor, orderId: string) {
+  let attached = 0;
+  apply((db) => {
+    const res = attachWaitingPhotos(db, actor, orderId);
+    attached = res.attached;
+    return res.db;
+  });
+  return attached;
+}
+
+export function clearImageUploads(actor: Actor, batchId?: string) {
+  apply((db) => clearImageUploadLog(db, actor, batchId));
 }
 
 /** Admin delete writers — every deletion checks its Permission and logs to the audit trail. */
